@@ -12,5 +12,5 @@ Record the reason for each accepted change. Keep proposals in their design volum
 | 006 | Departure ends the campaign | The final objective is to cross the boundary of Sol. The emergency begins by player choice. |
 | 007 | Planning before implementation | Keep design work independent of the engine toolchain until development is requested. |
 | 008 | Height-based terraforming (Option B) | Raise, lower, flatten and smooth the surface. Support open pits and terraces. Use built covers for trenches. Freeform tunneling is outside scope. |
-| 009 | Procedural geography with handcrafted landmarks (Option D) | Seeds vary the landscape and site locations. Preserve authored discoveries and verify access.
-| 010 | Selectable Earth size (Option F) | Choose 8, 16, 32, 64 or 128 km per side at world creation. Default to 32 × 32 km for regional freight and exploration. Keep the opening walkable on every size. | |
+| 009 | Procedural geography with handcrafted landmarks (Option D) | Seeds vary the landscape and site locations. Preserve authored discoveries and verify access. |
+| 010 | Selectable Earth size (Option F) | Choose 8, 16, 32, 64 or 128 km per side at world creation. Default to 32 × 32 km for regional freight and exploration. Keep the opening walkable on every size. |
