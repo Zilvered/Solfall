@@ -1,0 +1,13 @@
+# Design decisions
+
+Record the reason for each accepted change. Keep proposals in their design volume until a choice has been made.
+
+| ID | Decision | What it means |
+| --- | --- | --- |
+| 001 | Standalone PC game in Bevy and Rust | First-person industrial construction. Engine version remains open. |
+| 002 | Low-poly industrial art | Direction D in the [workshop study](../art/direction/README.md) sets the visual baseline. |
+| 003 | Building comes first | Start empty. Multiple working buildings earn optional bonuses. One factory can finish every mandatory test. |
+| 004 | Survival without required combat | Keep food and farming. Every critical resource has an industrial or cultivated supply route. |
+| 005 | Earn research through production | Begin with physical samples at a steam-age bench. Track actual outcomes and keep hints opt-in. |
+| 006 | Departure ends the campaign | The final objective is to cross the boundary of Sol. The emergency begins by player choice. |
+| 007 | Planning before implementation | Keep design work independent of the engine toolchain until development is requested. |

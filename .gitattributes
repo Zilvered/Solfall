@@ -1,0 +1,10 @@
+* text=auto
+*.md text eol=lf
+*.rs text eol=lf
+*.toml text eol=lf
+*.ron text eol=lf
+*.pdf binary
+*.png binary
+*.glb binary
+*.blend binary
+*.ogg binary

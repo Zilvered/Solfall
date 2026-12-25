@@ -1,0 +1,31 @@
+# Rust and local build output
+/target/
+**/target/
+/build/
+/dist/
+*.exe
+*.pdb
+*.dll
+
+# Local game and art work
+/saves/
+/captures/
+/cache/
+/scratch/
+*.blend[0-9]*
+*.autosave
+*.log
+*.tmp
+~$*
+
+# Editor and machine settings
+/.idea/
+/.vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini
+.env
+.env.*
+!.env.example
+*.pem
+*.key

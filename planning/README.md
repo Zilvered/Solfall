@@ -1,0 +1,27 @@
+# Project status
+
+**Phase** — Planning. No playable build is tracked.
+
+## Next design session • Terrain and world generation
+
+Start with a river valley in the approved low-poly style. Compare a broad floodplain, a coastal shelf and an upland basin using the same workshop footprint. Show what each looks like at eye level and from a ridge.
+
+- Decide how much terrain can be cut, filled or tunneled through.
+- Compare a hand-leveled terrace with a raised foundation on the same slope.
+- Check that water, food, lumber and the first ore deposits can be found on foot.
+- Leave room for a house, separate workshops, a freight route and a future elevator.
+
+Record the preferred solution in [Life on Earth](../design/01-life-on-earth.md) and [the decision log](decisions.md).
+
+## First playable goal, once development begins
+
+Start empty, build a shelter, double copper with steam, run the first research experiments and produce one electrically pressed plate. The [roadmap](../design/10-roadmap.md) contains the proposed acceptance tests. All timing and performance figures are targets.
+
+## Design review queue
+
+1. Landscape, vegetation, wildlife and ore indicators
+2. Character scale, locomotion and equipment
+3. Modular construction, materials and factory ratings
+4. Machines, transport and operating feedback
+5. Weather, lighting, interface and accessibility
+6. Off-world industrial sites, the shipyard and departure
