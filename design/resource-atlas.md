@@ -1,6 +1,6 @@
 # Solfall resource atlas · Earth to departure
 
-**Working proposal.** The mining model is approved. This roster, source restrictions, processing routes and unlock timing are for review. The atlas covers natural inputs, recovered products and campaign materials. Individual machine parts and detailed recipes belong in the production plans.
+**Working proposal.** The mining model and Option E are approved. Target roughly 480–730 material types for planning, excluding parts and buildings. Populate a periodic table through discovery. Keep specialized chemistry, isotope studies and additional recovery routes optional. See [processing and metallurgy](metallurgy.md). This roster, source restrictions, processing routes and unlock timing are for review. The atlas covers natural inputs, recovered products and campaign materials. Individual machine parts and detailed recipes belong in the production plans.
 
 ## How to read a deposit
 

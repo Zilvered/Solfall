@@ -17,3 +17,4 @@ Record the reason for each accepted change. Keep proposals in their design volum
 | 011 | Hybrid biomes (C with selected D features) | Use 12 land families with regional variations and aquatic environments. Climate shapes geography at generation. Local conditions reward industry and story milestones change the landscape. |
 | 012 | Hybrid ore generation (C/D) | Shape mineable deposits with geology. Allow surface excavation and compact drills to work the same reserves. |
 | 013 | Finite surface stock and sustainable deep resources (D) | Beginning at HV, serviced deep drills share a regional production limit. Surface mines retain their value for high throughput. |
+| 014 | Extensive materials with optional scientific depth (Option E) | Build a broad industrial economy with element discovery, a periodic table, selective separation and optional advanced chemistry and isotope research. Group intermediate products where separation would add repetition. |

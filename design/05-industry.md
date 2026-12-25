@@ -34,6 +34,8 @@ Once a vein empties, the machine can become a deep-well intake, freight station 
 
 #### Copper processing, three useful routes
 
+See [ore processing and metallurgy](metallurgy.md) for proposed equipment, foundry controls, material recovery and throughput tests.
+
 One raw copper in a hearth gives one ingot. The steam crusher gives two crushed units. Each smelts to one ingot. A second grinding pass yields impure powder. Smelt directly or wash into clean powder for alloying. A centrifuge can recover a trace cobalt coproduct in addition to the powder. Prototype one bonus per nine operations with a persistent remainder. A washing basin is optional.
 
 #### Transportable measures

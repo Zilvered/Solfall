@@ -2,7 +2,11 @@
 
 **Phase** — Planning. No playable build is tracked.
 
-## Next design session • Terrain and world generation
+## Next design session • Processing and metallurgy
+
+Option E is approved. Review [the foundry proposal](../design/metallurgy.md) and choose fixed recipes, manual heats or a combination with saved automation.
+
+## Terrain review
 
 Start with a river valley in the approved low-poly style. Compare a broad floodplain, a coastal shelf and an upland basin using the same workshop footprint. Show what each looks like at eye level and from a ridge.
 
