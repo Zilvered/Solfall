@@ -55,6 +55,23 @@ Walk and climb from the start. Add ladders, zip lines, maintenance carts and pas
 
 ### Land worth coming home to
 
+**Approved world generation • Option D.** Each seed creates geography, waterways, natural resources and travel corridors. Handcrafted landmarks retain their architecture, discoveries and purpose. The generator fits each one to compatible terrain, checks access and saves its location. Facility 32 must stay accessible even if the player builds directly above it.
+
+#### Earth size study • open decision
+
+Use a continuous Earth region with height-based surface editing. Compare square footprints including water. Other destinations have their own regional maps. Straight-line travel estimates assume a sustained 5 m/s on foot and a 120 km/h train with no stops. Actual routes will take longer.
+
+| Width | Total area | Across on foot | Across by rail |
+| --- | --- | --- | --- |
+| 8 km | 64 km² | 27 min | 4 min |
+| 16 km | 256 km² | 53 min | 8 min |
+| 32 km | 1,024 km² | 107 min | 16 min |
+| 64 km | 4,096 km² | 213 min | 32 min |
+
+Start evaluation at 32 km. Keep the opening walkable at every size. Test the first supply route at 1–3 km, regional rail at 4–10 km and optional long-distance freight at 12–24 km where geography allows. Provide a reason to travel and a way to automate repeat trips. Avoid requiring travel to a distant border to unlock the first electric workshop.
+
+Compare equal starter conditions across seeds. Measure usable connected land, time to first steam, distance between meaningful discoveries, rail gradients, save growth and streaming stalls. If a wider region only adds travel time, concentrate sites closer together. Width remains a proposal until selected.
+
 #### Seed generation in five passes
 
 1. Shape coastlines, watersheds and a continental ridge system. Rainfall follows prevailing wind. Use erosion to leave floodplains, hanging valleys, terraces, coastal shelves and dramatic mountain passes. A flat basin should have a recognizable skyline.
