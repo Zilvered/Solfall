@@ -73,9 +73,11 @@ Start evaluation at 32 km. Keep the opening walkable at every size. Test the fir
 
 Compare equal starter conditions across seeds. Measure usable connected land, time to first steam, distance between meaningful discoveries, rail gradients, save growth and streaming stalls. If a wider region only adds travel time, concentrate sites closer together. Verify streaming and save costs separately for each size. Travel and performance estimates still need testing.
 
-#### Earth biomes • proposal for review
+#### Earth biomes • approved hybrid
 
-Compare a compact six-biome set, twelve distinct biomes, twelve families with local variations, and a continuous climate simulation. The third approach gives regions a recognizable silhouette while letting water, elevation and rock change individual building sites.
+Use twelve land families with local variations. Compute climate during generation from latitude, elevation, prevailing winds, rainfall and ocean proximity. Combine it with drainage, soil and geology. Target four variations per family across the game. The table gives examples. Generate regional conditions once and update affected areas at story milestones. Building time alone never advances the crisis.
+
+Treat rivers, lakes, waterfalls, estuaries, shallows, deep ocean, reefs, frozen seas, hydrothermal vents and aquifers as ten water environments. Let physical conditions such as sunlight and ambient temperature affect industrial performance. Exact bonuses, coverage percentages and spawn options remain open.
 
 | Family | Local variations | Industrial opportunity and tradeoff |
 | --- | --- | --- |

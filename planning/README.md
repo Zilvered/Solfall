@@ -6,7 +6,7 @@
 
 Start with a river valley in the approved low-poly style. Compare a broad floodplain, a coastal shelf and an upland basin using the same workshop footprint. Show what each looks like at eye level and from a ridge.
 
-- Earth has five selectable sizes from 8 to 128 km per side, defaulting to 32 × 32 km. Choose biome families, local variations and how they fit smaller seeds next.
+- Earth has five selectable sizes from 8 to 128 km per side, defaulting to 32 × 32 km. Hybrid biomes are approved. Review the ore generation and mining proposal in [The industrial economy](../design/05-industry.md). Choose how much terrain each extraction method changes.
 - Compare a hand-leveled terrace with a raised foundation on the same slope.
 - Check that water, food, lumber and the first ore deposits can be found on foot.
 - Leave room for a house, separate workshops, a freight route and a future elevator.

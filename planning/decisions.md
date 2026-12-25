@@ -14,3 +14,4 @@ Record the reason for each accepted change. Keep proposals in their design volum
 | 008 | Height-based terraforming (Option B) | Raise, lower, flatten and smooth the surface. Support open pits and terraces. Use built covers for trenches. Freeform tunneling is outside scope. |
 | 009 | Procedural geography with handcrafted landmarks (Option D) | Seeds vary the landscape and site locations. Preserve authored discoveries and verify access. |
 | 010 | Selectable Earth size (Option F) | Choose 8, 16, 32, 64 or 128 km per side at world creation. Default to 32 × 32 km for regional freight and exploration. Keep the opening walkable on every size. |
+| 011 | Hybrid biomes (C with selected D features) | Use 12 land families with regional variations and aquatic environments. Climate shapes geography at generation. Local conditions reward industry and story milestones change the landscape. |

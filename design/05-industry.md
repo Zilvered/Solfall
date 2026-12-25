@@ -2,6 +2,20 @@
 
 ### From a deposit to a dispatch order
 
+#### Ore generation and mine footprints • proposal for review
+
+Compare three approaches. A places drills on fixed points. B requires each surface mine to cut the landscape. C gives each deposit a mapped shape and lets the player choose an open cut or a compact drill pad once the equipment is available. Both methods draw from the same finite stock. The following study uses C.
+
+Generate rock belts before placing ore. Follow fractures for narrow metal veins, layer coal and limestone in seams, gather copper and associated minerals into broad bodies and concentrate heavy grains in river gravel. Give liquids their own reservoirs. Clip the rock model against the original surface to expose outcrops. Validate starter access by walking distance on every size. Preserve alternative sources for essential ores even on maps missing a biome.
+
+Start with a visible clue. A hand sample identifies the material, a steam bench assays it, an LV probe estimates extent and an MV core rig produces a cross-section with depth, expected products and remaining stock. The map distinguishes sampled and inferred ground. Inspection stays useful without color cues. Recommend a freight route only after the player has surveyed a site.
+
+A pick chips exposed material away. The steam winch moves loaded skips. An LV drill feeds a belt. An MV quarry strips cover, cuts terraces and supplies fill stone. A compact bore leaves the surface intact at higher operating cost. Show the planned cut, spoil volume and protected structures before work starts. Pause at a conflict. Never excavate under a building, road or protected discovery. Backfill restores buildable land without restoring ore.
+
+Track extraction per deposit and worked section. Hand mining, grading, quarries and drills share that record. Moving soil cannot duplicate ore. Only reshape the visible surface where a cut occurred. Distant rigs advance from production records with the same supply and storage limits. Validate that return trips, save reloads and overlapping rigs conserve material.
+
+Trial a shallow copper reserve of 7,200 units feeding a 12/min drill for ten operating hours. Warn at 25% and 10% with remaining runtime and surveyed alternatives. A full belt stops depletion. Compare this runway against the actual time to commission a replacement. At HV a separate deep reservoir might sustain 24/min across all connected wells. A new basin raises total capacity. Retain high-output finite pits for bursts and coproducts. Test that a compact world can finish the campaign.
+
 #### Hand tools and extraction
 
 Loose chips lead to a vein face. A hand lens shows the mineral, host rock, tool grade and direction of the richest sample. A held survey action highlights connected matching faces up to 64 units including the first. A release extracts only the amount the tool can afford. Charge wear and hunger for actual work. Never sweep up a machine, a pipe or a foundation.
