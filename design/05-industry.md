@@ -2,9 +2,9 @@
 
 ### From a deposit to a dispatch order
 
-#### Ore generation and mine footprints • proposal for review
+#### Ore generation and mine footprints • approved C/D hybrid
 
-Compare three approaches. A places drills on fixed points. B requires each surface mine to cut the landscape. C gives each deposit a mapped shape and lets the player choose an open cut or a compact drill pad once the equipment is available. Both methods draw from the same finite stock. The following study uses C.
+Give each geological deposit a mapped shape. Choose an open cut or compact drill pad once the equipment is available. Both methods draw from the same finite stock. Sustainable HV deep wells share a separate regional rate (Option D). Equipment details and tuning remain proposals. See the [resource atlas](resource-atlas.md) for proposed sources and processing routes.
 
 Generate rock belts before placing ore. Follow fractures for narrow metal veins, layer coal and limestone in seams, gather copper and associated minerals into broad bodies and concentrate heavy grains in river gravel. Give liquids their own reservoirs. Clip the rock model against the original surface to expose outcrops. Validate starter access by walking distance on every size. Preserve alternative sources for essential ores even on maps missing a biome.
 

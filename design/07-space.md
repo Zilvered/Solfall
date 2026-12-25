@@ -2,6 +2,8 @@
 
 ### A solar system of working places
 
+The [resource atlas](resource-atlas.md) proposes which destinations supply unique inputs, alternatives or survey results.
+
 | Destination | Entry | Return payload or service |
 | --- | --- | --- |
 | Moon | EV | First observations, then lunar science concentrate, titanium, silicon and helium-3 |
