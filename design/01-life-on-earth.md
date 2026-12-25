@@ -8,7 +8,7 @@ You wake on a grassy riverbank with mud on your hands. Across the water, a pale 
 
 #### The promise
 
-A first-person factory, construction and survival game for PC. Choose where to live. Build a house board by board or draw a continuous wall. Step onto the factory floor, follow a belt through a tunnel, ride a freight lift into orbit and eventually leave a functioning industrial civilization behind. The player is the engineer, architect and witness.
+A first-person factory, construction and survival game for PC. Choose where to live. Build a house board by board or draw a continuous wall. Step onto the factory floor, follow a belt through a covered trench, ride a freight lift into orbit and eventually leave a functioning industrial civilization behind. The player is the engineer, architect and witness.
 
 #### Four decisions the game keeps giving back
 
@@ -69,7 +69,9 @@ Walk and climb from the start. Add ladders, zip lines, maintenance carts and pas
 
 #### Earthworks
 
-Use smooth natural ground with localized cuts, caves and tunnels. A shovel levels small pads. A survey stake previews a filled terrace, retaining wall or elevated foundation, with volumes and spoil. Bridges cross ravines without forcing demolition. Fill costs delivered stone. Loose soil goes to a stockpile. Never silently crush pipes, trees marked for preservation or player rooms.
+Use height-based terrain. Players can raise, lower, flatten and smooth the surface to create level factory pads, stepped quarries, ramps and open rail cuts. Each ground position has one surface height. Players cannot carve beneath intact ground or sculpt overhangs. They can cut an open trench and add a structural roof. Authored underground interiors such as Facility 32 use separate geometry with a protected entrance.
+
+A shovel levels small pads. A survey stake previews a filled terrace, retaining wall or elevated foundation, with volumes and spoil. Bridges cross ravines without forcing demolition. Fill costs delivered stone. Loose soil goes to a stockpile. Never silently crush pipes, trees marked for preservation or player rooms.
 
 #### An honest first impression
 

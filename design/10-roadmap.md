@@ -85,7 +85,7 @@ Show a usable next action in every fault state. Reveal no solution until asked. 
 | Repair and reload | Restore the room, reload the world and confirm bonuses return exactly once. Opening a recognized door keeps the boundary intact. |
 | Ordinary five-star room | Light 95% of the floor, reach every service point, provide a second exit and match at least 75% of production machines. Expect 348 ticks at 15%. |
 | Optional upgrades | Replace the second entrance with a linked control room while retaining one usable exit. Keep five stars. Extra terminals add no points. |
-| District count | Six buildings give four additional speed points. At five stars the recipe takes 337 ticks. Connect a tunnel and verify the count stays six. |
+| District count | Six buildings give four additional speed points. At five stars the recipe takes 337 ticks. Connect a covered trench and verify the count stays six. |
 | One roof | Connect the buildings into one structure. Keep room ratings and remove the separate-building speed gain. |
 | Machine ownership | Overlap two controllers and add one off-specialty machine. Neither double bonuses nor unrelated boosts may appear. |
 
@@ -95,7 +95,7 @@ Use the same 400-step recipe, energy supply, lane count and overclock. Record in
 
 #### Stress the awkward cases
 
-Build a cave laboratory with rock walls. Route an overhead pipe through a fitted collar. Leave an exterior door open. Put a bridge above a road. Let two co-op players move controllers at the same instant. Copy a high-rated blueprint into an empty lot. No star can exist before the required equipment is installed.
+Build a hillside laboratory against a retaining wall. Route an overhead pipe through a fitted collar. Leave an exterior door open. Put a bridge above a road. Let two co-op players move controllers at the same instant. Copy a high-rated blueprint into an empty lot. No star can exist before the required equipment is installed.
 
 #### Costs and limits
 
@@ -132,7 +132,7 @@ A new player can make the first sample using earlier technology. The handbook id
 
 | Question | Working proposal | Reason to reconsider |
 | --- | --- | --- |
-| How much can I dig? | Smooth terrain with local mines, cuts and foundations. | Unlimited excavation may justify a separate terrain study. |
+| How much earth should the player move by hand? | Compare leveling a small pad with building a raised foundation. | Revisit tool speed if preparing a site delays first steam. |
 | How do I build? | First-person snapping with free trim and a survey view. | A frequent need to fly suggests poor sight lines or scale. |
 | What kind of world? | Seeded Earth, handcrafted story sites and regional planetary landings. | A repeated starting landscape would weaken ownership. |
 | What happens if I fail? | Local repair and reliable checkpoints. | A separate challenge preset can serve experienced players. |

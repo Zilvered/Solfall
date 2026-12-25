@@ -11,3 +11,4 @@ Record the reason for each accepted change. Keep proposals in their design volum
 | 005 | Earn research through production | Begin with physical samples at a steam-age bench. Track actual outcomes and keep hints opt-in. |
 | 006 | Departure ends the campaign | The final objective is to cross the boundary of Sol. The emergency begins by player choice. |
 | 007 | Planning before implementation | Keep design work independent of the engine toolchain until development is requested. |
+| 008 | Height-based terraforming (Option B) | Raise, lower, flatten and smooth the surface. Support open pits and terraces. Use built covers for trenches. Freeform tunneling is outside scope. |

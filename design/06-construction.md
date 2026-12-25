@@ -38,7 +38,7 @@ Place a controller, select a specialty and scan. A cutaway fills accepted space 
 
 #### Standalone interpretation
 
-Test a reference 7 × 7 m interior with four metres of headroom and 196 cubic metres enclosed. Count interior machinery in that volume. Doors, vents and fitted service collars form valid boundaries. A door remains a boundary when open. Detect terrain walls in caves. An open loading platform can sit outside the rated room.
+Test a reference 7 × 7 m interior with four metres of headroom and 196 cubic metres enclosed. Count interior machinery in that volume. Doors, vents and fitted service collars form valid boundaries. A door remains a boundary when open. Recognize a fitted retaining wall beside a cut slope. An open loading platform can sit outside the rated room.
 
 Use installed illumination with a normalized threshold of 7 on a 0–15 design scale. Check coverage on walkable floor samples. Bake the service-light field when fixtures change. The Sun, time of day, flashlight and graphics settings have no effect.
 
@@ -109,7 +109,7 @@ Each machine is owned by one controller. Resolve conflicts by manual assignment 
 
 #### Rules for counting buildings
 
-Use the highest threshold reached once. Separate freestanding envelopes count independently. A common roof counts once even when rooms have many controllers. A road, utility tunnel or narrow enclosed service bridge keeps two envelopes separate. A roof extension carrying production joins the structures. Preview a merge before placing it.
+Use the highest threshold reached once. Separate freestanding envelopes count independently. A common roof counts once even when rooms have many controllers. A road, covered utility trench or narrow enclosed service bridge keeps two envelopes separate. A roof extension carrying production joins the structures. Preview a merge before placing it.
 
 Proposed district radius is 300 m from a team survey marker. A building belongs to one marker. Moving a marker previews any loss. Only eligible industrial speed receives the district addition. Research begins at 5% and rises through 10, 15, 20, 25 and 30% by IV, with a later 50% ceiling. Cap generator fuel savings separately at 5%. Avoid compounding recycled output.
 
@@ -132,7 +132,7 @@ A five-star HV shop receives 15%. Six independent buildings add four points. Rou
 
 #### One possible walk through the site
 
-From the west bank, a path passes a kitchen garden and the first boiler, then drops into the maintenance tunnel. Pipes run east under a bridge alongside the footpath. The next hatch opens inside the steelworks. The hot side faces the quarry. The quiet side faces the river and a loading shed. The train runs along the far bank with room for a turning loop.
+From the west bank, a path passes a kitchen garden and the first boiler, then drops into the covered maintenance trench. Pipes run east under a bridge alongside the footpath. The next hatch opens inside the steelworks. The hot side faces the quarry. The quiet side faces the river and a loading shed. The train runs along the far bank with room for a turning loop.
 
 North of the bridge, the chemistry hall shares a return line with the refinery. The electronics shop sits across a courtyard. A glazed gallery gives a view into its filtered room. A research building overlooks the first house. Preserve a clear strip to the ridge for a future elevator and surface freight terminal.
 
@@ -142,14 +142,14 @@ At three, five, ten, fifteen and twenty-five commissioned facilities, unlock sig
 
 #### Test both ways
 
-Give two players an identical bill. One has a single underground floor, the other a six-building district. Compare delivered parts per minute and time spent building. Keep the campus advantage meaningful without making the compact layout miss a mandatory test. No pollution simulation, resident workforce or decorative checklist is required.
+Give two players an identical bill. One has a single terraced factory floor, the other a six-building district. Compare delivered parts per minute and time spent building. Keep the campus advantage meaningful without making the compact layout miss a mandatory test. No pollution simulation, resident workforce or decorative checklist is required.
 
 ### Six buildings, one shared route
 
 #### A site study, drawn without a fixed scale
 
-The yellow route connects service branches across the river. Six specialist buildings can earn four district speed points. The house and open freight apron do not inflate the count. The underground crossing preserves the separation between production roofs.
+The yellow route connects service branches across the river. Six specialist buildings can earn four district speed points. The house and open freight apron do not inflate the count. The service crossing beneath the bridge preserves the separation between production roofs.
 
 #### Before expanding
 
-Leave the east side of the tracks free for a second platform. Add a cargo siding before the next furnace line. Keep the walk from the house to the boiler uninterrupted. Players can follow the same plan inside one excavated hall and trade the district bonus for shorter runs.
+Leave the east side of the tracks free for a second platform. Add a cargo siding before the next furnace line. Keep the walk from the house to the boiler uninterrupted. Players can follow the same plan inside one large hall on a leveled pad and trade the district bonus for shorter runs.

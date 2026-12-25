@@ -6,7 +6,7 @@
 
 Start with a river valley in the approved low-poly style. Compare a broad floodplain, a coastal shelf and an upland basin using the same workshop footprint. Show what each looks like at eye level and from a ridge.
 
-- Decide how much terrain can be cut, filled or tunneled through.
+- Height-based terrain is approved. Choose a world generation method and map size next.
 - Compare a hand-leveled terrace with a raised foundation on the same slope.
 - Check that water, food, lumber and the first ore deposits can be found on foot.
 - Leave room for a house, separate workshops, a freight route and a future elevator.
