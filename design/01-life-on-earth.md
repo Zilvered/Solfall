@@ -57,20 +57,44 @@ Walk and climb from the start. Add ladders, zip lines, maintenance carts and pas
 
 **Approved world generation • Option D.** Each seed creates geography, waterways, natural resources and travel corridors. Handcrafted landmarks retain their architecture, discoveries and purpose. The generator fits each one to compatible terrain, checks access and saves its location. Facility 32 must stay accessible even if the player builds directly above it.
 
-#### Earth size study • open decision
+#### Earth size • approved Option F
 
-Use a continuous Earth region with height-based surface editing. Compare square footprints including water. Other destinations have their own regional maps. Straight-line travel estimates assume a sustained 5 m/s on foot and a 120 km/h train with no stops. Actual routes will take longer.
+Use a continuous Earth region with height-based surface editing. Choose a square footprint at world creation, including water. The default is 32 × 32 km. Other destinations have their own regional maps. Straight-line travel estimates assume a sustained 5 m/s on foot and a 120 km/h train with no stops. Actual routes will take longer.
 
 | Width | Total area | Across on foot | Across by rail |
 | --- | --- | --- | --- |
 | 8 km | 64 km² | 27 min | 4 min |
 | 16 km | 256 km² | 53 min | 8 min |
-| 32 km | 1,024 km² | 107 min | 16 min |
+| **32 km (default)** | 1,024 km² | 107 min | 16 min |
 | 64 km | 4,096 km² | 213 min | 32 min |
+| 128 km | 16,384 km² | 427 min | 64 min |
 
 Start evaluation at 32 km. Keep the opening walkable at every size. Test the first supply route at 1–3 km, regional rail at 4–10 km and optional long-distance freight at 12–24 km where geography allows. Provide a reason to travel and a way to automate repeat trips. Avoid requiring travel to a distant border to unlock the first electric workshop.
 
-Compare equal starter conditions across seeds. Measure usable connected land, time to first steam, distance between meaningful discoveries, rail gradients, save growth and streaming stalls. If a wider region only adds travel time, concentrate sites closer together. Width remains a proposal until selected.
+Compare equal starter conditions across seeds. Measure usable connected land, time to first steam, distance between meaningful discoveries, rail gradients, save growth and streaming stalls. If a wider region only adds travel time, concentrate sites closer together. Verify streaming and save costs separately for each size. Travel and performance estimates still need testing.
+
+#### Earth biomes • proposal for review
+
+Compare a compact six-biome set, twelve distinct biomes, twelve families with local variations, and a continuous climate simulation. The third approach gives regions a recognizable silhouette while letting water, elevation and rock change individual building sites.
+
+| Family | Local variations | Industrial opportunity and tradeoff |
+| --- | --- | --- |
+| Grassland | River meadow, rolling prairie | Room for rail yards and farms, limited timber in open country |
+| Temperate forest | Birch groves, old oak woods | Timber and resin, preserve clearings for workshops |
+| Boreal forest | Pine ridges, sheltered fir valleys | Forestry along slopes, plan access around ravines |
+| Wetland | Reed marsh, wooded swamp | Clay and biomass, raised freight decks span channels |
+| Temperate coast | Sandy bay, rocky headland | Ports and seawater processing, limited flat shoreline |
+| Rainforest | River jungle, cloud forest | Plant diversity and latex, rivers offer clear freight routes |
+| Savanna | Acacia parkland, dry grass plain | Open transport corridors, irrigation rewards pipeline construction |
+| Desert | Dune sea, gravel plain | Solar fields and silica where geology fits, import water or tap an aquifer |
+| Badlands | Red mesas, eroded canyons | Exposed strata and terraced mines, bridge gaps or follow a pass |
+| Alpine | High meadow, snowy ridge | Headwaters and reservoir sites, steep grades constrain rail |
+| Tundra | Moss flats, frozen coast | Cold storage and cooling, food benefits from greenhouses |
+| Volcanic | Basalt fields, hot spring basin | Geothermal supply and sulfur near vents, leave clear service routes |
+
+Treat streams, lakes, estuaries, islands and offshore shelves as features that cross regional boundaries. Keep mineral deposits tied to rock. Biomes suggest opportunities and never guarantee a vein. Let a rain shadow explain a wet forest and a dry basin on opposite sides of a ridge. Blend vegetation, soil and exposed rock along the approach.
+
+On 8 and 16 km maps, prioritize coherent regions and allow missing families with equivalent resource and story sites. On the default map aim for all twelve. On larger maps repeat families with different local terrain and freight routes. Validate required supplies, discoveries and archive goals independently of the biome count. Keep the opening catchment unchanged.
 
 #### Seed generation in five passes
 
