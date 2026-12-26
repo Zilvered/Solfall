@@ -56,6 +56,14 @@ Use `node tools/mcp/build-site.mjs` to start empty, saw planks and build a found
 
 Use `node tools/mcp/raised-deck.mjs` to put a hearth on a one-metre foundation, attach stairs, remove the equipment and restore the saved site. The scenario checks the exact deck height, material balances and refusal to remove a support that is still in use. See `raised-deck.json` and the side view.
 
+## Steam workshop playtest
+
+Run `node tools/mcp/steam.mjs` with the development build. It gathers the stock above, runs two hearths, fills a pail at the river, casts bronze and pipes steam to a crusher. The boiler warms up for two simulated minutes. The run checks that one ore yields two ingots, writes `steam.json` and records three manual slots under its own `captures/mcp-*/saves` folder.
+
+For a short hands-on test, copy only the three `manual-*.sav` files from that run to a new `Playtest/Solfall/saves` folder beside a matching **ordinary** game executable. Leave the normal game saves untouched. In PowerShell 7.4 or newer, run `./tools/mcp/play-workshop.ps1 -Game ./target/prototype/solfall.exe` with the path to that executable. The game keeps progress in this separate profile.
+
+Press F9 to load the operating crusher. Collect with Z, turn to the brick hearth behind you and press E to smelt the crushed ore. Press Z after ten seconds to collect two ingots. For two working hearths press F7 once before loading, or twice for a stocked pack and an empty site.
+
 ## Parallel checks
 
 Hidden clients can run concurrently without a fixed instance limit. Each has its own local port, token, capture directory and game process. Choose parallelism based on available memory and GPU capacity. Run `node tools/mcp/parallel.mjs` to check four simultaneous hidden clients with independent frame counts and clean shutdown.
