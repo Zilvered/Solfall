@@ -76,7 +76,7 @@ Use [progress.mjs](progress.mjs) with the hidden low-graphics client. Each comma
 | `node tools/mcp/progress.mjs locked-order <opening.sav>` | Try the order early, cycle hints, check that building shortcuts stay separate and finish the running study. This optional check leaves the original checkpoint intact. |
 | `node tools/mcp/progress.mjs studies <opening.sav>` | Make and load mechanical samples. Complete the first four studies and save `electrical.sav`. |
 | `node tools/mcp/progress.mjs supplies <electrical.sav>` | Return to the workshop with furnace materials and save `supplies.sav`. |
-| `node tools/mcp/progress.mjs steel <supplies.sav>` | Run six hearths in parallel, retrofit one with firebricks and verify its first steel ingot. Keep `first-steel.sav` to inspect the working furnace. |
+| `node tools/mcp/progress.mjs steel <supplies.sav>` | Run six hearths in parallel. Inspect the first ingot in `first-steel.sav`, three active furnaces in `furnaces.sav` and 32 collected steel in `steel.sav`. |
 | `node tools/mcp/progress.mjs water <electrical.sav>` | Take a separate branch from the same four-study checkpoint. Connect the shore intake to the boiler, check the flow and save `water.sav`. |
 
 Replace each placeholder with the quoted path printed by the preceding stage. Look in that run’s `captures/mcp-*` directory for screenshots and `progress.json` with the executable hash and final state. Long stages run thousands of frames. The game handles all gathering, production and research at the normal simulation rate.
