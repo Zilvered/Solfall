@@ -7,6 +7,7 @@ mod input_tests;
 mod look;
 mod machines;
 mod motion;
+mod occlusion;
 mod platform;
 mod playtest;
 mod signs;

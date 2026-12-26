@@ -6,6 +6,22 @@
 @group(2) @binding(2) var shadow_sampler: sampler;
 @group(2) @binding(3) var grain: texture_2d<f32>;
 @group(2) @binding(4) var grain_sampler: sampler;
+@group(2) @binding(5) var<uniform> field_grid: vec4<f32>;
+@group(2) @binding(6) var field: texture_3d<f32>;
+@group(2) @binding(7) var field_sampler: sampler;
+
+// A clear plane returns the whole step. A nearby wall shortens it.
+// The field encodes four cells of clearance in the range 0..1.
+fn ambient_visibility(p: vec3<f32>, n: vec3<f32>) -> f32 {
+    let size = vec3<f32>(textureDimensions(field));
+    let q = (p - field_grid.xyz) * field_grid.w;
+    if any(q < vec3(0.)) || any(q > size) {
+        return 1.;
+    }
+    let tight = textureSampleLevel(field, field_sampler, (q + 1.4*n) / size, 0.).r;
+    let broad = textureSampleLevel(field, field_sampler, (q + 3.25*n) / size, 0.).r;
+    return 0.45 + 0.31*smoothstep(0.03,0.34,tight) + 0.24*smoothstep(0.03,0.77,broad);
+}
 
 fn shadow_at(p: vec3<f32>, n: vec3<f32>) -> f32 {
     let q = p + 0.022*n;
@@ -38,7 +54,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0
     let bounce = 0.58 + 0.42*smoothstep(0.,0.42,p.y);
     let sky = vec3(0.38,0.44,0.54)*(1. + 0.42*n.y);
     let warm = vec3(1.22,0.98,0.73);
-    let diffuse = base*(sky + light*warm)*bounce;
+    let diffuse = base*(sky*ambient_visibility(p,n) + light*warm)*bounce;
     // Restrict broad reflections to turned metal, leaving enamel and paint matte.
     let h = normalize(l+v);
     let ndh = max(0.,dot(n,h));

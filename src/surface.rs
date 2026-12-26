@@ -31,10 +31,19 @@ pub struct Finish {
     #[texture(3)]
     #[sampler(4)]
     grain: Handle<Image>,
+    #[uniform(5)]
+    field_grid: Vec4,
+    #[texture(6, dimension = "3d")]
+    #[sampler(7)]
+    field: Handle<Image>,
 }
 
 impl Finish {
-    pub fn new(shadows: Image, images: &mut Assets<Image>) -> Self {
+    pub fn new(
+        shadows: Image,
+        (field, field_grid): (Image, Vec4),
+        images: &mut Assets<Image>,
+    ) -> Self {
         // A single repeated grain tile. Mip filtering removes glitter at distance.
         let mut state = 0x2489fe49u32;
         let mut data = Vec::with_capacity(128 * 128 * 4);
@@ -63,6 +72,8 @@ impl Finish {
             sun: SUN.extend(crate::platform::HEIGHT_SCALE),
             shadows: images.add(shadows),
             grain: images.add(grain),
+            field_grid,
+            field: images.add(field),
         }
     }
 }
