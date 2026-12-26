@@ -116,6 +116,7 @@ await withGame(async ({ step, state, capture, cwd, sha256 }) => {
   assert.equal(restored.saves.recovery, 0);
   assert.deepEqual(restored.field.items, saved.field.items);
   assert.deepEqual(machine(restored,'Hearth'), machine(saved,'Hearth'));
+  assert.match(restored.field.objective, /Resume/);
   assert.deepEqual(restored.feet, saved.feet);
   assert.equal(restored.yaw, saved.yaw);
   assert.equal(restored.pitch, saved.pitch);

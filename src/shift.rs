@@ -1,6 +1,8 @@
 //! Valley actions use the same camera, keyboard and fixed clock in a real game and MCP.
 mod interface;
+mod markers;
 pub mod saves;
+pub mod showcase;
 mod workshop;
 use crate::{
     install::Installations,
@@ -27,6 +29,7 @@ pub struct Gameplay;
 
 impl Plugin for ShiftPlugin {
     fn build(&self, app: &mut App) {
+        markers::install(app);
         let mut plant = Plant::default();
         plant.placeholders(false);
         app.insert_resource(plant)

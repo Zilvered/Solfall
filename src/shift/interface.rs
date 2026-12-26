@@ -297,6 +297,9 @@ pub(super) fn objective(field: &Field) -> &'static str {
     if f.stations.values().any(|s| s.kind == Hearth && s.running) {
         return "Smelting    ·    The hearth runs on its own";
     }
+    if f.stations.values().any(|s| s.kind == Hearth && s.paused) {
+        return "P    Resume the paused hearth";
+    }
     if has(Item::Copper) {
         return "Copper smelted   ·   Look for tin";
     }
