@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+swash = "=0.2.11"
 bevy = { version = "=0.16.1", default-features = false, features = [
     "bevy_winit", "bevy_pbr", "bevy_ui", "default_font", "multi_threaded",
     "bevy_window", "bevy_log", "png"

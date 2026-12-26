@@ -9,6 +9,8 @@ mod machines;
 mod motion;
 mod platform;
 mod playtest;
+mod signs;
+mod surface;
 mod yard;
 
 use bevy::{
@@ -305,6 +307,7 @@ fn main() {
             (hud::buttons, controls, camera, hud::refresh).chain(),
         );
     }
+    surface::install(&mut app);
     app.run();
 }
 
