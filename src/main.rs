@@ -4,6 +4,7 @@ mod backdrop;
 mod hud;
 #[cfg(test)]
 mod input_tests;
+mod look;
 mod machines;
 mod motion;
 mod platform;
@@ -19,6 +20,7 @@ use bevy::{
 };
 use motion::{EYE_HEIGHT, Motion};
 use yard::{SPAWN, Walls};
+const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "b");
 const STEP: f32 = 1. / 60.;
 
 #[derive(Resource)]
@@ -33,6 +35,8 @@ pub struct Session {
     pub speed: f32,
     pub grounded: bool,
     pub lane_seconds: Option<f32>,
+    pub smooth: bool,
+    pub samples: look::Samples,
 }
 
 impl Default for Session {
@@ -48,6 +52,8 @@ impl Default for Session {
             speed: 0.,
             grounded: true,
             lane_seconds: None,
+            smooth: true,
+            samples: default(),
         }
     }
 }
@@ -64,6 +70,7 @@ struct Player {
     last_time: Option<f32>,
     ignore_mouse: u8,
     waiting_for_release: bool,
+    mouse_filter: look::MouseFilter,
 }
 
 impl Default for Player {
@@ -79,11 +86,19 @@ impl Default for Player {
             last_time: None,
             ignore_mouse: 2,
             waiting_for_release: true,
+            mouse_filter: default(),
         }
     }
 }
 
 impl Player {
+    fn turn(&mut self, delta: Vec2, dt: f32, s: &Session) {
+        let angle = self.mouse_filter.next(delta, dt, s.smooth) * s.sensitivity.to_radians();
+        self.yaw = (self.yaw - angle.x).rem_euclid(std::f32::consts::TAU);
+        let limit = 85_f32.to_radians();
+        self.pitch = (self.pitch - angle.y).clamp(-limit, limit);
+    }
+
     fn advance(&mut self, dt: f32, dir: Vec3, sprint: bool, jump: bool, blocks: &[motion::Block]) {
         self.accumulator += dt.min(0.1);
         self.jump |= jump;
@@ -132,24 +147,30 @@ fn setup(mut commands: Commands) {
     ));
 }
 
+#[derive(bevy::ecs::system::SystemParam)]
+struct PlayerInput<'w, 's> {
+    keys: Res<'w, ButtonInput<KeyCode>>,
+    mouse: Res<'w, AccumulatedMouseMotion>,
+    focus: EventReader<'w, 's, bevy::window::WindowFocused>,
+}
+
 fn controls(
-    keys: Res<ButtonInput<KeyCode>>,
-    mouse: Res<AccumulatedMouseMotion>,
+    mut input: PlayerInput,
     mut player: ResMut<Player>,
     mut session: ResMut<Session>,
     mut window: Single<&mut Window>,
     walls: Res<Walls>,
     time: Res<Time<Real>>,
-    mut focus: EventReader<bevy::window::WindowFocused>,
 ) {
     use KeyCode::*;
+    let keys = &input.keys;
     let p = &mut *player;
     let s = &mut *session;
     let dt = time.delta_secs();
     if dt > 0. {
         s.fps += ((1. / dt) - s.fps) * (5. * dt).min(1.);
     }
-    let lost_focus = focus.read().any(|e| !e.focused);
+    let lost_focus = input.focus.read().any(|e| !e.focused);
     if !window.focused || lost_focus {
         s.paused = true;
     } else {
@@ -158,6 +179,11 @@ fn controls(
         }
         if keys.just_pressed(F3) {
             s.debug = !s.debug;
+        }
+        if keys.just_pressed(F4) {
+            s.smooth = !s.smooth;
+            p.mouse_filter = default();
+            s.samples = default();
         }
         if keys.just_pressed(KeyR) {
             s.reset = true;
@@ -176,6 +202,8 @@ fn controls(
         window.cursor_options.grab_mode = mode;
         window.cursor_options.visible = s.paused;
         p.ignore_mouse = 2;
+        p.mouse_filter = default();
+        s.samples = default();
         p.waiting_for_release = true;
         p.jump = false;
     }
@@ -185,10 +213,8 @@ fn controls(
     if p.ignore_mouse > 0 {
         p.ignore_mouse -= 1;
     } else {
-        let delta = mouse.delta * s.sensitivity.to_radians();
-        p.yaw = (p.yaw - delta.x).rem_euclid(std::f32::consts::TAU);
-        let limit = 85_f32.to_radians();
-        p.pitch = (p.pitch - delta.y).clamp(-limit, limit);
+        s.samples.record(dt, input.mouse.delta.x);
+        p.turn(input.mouse.delta, dt, s);
     }
     let movement = [KeyW, KeyS, KeyA, KeyD, Space, ShiftLeft];
     if p.waiting_for_release && keys.any_pressed(movement) {
@@ -218,7 +244,9 @@ fn camera(
     let eye = p.prior.lerp(p.motion.feet, p.accumulator / STEP) + Vec3::Y * EYE_HEIGHT;
     transform.translation = eye;
     transform.rotation = Quat::from_rotation_y(p.yaw) * Quat::from_rotation_x(p.pitch);
-    if let Projection::Perspective(lens) = projection.as_mut() {
+    if matches!(&*projection, Projection::Perspective(lens) if lens.fov != s.fov.to_radians())
+        && let Projection::Perspective(lens) = projection.as_mut()
+    {
         lens.fov = s.fov.to_radians();
     }
     s.position = p.motion.feet;
@@ -287,7 +315,7 @@ fn main() {
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
-            title: "Solfall 0.0.1  |  Workshop Yard".into(),
+            title: format!("Solfall {VERSION}  |  Workshop Yard"),
             visible: !test,
             focused: !test,
             skip_taskbar: test,

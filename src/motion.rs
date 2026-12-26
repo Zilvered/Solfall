@@ -7,7 +7,7 @@ pub const EYE_HEIGHT: f32 = 1.65;
 const WALK: f32 = 5.0;
 const SPRINT: f32 = 8.0;
 const GRAVITY: f32 = 24.0;
-const JUMP: f32 = 6.0;
+const JUMP: f32 = 6.575; // About 0.90 m at unchanged gravity.
 const CONTACT: f32 = 0.00001;
 
 #[derive(Debug, Clone, Copy)]
@@ -178,14 +178,14 @@ mod tests {
     }
 
     #[test]
-    fn jump_rises_once_and_lands_in_half_a_second() {
+    fn jump_rises_once_to_ninety_cm_and_lands_in_33_ticks() {
         let mut body = Motion::new(Vec3::ZERO);
         for i in 1..=60 {
             body.step(DT, Vec3::ZERO, false, true, &[]);
-            if i == 15 {
-                near(body.feet.y, 0.75);
+            if i == 16 {
+                near(body.feet.y, 0.90);
             }
-            assert_eq!(body.grounded, i >= 30);
+            assert_eq!(body.grounded, i >= 33);
         }
         body.step(DT, Vec3::ZERO, false, false, &[]);
         body.step(DT, Vec3::ZERO, false, true, &[]);

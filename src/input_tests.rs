@@ -121,6 +121,8 @@ fn menu_settings_and_reset_survive_pause() {
 #[test]
 fn look_clamps_and_facing_stays_horizontal() {
     let (mut app, _) = rig();
+    tap(&mut app, KeyCode::F4);
+    assert!(!app.world().resource::<Session>().smooth);
     app.world_mut()
         .resource_mut::<AccumulatedMouseMotion>()
         .delta = Vec2::new(6000., -10000.);

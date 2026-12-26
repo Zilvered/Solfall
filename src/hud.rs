@@ -1,5 +1,5 @@
 //! Overlay for the workshop yard. Uses Bevy's built-in font and the world camera.
-use crate::Session;
+use crate::{Session, VERSION};
 use Val::{Percent, Px};
 use bevy::{app::AppExit, ecs::hierarchy::ChildSpawnerCommands, prelude::*};
 
@@ -10,7 +10,6 @@ const INK: Color = Color::srgb(0.045, 0.11, 0.13);
 const PANEL: Color = Color::srgba(0.045, 0.11, 0.13, 0.97);
 const STEEL: Color = Color::srgb(0.11, 0.23, 0.25);
 const RULE: Color = Color::srgb(0.21, 0.36, 0.37);
-const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Component)]
 pub enum Layer {
@@ -167,7 +166,7 @@ fn menu(panel: &mut ChildSpawnerCommands) {
     adjustment(panel, "Mouse sensitivity", Readout::Sensitivity);
     rule(panel);
     panel.spawn(label(
-        "WASD  Move       Shift  Sprint\nSpace Jump       R      Reset\nEsc   Pause      F3     Diagnostics",
+        "WASD Move   Shift Sprint   Space Jump\nR Reset     Esc Pause      F3 Stats\nF4 Toggle mouse smoothing",
         14.0, MUTED,
     ));
 }
@@ -314,7 +313,7 @@ pub fn refresh(
                     .lane_seconds
                     .map_or_else(|| "--".to_owned(), |t| format!("{t:.2} s"));
                 format!(
-                    "FPS      {:>8.0}\nX        {:>8.2} m\nY        {:>8.2} m\nZ        {:>8.2} m\nSpeed    {:>8.2} m/s\nState    {:>12}\nFOV      {:>8.0} deg\nLast 10m {:>12}",
+                    "FPS      {:>8.0}\nX        {:>8.2} m\nY        {:>8.2} m\nZ        {:>8.2} m\nSpeed    {:>8.2} m/s\nState    {:>12}\nFOV      {:>8.0} deg\nLast 10m {:>12}\nF4 Look  {:>12}\nPeak     {:>9.1} ms\nX moves  {:>12}",
                     session.fps,
                     p.x,
                     p.y,
@@ -327,6 +326,9 @@ pub fn refresh(
                     },
                     session.fov,
                     lane,
+                    if session.smooth { "Smooth" } else { "Raw" },
+                    session.samples.peak_ms,
+                    format!("{}/{}", session.samples.moved, session.samples.total),
                 )
             }
             _ => continue,
