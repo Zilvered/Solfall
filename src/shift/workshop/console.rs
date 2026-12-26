@@ -12,18 +12,19 @@ impl Field {
         player: &Player,
         valley: &Valley,
         plant: &mut Plant,
+        buildings: &crate::building::Buildings,
     ) -> bool {
         let area = Area {
             feet: player.motion.feet,
-            ground: &ground,
-            blocked: &blocks_spawn,
+            ground: &|p| buildings.support_height(p, ground(p)),
+            blocked: &|b| blocks_spawn(b) || buildings.intersects(b),
         };
         let check = |key: solfall_console::routing::RouteKey| {
             self.works
                 .can_connect(valley, area, key.from, key.to, key.kind)
         };
         if !view.is_open() {
-            if self.workshop.placing || !keys.just_pressed(KeyCode::KeyF) {
+            if self.build.active() || self.workshop.placing || !keys.just_pressed(KeyCode::KeyF) {
                 return false;
             }
             let Target::Station(id) = self.target else {

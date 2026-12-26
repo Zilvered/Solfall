@@ -40,8 +40,8 @@ fn placement_keeps_reset_clear_and_never_spends_on_rejection() {
     field.workshop.placing = true;
     let rotate = input(KeyCode::KeyF);
     let mut view = ConsoleView::default();
-    assert!(!field.operate_console(&mut view, &rotate, &player, &valley, &mut plant));
-    assert!(field.handle_workshop(&rotate, &player, &mut valley, &mut plant));
+    assert!(!field.operate_console(&mut view, &rotate, &player, &valley, &mut plant, &default()));
+    assert!(field.handle_workshop(&rotate, &player, &mut valley, &mut plant, &default()));
     assert_eq!(field.workshop.turns, 1);
     assert!(!view.is_open());
 }
@@ -87,7 +87,14 @@ fn retrofit_confirmation_rechecks_a_hearth_that_just_started_smelting() {
         KeyCode::ArrowDown,
         KeyCode::ArrowDown,
     ] {
-        assert!(field.operate_console(&mut view, &input(key), &player, &valley, &mut plant));
+        assert!(field.operate_console(
+            &mut view,
+            &input(key),
+            &player,
+            &valley,
+            &mut plant,
+            &default()
+        ));
     }
     assert_eq!(view.row(), 3);
     field.works.tick(&mut valley);
@@ -98,7 +105,8 @@ fn retrofit_confirmation_rechecks_a_hearth_that_just_started_smelting() {
         &input(KeyCode::Enter),
         &player,
         &valley,
-        &mut plant
+        &mut plant,
+        &default()
     ));
     assert!(
         view.notice().contains("Finish the batch"),

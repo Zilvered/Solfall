@@ -2,10 +2,12 @@
 //! until the entire candidate is valid and any backup has been confirmed.
 use super::{FULL, Field, Gameplay, HZ, PICK_USES, Player, Session};
 use crate::{
+    building::{hits_player, overlaps},
     checkpoint::{self, Checkpoints, Event, Slot},
     install::{Area, Installations},
-    motion::{HEIGHT, Motion, RADIUS},
+    motion::{Motion, RADIUS},
     plant::Plant,
+    site::{Ghost, Site},
     valley::{self, HarvestState, Valley},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
@@ -69,6 +71,9 @@ struct Snapshot {
     layout: u8,
     harvest: HarvestState,
     works: Installations,
+    // Earlier version-one snapshots predate player-built structures.
+    #[serde(default)]
+    site: Site,
     food: u32,
     wear: u32,
     remainder: f64,
@@ -84,11 +89,12 @@ struct Snapshot {
 }
 
 impl Snapshot {
-    fn capture(layout: u8, field: &Field, valley: &Valley, player: &Player) -> Self {
+    fn capture(layout: u8, field: &Field, valley: &Valley, player: &Player, site: &Site) -> Self {
         Self {
             layout,
             harvest: valley.state().clone(),
             works: field.works.clone(),
+            site: site.clone(),
             food: field.food,
             wear: field.wear,
             remainder: field.remainder,
@@ -124,26 +130,39 @@ impl Snapshot {
             return Err("Invalid player position or camera".into());
         }
         let mut region = Valley::restore(self.layout, self.harvest.clone())?;
+        let pieces = self.site.buildings();
+        if pieces.occupies_player(feet) {
+            return Err("Player intersects a building".into());
+        }
         self.works.validate(
             &mut region,
             Area {
                 feet,
-                ground: &|p| valley::height(p.x, p.z),
-                blocked: &crate::install::blocks_spawn,
+                ground: &|p| pieces.support_height(p, valley::height(p.x, p.z)),
+                blocked: &|b| crate::install::blocks_spawn(b) || pieces.intersects(b),
             },
         )?;
-        let mut blocks = Vec::new();
-        region.blocks(feet, 2., &mut blocks);
-        if blocks.iter().any(|b| {
-            feet.y < b.max.y - 0.002
-                && feet.y + HEIGHT > b.min.y + 0.002
-                && feet
-                    .xz()
-                    .distance_squared(feet.xz().clamp(b.min.xz(), b.max.xz()))
-                    < (RADIUS - 0.002).powi(2)
-        }) {
+        let mut nearby = Vec::new();
+        region.blocks(feet, 2., &mut nearby);
+        if nearby.iter().any(|&b| hits_player(b, feet)) {
             return Err("Player intersects a resource".into());
         }
+        self.site
+            .validate(&self.works.factory, valley::height, |b| {
+                if crate::install::blocks_spawn(b)
+                    || self.works.blocked(b)
+                    || super::construction::reserved_seam(&self.works, &region, b)
+                {
+                    return true;
+                }
+                // Match the preview's solid-resource test, including outcrops that
+                // are normally hidden by a drill and may return when it is removed.
+                nearby.clear();
+                let centre = (b.min + b.max) * 0.5;
+                region.blocks(centre, b.max.xz().distance(centre.xz()), &mut nearby);
+                nearby.iter().any(|&other| overlaps(b, other))
+            })
+            .map_err(|err| err.to_string())?;
         let _ = self.checked.set(region);
         Ok(())
     }
@@ -155,6 +174,8 @@ struct Live<'w> {
     field: ResMut<'w, Field>,
     valley: ResMut<'w, Valley>,
     plant: ResMut<'w, Plant>,
+    site: ResMut<'w, Site>,
+    ghost: ResMut<'w, Ghost>,
     player: ResMut<'w, Player>,
     session: ResMut<'w, Session>,
 }
@@ -181,6 +202,8 @@ impl Live<'_> {
 
         // No fallible steps after this point. Discard the previous world's
         // placement ghosts, queued interactions, UI selection and input edges.
+        self.ghost.clear();
+        *self.site = snapshot.site;
         self.plant.clear();
         if let Some(view) = self.console.as_mut() {
             view.close();
@@ -358,7 +381,13 @@ fn update(
         };
         files.jobs.save(
             dest,
-            Snapshot::capture(report.layout, &live.field, &live.valley, &live.player),
+            Snapshot::capture(
+                report.layout,
+                &live.field,
+                &live.valley,
+                &live.player,
+                &live.site,
+            ),
         )
     } else {
         return;
@@ -407,6 +436,8 @@ mod tests {
             .init_resource::<Session>()
             .init_resource::<Field>()
             .init_resource::<Plant>()
+            .init_resource::<Site>()
+            .init_resource::<Ghost>()
             .insert_resource(Player::in_valley())
             .insert_resource(Valley::new(2));
         configure(&mut app, 2, dir.0.clone());
@@ -602,8 +633,13 @@ mod tests {
     #[test]
     fn malformed_snapshots_leave_the_running_world_intact() {
         let (dir, mut app) = rig();
-        let mut bad =
-            Snapshot::capture(2, &Field::default(), &Valley::new(2), &Player::in_valley());
+        let mut bad = Snapshot::capture(
+            2,
+            &Field::default(),
+            &Valley::new(2),
+            &Player::in_valley(),
+            &Site::default(),
+        );
         bad.wear = PICK_USES;
         assert!(bad.validate().is_err());
         bad.wear = 1;
@@ -626,5 +662,113 @@ mod tests {
         assert_eq!(app.world().resource::<Field>().food, 300);
         assert_eq!(app.world().resource::<Report>().restores, 0);
         assert!(app.world().resource::<Field>().message.contains("position"));
+    }
+
+    fn deck(field: &mut Field, x: i32, z: i32) -> Site {
+        use crate::building::{Finish, Plan, Shape};
+        let mut site = Site::default();
+        let plan = Plan::new(Shape::Foundation, Finish::Timber, x, 1, z, 0);
+        for (item, amount) in crate::site::bill(&plan) {
+            field.works.factory.inventory.add(item, amount);
+        }
+        site.place(
+            &mut field.works.factory,
+            plan,
+            valley::height,
+            Vec3::new(-30., 0., 4.),
+            |_| false,
+        )
+        .unwrap();
+        site
+    }
+
+    #[test]
+    fn raised_workshop_and_mid_smelt_progress_restore_without_a_second_charge() {
+        use solfall_sim::Recipe;
+        let (_dir, mut app) = rig();
+        let mut field = Field::default();
+        let site = deck(&mut field, -8, 0);
+        let mut valley = Valley::new(2);
+        let base = Vec3::new(-16., 1., 0.);
+        let area = Area {
+            feet: base + Vec3::Z * 3.,
+            ground: &|p| site.buildings().support_height(p, valley::height(p.x, p.z)),
+            blocked: &|b| crate::install::blocks_spawn(b) || site.buildings().intersects(b),
+        };
+        for &(item, count) in StationKind::Hearth.cost() {
+            field.works.factory.inventory.add(item, count);
+        }
+        let id = field
+            .works
+            .place(&mut valley, area, StationKind::Hearth, base, 1)
+            .unwrap();
+        let factory = &mut field.works.factory;
+        factory.select(id, Recipe::Copper).unwrap();
+        for item in [Item::Coal, Item::RawCopper] {
+            factory.inventory.add(item, 1);
+            factory.insert(id, item, 1).unwrap();
+        }
+        for _ in 0..35 {
+            field.works.tick(&mut valley);
+        }
+        assert!(field.works.factory.stations[&id].running);
+        let before = field.works.clone();
+        app.insert_resource(field)
+            .insert_resource(valley)
+            .insert_resource(site.clone());
+        tap(&mut app, F6);
+        assert_eq!(
+            app.world().resource::<Report>().saved,
+            1,
+            "{}",
+            app.world().resource::<Field>().message
+        );
+        app.insert_resource(Site::default())
+            .insert_resource(Field::default());
+        tap(&mut app, F9);
+        let loaded = app.world().resource::<Site>();
+        assert_eq!(loaded, &site);
+        assert_ne!(loaded.generation(), site.generation());
+        let mut field = app.world_mut().resource_mut::<Field>();
+        assert_eq!(field.works, before);
+        assert_eq!(field.works.pose(id), Some((base, 1)));
+        for _ in 0..100 {
+            field.works.factory.tick();
+        }
+        assert_eq!(
+            field.works.factory.stations[&id].output.get(Item::Copper),
+            1
+        );
+    }
+
+    #[test]
+    fn restore_rejects_blocked_spawn_embedded_player_and_covered_outcrop() {
+        for (x, z) in [(0, 0), (-8, 0), (-4, -7)] {
+            let mut field = Field::default();
+            let site = deck(&mut field, x, z);
+            let mut player = Player::in_valley();
+            player.motion.feet = Vec3::new(-16., 0., 0.);
+            let bad = Snapshot::capture(0, &field, &Valley::new(0), &player, &site);
+            assert!(
+                bad.validate().is_err(),
+                "Unexpectedly allowed obstruction at ({x}, {z})"
+            );
+        }
+    }
+
+    #[test]
+    fn preconstruction_snapshots_still_load_into_an_empty_site() {
+        let mut data = serde_json::to_value(Snapshot::capture(
+            2,
+            &Field::default(),
+            &Valley::new(2),
+            &Player::in_valley(),
+            &Site::default(),
+        ))
+        .unwrap();
+        data.as_object_mut().unwrap().remove("site");
+        let snapshot: Snapshot = serde_json::from_value(data).unwrap();
+        snapshot.validate().unwrap();
+        assert_eq!(snapshot.site.buildings().iter().len(), 0);
     }
 }

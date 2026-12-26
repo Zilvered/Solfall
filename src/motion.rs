@@ -91,10 +91,21 @@ impl Motion {
         let steps = (dt * 60.0).ceil().max(1.0) as u32;
         let h = dt / steps as f32;
         for _ in 0..steps {
+            let previous = self.feet;
             if wish != Vec2::ZERO {
                 self.slide(wish * h, blocks);
             }
-            self.vertical(h, blocks, floor_at(self.feet));
+            let (mut floor, mut ceiling) = self.limits(blocks, floor_at(self.feet));
+            // A walkable riser may run under a belt or other external obstacle.
+            // Reject only this horizontal substep, keeping the jump in flight.
+            let y = self.feet.y + (self.velocity.y - 0.5 * GRAVITY * h) * h;
+            let blocks_ascent =
+                self.velocity.y > 0. && floor > previous.y + CONTACT && y <= floor + CONTACT;
+            if self.feet != previous && (floor > ceiling + CONTACT || blocks_ascent) {
+                self.feet = previous;
+                (floor, ceiling) = self.limits(blocks, floor_at(previous));
+            }
+            self.vertical(h, y, floor, ceiling);
         }
         // Display actual motion, including sliding or a full stop at a wall.
         self.velocity.x = (self.feet.x - before.x) / dt;
@@ -126,7 +137,7 @@ impl Motion {
         }
     }
 
-    fn vertical(&mut self, dt: f32, blocks: &[Block], mut floor: f32) {
+    fn limits(&self, blocks: &[Block], mut floor: f32) -> (f32, f32) {
         let pos = Vec2::new(self.feet.x, self.feet.z);
         let mut ceiling = f32::INFINITY;
         for block in blocks {
@@ -140,8 +151,10 @@ impl Motion {
             }
         }
 
-        // Integrate the exact constant-acceleration trajectory between contacts.
-        let y = self.feet.y + (self.velocity.y - 0.5 * GRAVITY * dt) * dt;
+        (floor, ceiling)
+    }
+
+    fn vertical(&mut self, dt: f32, y: f32, floor: f32, ceiling: f32) {
         // Stay grounded when walking down a slope, but retain gravity over ledges.
         let descending = self.grounded && self.velocity.y <= 0. && self.feet.y - floor <= 0.25;
         self.grounded = descending || y <= floor + CONTACT;
@@ -229,6 +242,40 @@ mod tests {
                 ticks(&mut body, -Vec3::X, 12, &walls);
                 assert!(body.feet.x < -1.0);
             }
+        }
+    }
+
+    #[test]
+    fn a_low_belt_stops_the_step_without_cancelling_a_jump() {
+        let belt = Block::new(Vec3::Y * 2.74, Vec3::new(2., 0.19, 0.59));
+        let approach = Vec3::new(0., 5. / 6., -0.25);
+        // The last 1/6 m tread starts two thirds of a metre past the bay center.
+        let edge = RADIUS - 2. / 3.;
+        let riser = |p: Vec3| if p.z < edge { 1. } else { approach.y };
+        for jumping in [false, true] {
+            let mut body = Motion::new(approach);
+            body.step_on(DT, Vec3::ZERO, false, false, &[belt], riser);
+            let mut peak = body.feet.y;
+            for i in 0..40 {
+                body.step_on(DT, Vec3::NEG_Z, true, jumping && i == 0, &[belt], riser);
+                assert!(body.feet.z >= edge);
+                assert!(body.feet.y + HEIGHT <= belt.min.y + CONTACT);
+                peak = peak.max(body.feet.y);
+            }
+            let clearance = belt.min.y - HEIGHT;
+            near(peak, if jumping { clearance } else { approach.y });
+            assert!(body.grounded);
+
+            // Remove the belt. The next jump should clear the tread from the
+            // original takeoff height, with no snap onto the higher floor.
+            body.step_on(DT, Vec3::NEG_Z, true, true, &[], riser);
+            assert!(!body.grounded);
+            assert!(body.velocity.y > 0.);
+            for _ in 1..17 {
+                body.step_on(DT, Vec3::NEG_Z, true, false, &[], riser);
+            }
+            near(body.feet.y, approach.y + 1.);
+            assert!(body.feet.z < -1.);
         }
     }
 

@@ -1,4 +1,4 @@
-//! Fixed yard lettering. Rasterize each distinct mark once and batch all signs.
+//! Workshop and construction lettering. Rasterize each distinct mark once and batch all signs.
 use bevy::{
     prelude::*,
     render::{
@@ -14,16 +14,15 @@ use swash::{
 
 const FONT: &[u8] = include_bytes!("../assets/fonts/BarlowCondensed-SemiBold.ttf");
 const SIDE: usize = 1024;
-const CAP: f32 = 120.;
-const TRACKING: f32 = CAP * 0.10;
+
 // Leave space between masks for the lower mip levels and include transparent
 // pixels at every quad edge so filtering can soften the outer silhouette.
 const GUTTER: usize = 20;
 const BORDER: f32 = 3.;
 
 #[derive(Debug, Clone, Copy)]
-pub struct Sign {
-    pub text: &'static str,
+pub struct Sign<'a> {
+    pub text: &'a str,
     /// Center of the line, halfway from baseline to cap height.
     pub p: Vec3,
     pub right: Vec3,
@@ -37,13 +36,24 @@ struct Glyph {
     bearing: Vec2,
 }
 
-pub fn lettering(signs: &[Sign]) -> (Mesh, Image) {
+pub fn lettering(signs: &[Sign<'_>]) -> (Mesh, Image) {
+    typeset(signs, 120., f32::INFINITY)
+}
+
+/// A smaller cap height keeps the whole editable alphabet in one texture.
+/// Fit to the plaque using actual glyph advances, including wide letters.
+pub fn plaques(signs: &[Sign<'_>], max_width: f32) -> (Mesh, Image) {
+    typeset(signs, 72., max_width)
+}
+
+fn typeset(signs: &[Sign<'_>], cap: f32, max_width: f32) -> (Mesh, Image) {
+    let tracking = cap * 0.10;
     let font = FontRef::from_index(FONT, 0).expect("Invalid Barlow Condensed font");
     let metrics = font.metrics(&[]);
-    let ppem = CAP * metrics.units_per_em as f32 / metrics.cap_height;
+    let ppem = cap * metrics.units_per_em as f32 / metrics.cap_height;
     let map = font.charmap();
     let advances = font.glyph_metrics(&[]).scale(ppem);
-    let advance = |c| advances.advance_width(map.map(c)) + TRACKING;
+    let advance = |c| advances.advance_width(map.map(c)) + tracking;
     let mut context = ScaleContext::new();
     let mut scaler = context.builder(font).size(ppem).hint(false).build();
     let renderer = Render::new(&[Source::Outline]);
@@ -97,9 +107,10 @@ pub fn lettering(signs: &[Sign]) -> (Mesh, Image) {
     for s in signs {
         let right = s.right.normalize();
         let normal = right.cross(Vec3::Y);
-        let scale = s.height / CAP;
-        let width = s.text.chars().map(advance).sum::<f32>() - TRACKING;
-        let mut pen = s.p - (right * width + Vec3::Y * CAP) * (0.5 * scale);
+
+        let width = s.text.chars().map(advance).sum::<f32>() - tracking;
+        let scale = (s.height / cap).min(max_width / width.max(1.));
+        let mut pen = s.p - (right * width + Vec3::Y * cap) * (0.5 * scale);
         let rgb = LinearRgba::from(Color::srgb_u8(
             (s.color >> 16) as u8,
             (s.color >> 8) as u8,

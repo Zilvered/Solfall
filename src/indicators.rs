@@ -271,8 +271,19 @@ mod tests {
 
     #[test]
     fn symbols_differ_without_color_or_tabs_at_eight_metres() {
-        // Project only the raised glyph onto a 540p view at the default 70° FOV.
-        let step = 8. * 35_f32.to_radians().tan() / 270.;
+        // Exercise 800 × 500 and 960 × 540 at 70° vertical FOV. Offsets model
+        // camera motion across pixel boundaries without relying on MSAA.
+        for half_height in [250., 270.] {
+            let step = 8. * 35_f32.to_radians().tan() / half_height;
+            for x in [-0.5, -0.25, 0., 0.25] {
+                for y in [-0.5, -0.25, 0., 0.25] {
+                    check_masks(step, Vec2::new(x, y));
+                }
+            }
+        }
+    }
+
+    fn check_masks(step: f32, offset: Vec2) {
         let mut masks: Vec<Vec<bool>> = Vec::new();
         for state in STATES {
             let mesh = face(state);
@@ -290,7 +301,8 @@ mod tests {
             let mut mask = Vec::new();
             for y in -9..=9 {
                 for x in -9..=9 {
-                    let p = Vec2::new(-2.6, 9.) * UNIT + Vec2::new(x as f32, y as f32) * step;
+                    let p = Vec2::new(-2.6, 9.) * UNIT
+                        + (Vec2::new(x as f32, y as f32) + offset) * step;
                     mask.push(
                         glyph.as_chunks::<3>().0.iter().any(|t| {
                             (0..3).all(|i| (t[(i + 1) % 3] - t[i]).perp_dot(p - t[i]) >= 0.)

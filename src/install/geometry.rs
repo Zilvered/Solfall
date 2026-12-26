@@ -105,11 +105,9 @@ impl Installations {
         if player_in(area.feet, b) {
             return Err("Step clear of the station".into());
         }
-        let inset = Block {
-            min: b.min + Vec3::splat(EPS),
-            max: b.max - Vec3::splat(EPS),
-        };
-        if (area.blocked)(inset) {
+        // Building placement and load validation use this same full hitbox.
+        // The common overlap test already tolerates face-to-face contact.
+        if (area.blocked)(b) {
             return Err("Another structure blocks the site".into());
         }
         if self.factory.stations.keys().any(|&id| {

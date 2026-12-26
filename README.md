@@ -43,6 +43,14 @@ Click a button or use ↑ and ↓ to pick a row, ← and → to choose an action
 * **3 Routes** shows connected equipment and cargo in transit. Press R here to choose a destination, aim at it and press F to inspect the route before connecting.
 * **4 Research** and **5 Order** appear at the research bench. Check the sample wells, start or cancel a study, inspect the delivery record and take the solar reading here.
 
+### Build a workshop
+
+Press H for structures. Use the number row or [ and ] to choose a piece, F to rotate and T to switch between timber and metal. Select 1 for a foundation and use Page Up or Page Down to set its height. The preview shows the materials needed or why the piece cannot fit. E places a piece and keeps the tool active. Q recovers the targeted piece when it no longer supports a machine or another part. H or Escape puts the tool away.
+
+For a first doorway, saw two batches of planks at the workbench. Aim at level ground, choose H then 1 and place the foundation. Use 5 for a roll-up door. Leave construction mode and aim at the shutter to open or close it with E. Use 8 for stairs. With a sign selected, V cycles through available inscriptions. Machines can stand on bare ground or level decks. A drill still needs an exposed seam.
+
+[Building geometry](src/building.rs) defines the 12 pieces and collision rules. [Site actions](src/site.rs) check support and charge the pack. [Construction controls](src/shift/construction.rs) share the player's aim with gathering and machine operation. Saves include placed pieces, finishes, doors and signs.
+
 ### Saving a shift
 
 Save and load shortcuts close the station panel so you can see the selected slot and any recovery prompts.
