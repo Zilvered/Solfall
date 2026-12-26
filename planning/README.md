@@ -2,7 +2,11 @@
 
 **Phase** — Planning. No playable build is tracked.
 
-## Next design session • Processing and metallurgy
+## Next design session • First release and utilities
+
+Choose a release endpoint from the [solo scope study](solo-scope.md). Review [power, steam and fluid transport](../design/utilities.md) as one playable workshop. Apply complete placement and optional snap-on upgrades to all machines. Keep the expanded campaign available for later decisions.
+
+## Processing and metallurgy
 
 Modular machinery is approved across all tiers. Apply the [construction principles](../design/06-construction.md) to every new machine, utility and transport system.
 

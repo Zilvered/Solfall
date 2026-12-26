@@ -44,6 +44,8 @@ Use pieces for discrete parts, mL and L for fluids, metres for lengths, units pe
 
 ### Power you can trace with your eyes
 
+Start with [the workshop utility plan](utilities.md). The voltage ladder, line losses and advanced stations below describe later possibilities. The first workshop uses lossless LV wiring.
+
 | Tier | Power per step | Construction metal | Circuit family |
 | --- | --- | --- | --- |
 | LV | 32 | Steel | Basic |

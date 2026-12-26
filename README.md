@@ -6,6 +6,8 @@ Build your first steam workshop beside a river. Grow it into a solar system of f
 
 [Current plan](planning/README.md) · [Design decisions](planning/decisions.md) · [Art direction](art/direction/README.md) · [Illustrated design book](design/Solfall-Planning-01.pdf)
 
+[First game scope](planning/solo-scope.md) · [Power, steam and fluid transport](design/utilities.md)
+
 ## Design library
 
 The ten Markdown volumes are the editable source of truth. The illustrated PDF is a snapshot of planning edition 01. The campaign and story volumes contain full spoilers.

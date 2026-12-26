@@ -13,7 +13,7 @@ The first trial takes 15 seconds. The timer visibly moves and ends with a quiet 
 | Basic Mechanics | 2 | 15 s | Forge hammer |
 | Metalworking | 4 | 30 s | Wiremill |
 | Primitive Metallurgy | 6 | 45 s | Firebrick furnace |
-| Electrical Theory | 8 | 60 s | Circuits and turbine |
+| Electrical Theory | 8 | 60 s | Circuits, turbine and bender |
 | Industrial Construction | 4 | 30 s | Optional building tools |
 
 #### The opening economy

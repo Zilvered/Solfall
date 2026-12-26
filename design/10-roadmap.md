@@ -23,7 +23,9 @@ A single valley with a seeded variation. A placeable house, a garden, a steam li
 
 If walking, placement and the first ore cycle are frustrating, keep improving those before adding voltage grades. A bundle of recipes cannot rescue a factory floor that feels bad to use.
 
-### Proposed release ladder
+### Long-term campaign ladder
+
+Review the [solo development scope](../planning/solo-scope.md) before choosing a release endpoint. These chapter labels describe the extended design. They do not set the minimum scope of a first release.
 
 | Release | Scope | Exit test |
 | --- | --- | --- |

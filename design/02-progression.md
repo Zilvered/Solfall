@@ -69,7 +69,7 @@ If steam reaches the inlet and the wheel still stalls, inspect the clearance beh
 
 #### Steam • 30 minutes to hour 2
 
-At the powerless bench, study a pair of red samples. Forge the first hammer, add wire drawing and build a hollow, lined blast furnace. The player can feed in firebrick by hand or order deliveries to a scaffold. Show a cutaway of the hot core during commissioning. Tap resin, insulate wire and build a turbine. Steam is now both a direct mechanical supply and an electrical fuel.
+At the powerless bench, study a pair of red samples. Forge the first hammer, add wire drawing and build a hollow, lined blast furnace. One placement orders the complete furnace. Supply the firebrick bill by hand or order deliveries to the scaffold. Show a cutaway of the hot core during commissioning. Tap resin, insulate wire and build a turbine. Steam is now both a direct mechanical supply and an electrical fuel.
 
 #### A buildable first circuit
 
