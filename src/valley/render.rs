@@ -102,7 +102,7 @@ fn sync(
         scene.shade = materials.add(material(true, AlphaMode::Blend));
         scene.batches = (0..COUNT).map(|_| Batch::default()).collect();
         let mut sky = Yard::default();
-        backdrop::panorama(&mut sky);
+        backdrop::panorama(&mut sky, Some(fog().color));
         scene.sky = spawn(
             &mut commands,
             sky,
