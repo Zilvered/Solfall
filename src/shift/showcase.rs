@@ -2,12 +2,10 @@
 use crate::{
     install::{Area, Installations, blocks_spawn},
     plant::Plant,
+    playtest::{Capture, FPS, TourOutput},
     valley::{self, Valley},
 };
-use bevy::{
-    prelude::*,
-    render::view::screenshot::{Screenshot, save_to_disk},
-};
+use bevy::prelude::*;
 use solfall_sim::{HZ, Item, LinkKind, Recipe, StationKind, Study};
 
 const LENGTH: f32 = 12.;
@@ -18,12 +16,12 @@ const STILLS: [f32; 4] = [0., 4.3, 8.7, 11.2];
 struct Showcase {
     works: Installations,
     start: u64,
-    stills: bool,
+    output: TourOutput,
     frame: u32,
     elapsed: f32,
 }
 
-pub fn install(app: &mut App, stills: bool) {
+pub(crate) fn install(app: &mut App, output: TourOutput) {
     let works = workshop().expect("the workshop tour must fit the home terrace");
     let mut plant = app.world_mut().resource_mut::<Plant>();
     plant.placeholders(false);
@@ -31,7 +29,7 @@ pub fn install(app: &mut App, stills: bool) {
     app.insert_resource(Showcase {
         start: works.factory.ticks,
         works,
-        stills,
+        output,
         frame: 0,
         elapsed: 0.,
     })
@@ -102,51 +100,66 @@ fn view(seconds: f32) -> Transform {
         .looking_at(Vec3::new(-10. + 0.45 * x, 1.12, 0.), Vec3::Y)
 }
 
+fn movie_time(frame: u32) -> (f32, u64) {
+    // Derive the exact 20 Hz factory tick without rounding through seconds.
+    (frame as f32 / FPS as f32, u64::from(frame * HZ / FPS))
+}
+
 fn show(
     (mut tour, mut plant): (ResMut<Showcase>, ResMut<Plant>),
     mut camera: Single<&mut Transform, With<Camera3d>>,
     mut window: Single<&mut Window>,
-    mut commands: Commands,
-    pending: Query<(), With<Screenshot>>,
-    time: Res<Time<Real>>,
-    mut exit: EventWriter<AppExit>,
+    mut capture: Capture,
 ) {
     tour.frame += 1;
-    if time.elapsed_secs() > 45. {
-        exit.write(AppExit::error());
+    if tour.output != TourOutput::Movie && capture.time.elapsed_secs() > 45. {
+        capture.exit.write(AppExit::error());
         return;
     }
     if tour.frame < WARMUP {
         **camera = view(0.);
         return;
     }
-    if tour.stills {
-        // Hold the exact same simulation tick and pose while the renderer settles.
-        let frame = tour.frame - WARMUP;
-        let i = (frame / 12) as usize;
-        let Some(&seconds) = STILLS.get(i) else {
-            if pending.is_empty() {
-                exit.write(AppExit::Success);
+    let ticks = match tour.output {
+        TourOutput::Movie => {
+            let Some(frame) = capture.movie_frame(LENGTH as u32 * FPS) else {
+                return;
+            };
+            let (seconds, ticks) = movie_time(frame);
+            tour.elapsed = seconds;
+            ticks
+        }
+        TourOutput::Stills => {
+            // Hold the exact same simulation tick and pose while the renderer settles.
+            let frame = tour.frame - WARMUP;
+            let i = (frame / 12) as usize;
+            let Some(&seconds) = STILLS.get(i) else {
+                if capture.finished() {
+                    capture.exit.write(AppExit::Success);
+                }
+                return;
+            };
+            tour.elapsed = seconds;
+            if frame % 12 == 8 {
+                capture.save(format!("workshop-{i}.png"));
             }
-            return;
-        };
-        tour.elapsed = seconds;
-        if frame % 12 == 8 {
-            commands
-                .spawn(Screenshot::primary_window())
-                .observe(save_to_disk(format!("workshop-{i}.png")));
+            (seconds * HZ as f32) as u64
         }
-    } else if tour.frame == WARMUP {
-        window.visible = true;
-    } else {
-        tour.elapsed += time.delta_secs();
-        if tour.elapsed >= LENGTH {
-            exit.write(AppExit::Success);
-            return;
+        TourOutput::Demo => {
+            if tour.frame == WARMUP {
+                window.visible = true;
+            } else {
+                tour.elapsed += capture.time.delta_secs();
+                if tour.elapsed >= LENGTH {
+                    capture.exit.write(AppExit::Success);
+                    return;
+                }
+            }
+            (tour.elapsed * HZ as f32) as u64
         }
-    }
+    };
     **camera = view(tour.elapsed);
-    let target = tour.start + (tour.elapsed * HZ as f32) as u64;
+    let target = tour.start + ticks;
     // This line has no drills, so its fixed ticks never touch the live valley.
     if tour.works.factory.ticks < target {
         while tour.works.factory.ticks < target {
@@ -159,6 +172,20 @@ fn show(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn movie_samples_every_factory_tick_without_rounding_drift() {
+        let frames = LENGTH as u32 * FPS;
+        assert_eq!(frames, 360);
+        let mut last_tick = 0;
+        for i in 0..frames {
+            let (seconds, tick) = movie_time(i);
+            assert!(seconds < LENGTH && (seconds * FPS as f32 - i as f32).abs() < 0.001);
+            assert!((last_tick..=last_tick + 1).contains(&tick));
+            last_tick = tick;
+        }
+        assert_eq!(last_tick + 1, u64::from(LENGTH as u32 * HZ));
+    }
 
     #[test]
     fn the_entire_take_has_moving_copper_and_three_active_machines() {
