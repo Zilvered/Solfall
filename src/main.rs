@@ -19,6 +19,7 @@ mod yard;
 use bevy::{
     core_pipeline::tonemapping::Tonemapping,
     input::mouse::AccumulatedMouseMotion,
+    pbr::{CascadeShadowConfigBuilder, DirectionalLightShadowMap, ShadowFilteringMethod},
     prelude::*,
     window::{CursorGrabMode, WindowResizeConstraints, WindowResolution},
     winit::{UpdateMode, WinitSettings},
@@ -146,14 +147,35 @@ struct Graphics {
 }
 
 fn setup(mut commands: Commands, graphics: Res<Graphics>) {
+    let (msaa, filter, size) = if graphics.low {
+        (Msaa::Off, ShadowFilteringMethod::Hardware2x2, 1024)
+    } else {
+        (Msaa::Sample4, ShadowFilteringMethod::Gaussian, 2048)
+    };
+    commands.insert_resource(DirectionalLightShadowMap { size });
+    commands.spawn((
+        DirectionalLight {
+            shadows_enabled: true,
+            // The narrower hardware filter needs less offset at half resolution.
+            shadow_normal_bias: if graphics.low { 0.85 } else { 1.55 },
+            shadow_depth_bias: 0.005,
+            ..default()
+        },
+        Transform::default().looking_to(-yard::SUN, Vec3::Y),
+        CascadeShadowConfigBuilder {
+            num_cascades: 2,
+            minimum_distance: 0.035,
+            first_cascade_far_bound: 8.,
+            maximum_distance: 32.,
+            overlap_proportion: 0.15,
+        }
+        .build(),
+    ));
     commands.spawn((
         Camera3d::default(),
         Tonemapping::None,
-        if graphics.low {
-            Msaa::Off
-        } else {
-            Msaa::Sample4
-        },
+        msaa,
+        filter,
         Projection::Perspective(PerspectiveProjection {
             fov: 70_f32.to_radians(),
             near: 0.035,
@@ -289,17 +311,22 @@ fn camera(
     s.lane_seconds = p.last_time;
 }
 
-fn main() {
+fn main() -> AppExit {
     let record = std::env::args().any(|v| v == "--playtest");
     let remote = std::env::args().any(|v| v.starts_with("--mcp-test"));
-    let test = remote || record || std::env::args().any(|v| v == "--review");
+    let shadows = std::env::args().any(|v| v == "--review-shadows");
+    let test = remote || record || shadows || std::env::args().any(|v| v == "--review");
     #[cfg(not(feature = "dev-mcp"))]
     if remote {
         std::process::exit(2);
     }
     let size = if test { (960., 540.) } else { (1280., 720.) };
     let mut app = App::new();
-    app.add_plugins(DefaultPlugins.set(WindowPlugin {
+    let plugins = DefaultPlugins.set(bevy::render::RenderPlugin {
+        synchronous_pipeline_compilation: shadows,
+        ..default()
+    });
+    app.add_plugins(plugins.set(WindowPlugin {
         primary_window: Some(Window {
             title: format!("Solfall {VERSION}  |  Workshop Yard"),
             present_mode: bevy::window::PresentMode::Fifo,
@@ -331,6 +358,8 @@ fn main() {
         if remote {
             #[cfg(feature = "dev-mcp")]
             mcp::install(&mut app);
+        } else if shadows {
+            playtest::shadows::install(&mut app);
         } else if record {
             app.add_systems(Update, (playtest::record, camera, hud::refresh).chain());
         } else {
@@ -343,7 +372,7 @@ fn main() {
         );
     }
     surface::install(&mut app);
-    app.run();
+    app.run()
 }
 
 #[cfg(test)]
@@ -370,6 +399,31 @@ mod checks {
                     assert!((p.last_time.unwrap() - target).abs() < 0.002);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn both_profiles_cover_the_yard_with_one_shadow_casting_sun() {
+        use bevy::pbr::CascadeShadowConfig;
+        for (low, size, filter) in [
+            (true, 1024, ShadowFilteringMethod::Hardware2x2),
+            (false, 2048, ShadowFilteringMethod::Gaussian),
+        ] {
+            let mut app = App::new();
+            app.insert_resource(Graphics { low })
+                .add_systems(Startup, setup);
+            app.update();
+            let world = app.world_mut();
+            assert_eq!(world.resource::<DirectionalLightShadowMap>().size, size);
+            let mut cameras = world.query_filtered::<&ShadowFilteringMethod, With<Camera3d>>();
+            assert_eq!(*cameras.single(world).unwrap(), filter);
+            let mut suns = world.query::<(&DirectionalLight, &Transform, &CascadeShadowConfig)>();
+            let (sun, transform, cascades) = suns.single(world).unwrap();
+            assert!(sun.shadows_enabled);
+            assert!(transform.back().dot(yard::SUN.normalize()) > 0.9999);
+            assert_eq!(cascades.bounds.len(), 2);
+            assert!(cascades.bounds[0] > 5.);
+            assert!(cascades.bounds[1] >= Vec3::new(24., 4., 16.).length());
         }
     }
 }

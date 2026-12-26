@@ -1,5 +1,4 @@
-//! Small forward material for the static workshop. Reuse the floor bake for prop shadows.
-use crate::yard::SUN;
+//! One forward material for the painted deck and the workshop's colored geometry.
 use bevy::{
     asset::{load_internal_asset, weak_handle},
     image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor},
@@ -23,24 +22,22 @@ pub fn install(app: &mut App) {
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 pub struct Finish {
-    #[uniform(0)]
-    sun: Vec4,
-    #[texture(1)]
-    #[sampler(2)]
-    shadows: Handle<Image>,
-    #[texture(3)]
-    #[sampler(4)]
+    #[texture(0)]
+    #[sampler(1)]
+    paint: Handle<Image>,
+    #[texture(2)]
+    #[sampler(3)]
     grain: Handle<Image>,
-    #[uniform(5)]
+    #[uniform(4)]
     field_grid: Vec4,
-    #[texture(6, dimension = "3d")]
-    #[sampler(7)]
+    #[texture(5, dimension = "3d")]
+    #[sampler(6)]
     field: Handle<Image>,
 }
 
 impl Finish {
     pub fn new(
-        shadows: Image,
+        paint: Image,
         (field, field_grid): (Image, Vec4),
         images: &mut Assets<Image>,
     ) -> Self {
@@ -69,8 +66,7 @@ impl Finish {
             ..ImageSamplerDescriptor::linear()
         });
         Self {
-            sun: SUN.extend(crate::platform::HEIGHT_SCALE),
-            shadows: images.add(shadows),
+            paint: images.add(paint),
             grain: images.add(grain),
             field_grid,
             field: images.add(field),

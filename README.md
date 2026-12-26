@@ -16,7 +16,7 @@ cargo run --locked --profile prototype
 
 Use WASD to walk, Shift to sprint, Space to jump and the mouse to look around. R resets the route and Escape opens the pause menu. Press F3 for diagnostics, F4 to switch between smooth and raw mouse input, or hold F5 for a constant-speed turn independent of the mouse.
 
-The 3D view uses 4× multisample anti-aliasing to smooth silhouettes. Launch with `--low-graphics` to turn it off on slower hardware. Hold F5 in each mode and compare the edges of the flywheel, railings and trees.
+The 3D view uses 4× multisample anti-aliasing and two 2048-pixel sun shadow maps. Launch with `--low-graphics` to disable multisampling and use smaller 1024-pixel maps with simpler filtering. Hold F5 in each mode and compare the flywheel, railings and shadows on the floor.
 
 The executable embeds the artwork and fonts. Include both license notices from [assets/fonts](assets/fonts) when distributing a build.
 
@@ -25,6 +25,8 @@ The executable embeds the artwork and fonts. Include both license notices from [
 See the [Workshop Yard test card](planning/prototype-0.0.1.md) for results and remaining hands-on checks. [Project status](planning/README.md) covers upcoming milestones.
 
 For a hidden visual check, run the executable with `--review` from an empty writable directory. It saves five PNGs and exits. With FFmpeg and ffprobe on PATH, run `.\tools\record-playtest.ps1 -Exe .\target\prototype\solfall.exe` from the project root to create a 15-second game-only MP4 and a test report under `captures`.
+
+Run `--review-shadows` in both graphics modes to check live sunlight. A hidden window measures the light on two patches of the sprint lane before a test block appears, after it moves and after it disappears. A missed shadow or a patch that stays dark returns a nonzero exit code.
 
 Run [Bevy MCP gameplay checks](tools/mcp/README.md) to drive a hidden development build through the real input systems. The ordinary game has no remote server.
 
