@@ -36,6 +36,8 @@ For a 16-second camera tour, launch with `--demo=valley`. The window closes auto
 
 Start with [src/main.rs](src/main.rs). The runtime and its tests live in [src](src). [tools](tools) holds the recording script. Local builds and captures stay out of Git. Source changes are grouped by purpose so a reviewer can read one commit at a time. For a bug report, include the revision, steps to reproduce, expected and observed behavior and relevant test output.
 
+The [factory simulation](crates/solfall_sim/src/lib.rs) runs independently at 20 steps per second. Run `cargo test --locked --profile prototype -p solfall_sim` to check recipes, utilities, transport and save recovery without loading a renderer. The [First Shift scenario](crates/solfall_sim/tests/first_shift.rs) exercises the production path from an empty inventory to the first solar reading. The playable integration is in progress.
+
 ## Design and art
 
 [Design decisions](planning/decisions.md) · [Art direction](art/direction/README.md) · [Illustrated design book](design/Solfall-Planning-01.pdf) · [First Early Access plan](planning/early-access.md) · [Solo scope](planning/solo-scope.md) · [Utilities](design/utilities.md)

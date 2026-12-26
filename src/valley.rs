@@ -82,6 +82,26 @@ pub enum ResourceKind {
 }
 
 impl ResourceKind {
+    /// An exposed seam yields raw ore. Both the pick and the LV drill use this mapping.
+    pub const fn item(self) -> solfall_sim::Item {
+        use solfall_sim::Item;
+        match self {
+            Self::Wood => Item::Wood,
+            Self::Fiber => Item::Fiber,
+            Self::Resin => Item::Resin,
+            Self::Stone => Item::Stone,
+            Self::Clay => Item::Clay,
+            Self::Sand => Item::Sand,
+            Self::Coal => Item::Coal,
+            Self::Copper => Item::RawCopper,
+            Self::Tin => Item::RawTin,
+            Self::Iron => Item::RawIron,
+            Self::Water => Item::Water,
+            Self::Berries => Item::Berries,
+            Self::Roots => Item::Roots,
+        }
+    }
+
     pub fn drillable(self) -> bool {
         matches!(self, Self::Copper | Self::Iron | Self::Tin | Self::Coal)
     }
