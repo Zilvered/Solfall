@@ -1,6 +1,6 @@
 # Project status
 
-**Phase** — Prototype 0.0.1b is implemented. [Build and test results](../TESTING.md). Local binaries stay out of Git.
+**Phase** — Prototype 0.0.1b is implemented. Local binaries stay out of Git.
 
 ## Immediate milestone
 
