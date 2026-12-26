@@ -1,10 +1,10 @@
 // A small stdio client for the pinned bevy_brp_mcp server. Requires Node 20+.
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, createWriteStream, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { basename, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -20,24 +20,6 @@ async function freePort() {
   socket.close();
   await once(socket, 'close');
   return port;
-}
-
-async function startGame(game, args, options) {
-  if (process.platform !== 'win32') throw new Error('This test launcher targets Windows.');
-  // Serialize the count and spawn across worktrees. Windows drops the pipe on process exit.
-  const lock = createServer(socket => socket.destroy());
-  lock.listen('\\\\.\\pipe\\solfall-mcp-launch');
-  await once(lock, 'listening');
-  try {
-    const count = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-      '@(Get-Process -Name solfall -ErrorAction SilentlyContinue).Count'], { windowsHide: true, encoding: 'utf8' });
-    if (!/^[012]$/.test(count.trim())) throw new Error('No free Solfall instance slot.');
-    const child = spawn(game, args, options);
-    await once(child, 'spawn');
-    return child;
-  } finally {
-    lock.close();
-  }
 }
 
 function connect(server) {
@@ -99,12 +81,12 @@ function connect(server) {
 }
 
 export async function withGame(run, { layout } = {}) {
+  if (process.platform !== 'win32') throw new Error('This test launcher targets Windows.');
   const port = await freePort();
   const token = randomBytes(24).toString('hex');
   const local = join(root, 'scratch/ea/mcp/bin/bevy_brp_mcp' + exe);
   const binary = process.env.SOLFALL_BEVY_MCP || (existsSync(local) ? local : 'bevy_brp_mcp' + exe);
   const game = resolve(process.env.SOLFALL_EXE || join(root, 'target/prototype/solfall' + exe));
-  if (basename(game).toLowerCase() !== 'solfall.exe') throw new Error('Use a Solfall.exe so the instance count is reliable.');
   const file = readFileSync(game);
   if (!file.includes('SOLFALL_MCP_TOKEN')) throw new Error('Build Solfall with --features dev-mcp before testing.');
   const sha256 = createHash('sha256').update(file).digest('hex');
@@ -126,7 +108,8 @@ export async function withGame(run, { layout } = {}) {
       args.push('--valley=' + layout);
     }
     if (!process.argv.includes('--default-graphics')) args.push('--low-graphics');
-    child = await startGame(game, args, { ...opts, env: { ...process.env, SOLFALL_MCP_TOKEN: token } });
+    child = spawn(game, args, { ...opts, env: { ...process.env, SOLFALL_MCP_TOKEN: token } });
+    await once(child, 'spawn');
     child.stderr.pipe(log, { end: false });
     child.stdout.pipe(log, { end: false });
     const stopped = once(child, 'exit');
