@@ -51,10 +51,15 @@ impl GatherHint {
         }
     }
 
+    /// Show the selected station and its available controls.
+    pub fn describe(&mut self, title: &str, detail: &str) {
+        title.clone_into(&mut self.title);
+        detail.clone_into(&mut self.detail);
+    }
+
     /// Keep the resource name visible and replace all key prompts with the cause.
     pub fn blocked(&mut self, title: &str, reason: &str) {
-        title.clone_into(&mut self.title);
-        reason.clone_into(&mut self.detail);
+        self.describe(title, reason);
     }
 
     pub fn clear(&mut self) {

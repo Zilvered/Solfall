@@ -155,10 +155,13 @@ impl Segment {
                 STEEL,
             );
             if j % 4 == 0 {
-                let tip = self.point(0., 0.006, z + pitch * 0.26);
-                for x in [-0.129, 0.129] {
-                    treads.bar(tip, self.point(x, 0.006, z), 0.018, BRASS);
-                }
+                // Two flush strips between 6 mm treads and a load at 9 mm.
+                let left = self.point(-0.129, 0.0075, z);
+                let right = self.point(0.129, 0.0075, z);
+                let d = q * V::Z * 0.022_f32.min(pitch * 0.09);
+                let tip = self.point(0., 0.0075, z + pitch * 0.20) - d;
+                treads.face(left, left + d, tip + d, tip, BRASS);
+                treads.face(tip, tip + d, right + d, right, BRASS);
             }
         }
         (q * V::Z * pitch, treads)

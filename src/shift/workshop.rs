@@ -231,6 +231,10 @@ impl Workshop {
 }
 
 impl Field {
+    pub(super) fn building(&self) -> bool {
+        self.workshop.placing
+    }
+
     pub fn cancel_tool(&mut self) -> bool {
         let w = &mut self.workshop;
         let active = w.placing || w.source.is_some();
@@ -239,13 +243,27 @@ impl Field {
         w.service = None;
         w.note.clear();
         if active {
+            if self.tool_error {
+                self.message.clear();
+                self.tool_error = false;
+            }
             self.revision += 1;
         }
         active
     }
 
+    fn tell_tool(&mut self, outcome: Result<String, String>) {
+        let failed = outcome.is_err();
+        self.tell(outcome);
+        self.tool_error = failed;
+    }
+
     fn note(&mut self, line: String) {
         if self.workshop.note != line {
+            if self.tool_error {
+                self.message.clear();
+                self.tool_error = false;
+            }
             self.workshop.note = line;
             self.revision += 1;
         }
@@ -377,7 +395,7 @@ impl Field {
             self.cancel_tool();
             self.works.sync(plant);
         }
-        self.tell(result.map(|_| format!("{} installed", kind.name())));
+        self.tell_tool(result.map(|_| format!("{} installed", kind.name())));
     }
 
     fn route(
@@ -455,7 +473,7 @@ impl Field {
             plant.preview_link(None);
             self.works.sync(plant);
         }
-        self.tell(outcome);
+        self.tell_tool(outcome);
     }
 
     fn operate(&mut self, id: Id, keys: &ButtonInput<KeyCode>) -> Result<String, String> {
@@ -530,5 +548,23 @@ impl Field {
         }
         // The live prompt owns progress and pauses. A frozen toast would contradict it.
         Ok(String::new())
+    }
+}
+
+#[cfg(test)]
+mod feedback_tests {
+    use super::*;
+    #[test]
+    fn cancel_clears_a_tool_error_but_keeps_later_save_feedback() {
+        let mut f = Field::default();
+        f.workshop.placing = true;
+        f.tell_tool(Err("Tile occupied".into()));
+        assert!(f.cancel_tool());
+        assert!(f.message.is_empty());
+        f.workshop.placing = true;
+        f.tell_tool(Err("Too close".into()));
+        f.tell(Ok("Saved".into()));
+        assert!(f.cancel_tool());
+        assert_eq!(f.message, "Saved");
     }
 }
