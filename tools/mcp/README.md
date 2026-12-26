@@ -38,6 +38,12 @@ Each run uses its own directory in `captures/mcp-*`. It saves `yard.json` with t
 
 For a valley check, run `node tools/mcp/valley.mjs 0` and repeat with 1 and 2. Each run checks the nearest copper vein, crosses the mill site, jumps, resets, wades through the shallow ford and reaches the east bank. Compare the start, water and pause screenshots with the recorded positions in `valley.json`.
 
+## Temporary workshop setup
+
+Run `node tools/mcp/field-kit.mjs 0` with the development build above. Repeat with `1` or `2` for the other valleys. The player starts empty, gathers supplies, crafts two picks and a hammer, then brings back 64 each of copper ore, coal, iron ore and tin ore. Run `node tools/mcp/field-kit.mjs recovery` to break the last pick, chip stone by hand, make a replacement and check that its last batch stops at 63 ore. Each replay records `field-kit.json` and screenshots under its own capture directory.
+
+For a follow-on test, import `stockWorkshop` from [field-kit.mjs](field-kit.mjs) and call `await stockWorkshop(game, layout)` inside a fresh `withGame` callback with the same layout. It returns the live state at the terrace with a stocked pack, raw mouse input and no menu open. Only virtual controls are used. Remove this helper and its callers when the development scenarios retire.
+
 ## Parallel checks
 
 Hidden clients can run concurrently without a fixed instance limit. Each has its own local port, token, capture directory and game process. Choose parallelism based on available memory and GPU capacity. Run `node tools/mcp/parallel.mjs` to check four simultaneous hidden clients with independent frame counts and clean shutdown.
