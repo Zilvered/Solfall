@@ -86,7 +86,7 @@ pub(super) fn setup(
                     p.spawn((FieldText::Status, fonts.label("", 20., true, OFF_WHITE)));
                     p.spawn(fonts.label("C    Eat", 19., true, MUTED));
                     p.spawn(fonts.label(
-                        "Tab    Pack     /     B    Machines     /     H    Structures",
+                        "J    Field guide     /     Tab    Pack     /     B    Machines     /     H    Structures",
                         19.,
                         true,
                         AMBER,
@@ -404,7 +404,7 @@ pub(super) fn objective(field: &Field) -> String {
 }
 
 pub(super) fn refresh(
-    session: Res<Session>,
+    (session, guide): (Res<Session>, Res<guide::Guide>),
     (console, saves): (
         Res<solfall::console_view::ConsoleView>,
         Option<Res<saves::Report>>,
@@ -419,7 +419,7 @@ pub(super) fn refresh(
         f.revision,
         f.food.div_ceil(10),
         session.pack,
-        session.paused || console.is_open(),
+        session.paused || console.is_open() || guide.open,
     );
     if *last == Some(stamp) {
         return;
@@ -427,6 +427,7 @@ pub(super) fn refresh(
     *last = Some(stamp);
     if session.paused
         || session.pack
+        || guide.open
         || console.is_open()
         || saves.as_ref().is_some_and(|report| report.recovery != 0)
     {
@@ -436,6 +437,7 @@ pub(super) fn refresh(
     }
     for (kind, mut panel) in &mut panels {
         let show = !session.paused
+            && !guide.open
             && !console.is_open()
             && match kind {
                 Group::Hud => !session.pack,

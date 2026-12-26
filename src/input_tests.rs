@@ -204,3 +204,72 @@ fn test_pan_bypasses_mouse_and_stops_on_release() {
     app.update();
     assert!((app.world().resource::<Player>().yaw - end).abs() < 0.00001);
 }
+
+#[test]
+fn journal_releases_the_cursor_and_requires_fresh_movement_after_close() {
+    use KeyCode::*;
+    use shift::guide::Guide;
+    let (mut app, window) = rig();
+    app.init_resource::<shift::Field>().init_resource::<Guide>();
+    let original = app.world().resource::<Session>().position;
+    let yaw = app.world().resource::<Player>().yaw;
+    tap(&mut app, KeyJ);
+    assert!(app.world().resource::<Guide>().open);
+    let cursor = &app.world().get::<Window>(window).unwrap().cursor_options;
+    assert!(cursor.visible);
+    assert_eq!(cursor.grab_mode, CursorGrabMode::None);
+    for key in [KeyW, ShiftLeft, Space, F5] {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(key);
+    }
+    app.world_mut()
+        .resource_mut::<AccumulatedMouseMotion>()
+        .delta = Vec2::splat(160.);
+    tap(&mut app, Escape);
+    app.world_mut()
+        .resource_mut::<AccumulatedMouseMotion>()
+        .delta = Vec2::ZERO;
+    for _ in 0..6 {
+        app.update();
+    }
+    assert!(!app.world().resource::<Guide>().open);
+    assert!(!app.world().resource::<Session>().paused);
+    assert_eq!(app.world().resource::<Session>().position, original);
+    let before = Quat::from_rotation_y(yaw) * Vec3::NEG_Z;
+    let after = Quat::from_rotation_y(app.world().resource::<Player>().yaw) * Vec3::NEG_Z;
+    assert!(before.distance(after) < 1e-5);
+    let cursor = &app.world().get::<Window>(window).unwrap().cursor_options;
+    assert!(!cursor.visible);
+    assert_eq!(cursor.grab_mode, CursorGrabMode::Confined);
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .reset_all();
+    app.update();
+    tap(&mut app, KeyW);
+    assert_ne!(app.world().resource::<Session>().position, original);
+}
+
+#[test]
+fn losing_focus_closes_the_journal_and_pauses() {
+    use shift::guide::Guide;
+    let (mut app, window) = rig();
+    app.init_resource::<shift::Field>().init_resource::<Guide>();
+    tap(&mut app, KeyCode::KeyJ);
+    app.world_mut().send_event(WindowFocused {
+        window,
+        focused: false,
+    });
+    app.update();
+    assert!(!app.world().resource::<Guide>().open);
+    assert!(app.world().resource::<Session>().paused);
+    assert!(
+        app.world()
+            .get::<Window>(window)
+            .unwrap()
+            .cursor_options
+            .visible
+    );
+    tap(&mut app, KeyCode::KeyJ);
+    assert!(!app.world().resource::<Guide>().open);
+}

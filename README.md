@@ -18,6 +18,14 @@ Use WASD to walk, Shift to sprint, Space to jump and the mouse to look around. R
 
 The default is `--valley=0`. Use 1 or 2 for different ore locations on the same 1 km² terrain. Aim at a fallen branch, loose stone or tall grass. Use E to gather, hold it to repeat, or use G for a batch. Open the pack with Tab and select a hand tool by clicking it or pressing 1 or 2. A pick can mine 192 units. Eat berries or roots with C.
 
+### Field guide
+
+Press **J** while exploring to open the field guide. It starts on a suggested next step, from making a stone pick to smelting two copper ingots from one ore. Check the live supply counts and missing ingredients before leaving the workshop. Machines keep running while you read.
+
+Use **↑ / ↓** to select a step and **← / →** to cycle through its destinations. **Home** returns to the suggested step. Press **Enter** to track the displayed destination and return to the valley. You can also click the rows and controls.
+
+Follow the heading and distance, then aim at the object for its controls. The compass points straight toward the target, so walk around obstacles. Open the guide and press **Backspace** to clear tracking. **J** or **Escape** closes the guide. Before opening it, close other panels and press **Escape** to put away any active B, H or X tool. Save shortcuts close the guide. Loading a save clears the pin.
+
 ### First workshop
 
 Gather at least 4 wood and 8 stone in addition to the pick materials. Mine the green copper seam and the dark coal seam. Press B, choose 1 for a workbench or 2 for a hearth, aim at clear ground and press E. After placement, aim at the actual station to see its controls and any missing materials.
