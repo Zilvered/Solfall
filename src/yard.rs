@@ -23,6 +23,7 @@ pub struct Yard {
     pub points: Vec<[f32; 3]>,
     colors: Vec<[f32; 4]>,
     normals: Vec<[f32; 3]>,
+    finishes: Vec<[f32; 2]>,
     pub blocks: Vec<Block>,
     signs: Vec<signs::Sign>,
 }
@@ -33,16 +34,8 @@ impl Yard {
             (hex >> 8) as u8,
             hex as u8,
         ));
-        // Alpha is unused on opaque props. Store the strength of the material highlight there.
-        let finish = match hex {
-            machines::COPPER | machines::BAND => 0.88,
-            machines::BRASS => 1.,
-            machines::STEEL | machines::EDGE => 0.67,
-            machines::IRON => 0.25,
-            machines::TEAL | machines::LIP | machines::DEEP => 0.12,
-            _ => 0.06,
-        };
-        self.scenic_tri([a, b, c], [[rgb.red, rgb.green, rgb.blue, finish]; 3]);
+        self.finishes.extend([machines::finish(hex); 3]);
+        self.scenic_tri([a, b, c], [[rgb.red, rgb.green, rgb.blue, 1.]; 3]);
     }
 
     pub fn scenic_tri(&mut self, [a, b, c]: [Vec3; 3], colors: [[f32; 4]; 3]) {
@@ -54,13 +47,20 @@ impl Yard {
     }
 
     fn into_mesh(self) -> Mesh {
-        Mesh::new(
+        let mut mesh = Mesh::new(
             PrimitiveTopology::TriangleList,
             RenderAssetUsages::RENDER_WORLD,
         )
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.points)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors);
+        // Props project grain in world space, leaving UV0 free for the finish.
+        // The separately built backdrop needs no material attributes.
+        if !self.finishes.is_empty() {
+            debug_assert_eq!(self.finishes.len(), mesh.count_vertices());
+            mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, self.finishes);
+        }
+        mesh
     }
 
     fn quad(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, col: u32) {
@@ -347,6 +347,41 @@ pub fn test_blocks() -> Vec<Block> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_workshop_mesh_carries_per_vertex_finishes() {
+        let mut props = Yard::default();
+        obstacles(&mut props);
+        perimeter(&mut props);
+        machines::machines(&mut props);
+        assert_eq!(props.finishes.len(), props.points.len());
+        let mut scenery = Yard::default();
+        backdrop::backdrop(&mut scenery);
+        assert!(scenery.finishes.is_empty());
+    }
+
+    #[test]
+    fn prop_surfaces_keep_distinct_finishes_on_all_three_corners() {
+        use machines::{COPPER, STEEL, TEAL};
+        let mut yard = Yard::default();
+        for color in [STEEL, COPPER, TEAL, CREAM] {
+            yard.tri(Vec3::ZERO, Vec3::X, Vec3::Y, color);
+        }
+        let mesh = yard.into_mesh();
+        let Some(bevy::render::mesh::VertexAttributeValues::Float32x2(data)) =
+            mesh.attribute(Mesh::ATTRIBUTE_UV_0)
+        else {
+            panic!("missing prop finish data");
+        };
+        assert_eq!(data.len(), 12);
+        for face in data.as_chunks::<3>().0 {
+            assert_eq!(face, &[face[0]; 3]);
+            assert!(face[0].iter().all(|v| (0.0..=1.0).contains(v)));
+        }
+        assert!(data[0][0] < data[3][0] && data[3][0] < data[6][0]);
+        assert!(data[3][1] > data[6][1]);
+        assert_eq!(data[9][1], 0.);
+    }
     use crate::motion::Motion;
 
     #[test]
