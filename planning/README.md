@@ -1,10 +1,10 @@
 # Project status
 
-**Phase** — River valley exploration is playable alongside Workshop Yard 0.0.1c. Local binaries stay out of Git.
+**Phase** — Gathering and hand tools are playable in the valley. Local binaries stay out of Git.
 
 ## Immediate milestone
 
-[The Workshop Yard](prototype-0.0.1.md) remains the movement and rendering test scene. The [river valley preview](../README.md#run-the-game) adds three resource layouts on one terrain. The next playable work connects harvesting, the workshop inventory, construction and the first working machines.
+[The Workshop Yard](prototype-0.0.1.md) remains the movement and rendering test scene. The [river valley preview](../README.md#run-the-game) adds three resource layouts, an empty starting pack, food and hand tools. Machine placement, construction and saving the live session are the next integrations.
 
 ## First Early Access release
 

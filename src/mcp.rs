@@ -70,6 +70,10 @@ pub(super) fn install(app: &mut App) {
             .with_port(port),
     )
     .add_systems(Update, watchdog)
+    .configure_sets(
+        Update,
+        shift::Gameplay.run_if(|d: Res<Driver>| d.remaining > 0),
+    )
     .add_systems(
         Update,
         (inject, hud::buttons, controls, camera, hud::refresh, finish)
@@ -91,6 +95,7 @@ fn allow_only_test_method(app: &mut App) {
 
 #[derive(bevy::ecs::system::SystemParam)]
 struct View<'w, 's> {
+    field: Option<Res<'w, shift::Field>>,
     valley: Option<Res<'w, valley::Valley>>,
     player: Res<'w, Player>,
     session: Res<'w, Session>,
@@ -109,6 +114,12 @@ fn key(name: &str) -> BrpResult<KeyCode> {
     use KeyCode::*;
     Ok(match name {
         "W" => KeyW,
+        "Tab" => Tab,
+        "E" => KeyE,
+        "G" => KeyG,
+        "C" => KeyC,
+        "1" => Digit1,
+        "2" => Digit2,
         "A" => KeyA,
         "S" => KeyS,
         "D" => KeyD,
@@ -178,6 +189,8 @@ fn request(
         .and_then(|world| world.nearest(valley::ResourceKind::Copper, valley::SPAWN))
         .map(|node| node.position.xz().to_array());
     Ok(json!({
+        "pack": s.pack,
+        "field": view.field.as_deref().map(shift::Field::report),
         "copper": copper,
         "hidden": !window.visible && window.cursor_options.grab_mode == CursorGrabMode::None,
         "low": view.graphics.low,
