@@ -122,6 +122,43 @@ A user should hear a nearby bearing slow without listening to thousands of motor
 
 ### Performance is part of the economy
 
+#### Low-end PC support
+
+Keep the same factory playable on older PCs throughout development. Every graphics preset must preserve simulation accuracy, production rates, controls and access to gameplay information. The following are engineering targets pending measurement. Record any hardware substitutions and untested configurations.
+
+| Test PC | CPU | GPU | System RAM | Display target for the first release |
+| --- | --- | --- | --- | --- |
+| Low-end candidate | Core i5-4570 | GTX 750 Ti | 8 GB | 720p and 900p, 30–60 FPS |
+| Recommended reference | Ryzen 5 3600 or Core i5-10400 | GTX 1660 Super or RX 5600 XT | 16 GB | 1080p, 60+ FPS |
+
+On each candidate, first check startup, graphics API and driver compatibility, loading and saving. Investigate Intel UHD 630 and AMD Vega 8 separately at 720p. Record shared memory use and paging on integrated GPUs. Check that an 8 GB system has room for Windows and the game during loading, play and autosaves.
+
+#### Proposed graphics presets
+
+| Setting | Potato | Low | Medium | High | Ultra |
+| --- | --- | --- | --- | --- | --- |
+| Dynamic shadows | Off | Basic | Medium | High | Ultra |
+| Reflections | Off | Off | Basic | High | Ultra |
+| Vegetation detail | Minimal | Reduced | Normal | Dense | Dense |
+| Machine animation | Essential | Nearby | Normal | Full | Full |
+| Atmospheric effects | Off | Minimal | Normal | High | Ultra |
+
+Preserve visible resource locations, item movement cues, hazards and machine fault indicators. Check text and icons at 720p. Profile distant models, repeated meshes, foliage, belt rendering and terrain streaming first. Verify idle-machine scheduling and distant factory calculations against a continuously simulated control before adopting them.
+
+#### Factory scaling targets
+
+Use median FPS on the same route at 720p Potato and 1080p Low respectively. Log 900p separately. These are long-term stress targets. The [First Shift release checks](../planning/early-access.md#release-gates-and-cut-order) use a smaller playable factory.
+
+| Active machines | Low-end FPS | Reference FPS |
+| ---: | ---: | ---: |
+| 10 | 60 | 120 |
+| 100 | 45 | 90 |
+| 1,000 | 30 | 60 |
+| 5,000 | 30 | 45 |
+| 10,000 | 25 | 30 |
+
+Count machines doing work. Record recipe mix, belt and pipe loads, visible machine count and camera route. Keep inputs supplied and outputs moving. Check that both PCs sustain 20 simulation steps per second and produce identical quantities over the same number of steps.
+
 #### Reference machine
 
 Target 1080p on a Ryzen 5 3600 or Core i5-10400, GTX 1660 Super or RX 5600 XT, 16 GB system RAM and an SSD. Profile the simulation and renderer together on that class of PC. The developer's faster machine can find defects. It cannot establish minimum performance.
@@ -135,7 +172,7 @@ Target 1080p on a Ryzen 5 3600 or Core i5-10400, GTX 1660 Super or RX 5600 XT, 1
 
 #### A standalone interpretation
 
-Keep the baseline preset legible with simple shadows and modest foliage. The enhanced preset adds longer shadows, atmosphere and reflections. Target 20 simulation steps per second throughout, independent of frame rate. Treat 30 FPS in the busiest baseline scene as a provisional floor and seek 60 through simplification before reducing factory functionality.
+Use Low for baseline measurements and High for enhanced lighting. Target 20 simulation steps per second throughout, independent of frame rate. Treat 30 FPS in the busiest reference baseline scene as a provisional floor. Simplify rendering while preserving factory functionality.
 
 Propose a steady working set below 8 GB and a peak below 10 GB on the reference PC. These are whole-process budgets to validate. Track graphics memory separately. Allocate a bounded live-work budget across worlds. A starting experiment uses 25 detailed work regions shared by all activities, with metered simulation beyond. Measure region size before making it a user setting.
 
