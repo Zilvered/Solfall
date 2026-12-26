@@ -228,7 +228,8 @@ fn face(state: Indicator) -> Mesh {
     }
     Mesh::new(
         PrimitiveTopology::TriangleList,
-        RenderAssetUsages::RENDER_WORLD,
+        // A later station can reuse this mesh after the first one is rendered.
+        RenderAssetUsages::default(),
     )
     .with_inserted_attribute(
         Mesh::ATTRIBUTE_NORMAL,
@@ -275,6 +276,7 @@ mod tests {
         let mut masks: Vec<Vec<bool>> = Vec::new();
         for state in STATES {
             let mesh = face(state);
+            assert!(mesh.asset_usage.contains(RenderAssetUsages::MAIN_WORLD));
             let Some(VertexAttributeValues::Float32x3(points)) =
                 mesh.attribute(Mesh::ATTRIBUTE_POSITION)
             else {

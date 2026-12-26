@@ -163,7 +163,8 @@ pub fn mesh(allowed: bool) -> Mesh {
 
     Mesh::new(
         PrimitiveTopology::TriangleList,
-        RenderAssetUsages::RENDER_WORLD,
+        // Re-entering placement mode needs the mesh to calculate new entity bounds.
+        RenderAssetUsages::default(),
     )
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, faces.positions)
     .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, faces.normals)
@@ -194,6 +195,7 @@ mod tests {
         assert!(material().unlit);
         for allowed in [true, false] {
             let marker = mesh(allowed);
+            assert!(marker.asset_usage.contains(RenderAssetUsages::MAIN_WORLD));
             let Some(VertexAttributeValues::Float32x3(points)) =
                 marker.attribute(Mesh::ATTRIBUTE_POSITION)
             else {

@@ -3,17 +3,10 @@ use crate::yard::Yard;
 use bevy::prelude::*;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-pub(crate) const IRON: u32 = 0x343336;
-pub(crate) const STEEL: u32 = 0x807d79;
-pub(crate) const EDGE: u32 = 0xb5b0a7;
-pub(crate) const TEAL: u32 = 0x2c5958;
-pub(crate) const LIP: u32 = 0x48706d;
-pub(crate) const DEEP: u32 = 0x1e3d3d;
-pub(crate) const COPPER: u32 = 0xc27044;
-pub(crate) const BAND: u32 = 0x9e512d;
-pub(crate) const OXIDE: u32 = 0x683828;
-pub(crate) const BRASS: u32 = 0xcc9246;
-pub(crate) const RED: u32 = 0x9d2f20;
+pub(crate) use solfall::palette::{
+    BAND, BRASS, COPPER, DEEP, EDGE, IRON, LIP, OXIDE, RED, STEEL, TEAL,
+};
+
 const SHADE: u32 = 0x17191d;
 const SAFETY: u32 = 0xf4a433;
 
