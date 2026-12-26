@@ -2,6 +2,13 @@
 
 Read [README.md](README.md) and [planning/README.md](planning/README.md) first. The standalone Bevy prototype is in active development. Follow the owner's requested milestone. For planning-only requests, keep the work to planning. Consult [decisions](planning/decisions.md) and the relevant design volumes for gameplay changes.
 
+## Pull requests
+
+- Fetch the latest `origin/main` before starting work. Create a short-lived branch for one change, such as `feat/machine-placement` or `fix/camera-jitter`. Keep unrelated work on separate branches.
+- Review the diff against the target branch and run the relevant checks below. Push the working branch and open a pull request into `main`. Keep `main` for merged work.
+- Explain the player or developer impact, list the checks actually run and call out remaining risks. Include steps for any hands-on tests. Use a draft for incomplete work.
+- Address review feedback on the same branch and rerun affected checks. Leave the pull request open for the owner to merge unless they ask you to merge it. After merge, update local `main` by fast-forward.
+
 ## Standing code review requirement
 
 The owner requires a dedicated reviewer for every change to game code, tests, build tools or recording scripts. Keep this role across milestones and sessions. Reuse the reviewer in the current session or start a fresh `solfall_reviewer` using [the project agent](.codex/agents/solfall_reviewer.toml). If a client lacks named agents, give an independent reviewer the instructions from that file. The reviewer never starts a second reviewer.
