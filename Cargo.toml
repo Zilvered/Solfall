@@ -10,12 +10,12 @@ default-members = [".", "crates/solfall_sim"]
 resolver = "3"
 
 [features]
-dev-mcp = ["bevy/bevy_remote", "dep:serde_json"]
+dev-mcp = ["bevy/bevy_remote"]
 
 [dependencies]
 solfall_sim = { path = "crates/solfall_sim" }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", optional = true }
+serde_json = "1"
 swash = "=0.2.11"
 bevy = { version = "=0.16.1", default-features = false, features = [
     "bevy_winit", "bevy_pbr", "bevy_ui", "default_font", "multi_threaded",
