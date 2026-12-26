@@ -77,6 +77,16 @@ impl Sweep {
 }
 
 fn room(s: &Station, item: Item) -> Result<u32, String> {
+    // Match the field's Store action. Crates cannot preserve pick wear or
+    // carry the link between a pail and its water.
+    if s.kind == StationKind::Crate {
+        match item {
+            Item::Pick => return Err("Keep the stone pick in your pack".into()),
+            Item::Pail => return Err("Keep the water pail in your pack".into()),
+            Item::Water => return Err("Use the pail to fill a boiler".into()),
+            _ => {}
+        }
+    }
     // Factory::insert can switch an idle recipe. A pack gesture must not.
     if !s.accepts(item) {
         return Err(format!(
@@ -366,6 +376,36 @@ mod tests {
                 .unwrap_err()
                 .contains("full")
         );
+    }
+
+    #[test]
+    fn crate_keeps_pick_pail_and_water_in_the_pack() {
+        let mut f = Factory::default();
+        let port = place(&mut f, Crate);
+        for item in [Pick, Pail, Water, Hammer] {
+            f.inventory.add(item, 1);
+        }
+        let before = f.clone();
+        let view = panel(&f, Some(port.id)).unwrap();
+        let mut sweep = Sweep::default();
+        for (item, reason) in [
+            (Pick, "stone pick"),
+            (Pail, "water pail"),
+            (Water, "boiler"),
+        ] {
+            let row = view.rows.iter().find(|r| r.item == Some(item)).unwrap();
+            assert_eq!(row.buttons.len(), 3);
+            for button in &row.buttons {
+                let message = button.disabled.as_ref().unwrap();
+                assert!(message.contains(reason));
+                assert_eq!(&crate::apply(&mut f, button.action).unwrap_err(), message);
+            }
+            let dragged = sweep.visit(insert(port, item, Quantity::One)).unwrap();
+            assert!(apply(&mut f, dragged).is_err());
+        }
+        assert_eq!(f, before);
+        apply(&mut f, insert(port, Hammer, Quantity::One)).unwrap();
+        assert_eq!(f.stations[&port.id].output.get(Hammer), 1);
     }
 
     #[test]

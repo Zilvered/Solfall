@@ -151,6 +151,7 @@ impl Snapshot {
 
 #[derive(SystemParam)]
 struct Live<'w> {
+    console: Option<ResMut<'w, solfall::console_view::ConsoleView>>,
     field: ResMut<'w, Field>,
     valley: ResMut<'w, Valley>,
     plant: ResMut<'w, Plant>,
@@ -181,6 +182,9 @@ impl Live<'_> {
         // No fallible steps after this point. Discard the previous world's
         // placement ghosts, queued interactions, UI selection and input edges.
         self.plant.clear();
+        if let Some(view) = self.console.as_mut() {
+            view.close();
+        }
         snapshot.works.sync(&mut self.plant);
         *self.field = Field {
             works: snapshot.works,
@@ -216,6 +220,9 @@ impl Live<'_> {
     }
 
     fn prompt_recovery(&mut self, backup: u8) {
+        if let Some(view) = self.console.as_mut() {
+            view.close();
+        }
         let message = if backup == 1 {
             "Backup 1 · F10 recover · F7 cancel · Autosave paused"
         } else {
@@ -282,6 +289,10 @@ fn update(
         return;
     }
     let request = keys.any_just_pressed([F6, F7, F9, F10]);
+    // The save slot and any errors are displayed on the field HUD.
+    if request && let Some(view) = live.console.as_mut() {
+        view.close();
+    }
     if files.jobs.busy() {
         if request {
             live.tell(Err("Save slot busy".into()));
@@ -413,6 +424,27 @@ mod tests {
         settle(app);
     }
 
+    #[test]
+    fn slot_selection_reveals_field_feedback() {
+        let (_dir, mut app) = rig();
+        let mut factory = solfall_sim::Factory::default();
+        factory.inventory.add(Item::Wood, 4);
+        let id = factory
+            .place(StationKind::Workbench, solfall_sim::Tile::default())
+            .unwrap();
+        let mut console = solfall::console_view::ConsoleView::default();
+        console.open(&factory, id).unwrap();
+        app.insert_resource(console);
+        tap(&mut app, F7);
+        assert_eq!(app.world().resource::<Report>().slot, 2);
+        assert!(
+            !app.world()
+                .resource::<solfall::console_view::ConsoleView>()
+                .is_open()
+        );
+        assert!(!app.world().resource::<Field>().message.is_empty());
+    }
+
     fn settle(app: &mut App) {
         let end = Instant::now() + Duration::from_secs(10);
         while app.world().resource::<Report>().busy {
@@ -472,13 +504,19 @@ mod tests {
             app.world().resource::<Field>().message
         );
 
-        app.insert_resource(Valley::new(0))
+        let mut console = solfall::console_view::ConsoleView::default();
+        console
+            .open(&app.world().resource::<Field>().works.factory, id)
+            .unwrap();
+        app.insert_resource(console)
+            .insert_resource(Valley::new(0))
             .insert_resource(Field::default())
             .insert_resource(Player::in_valley());
         app.world_mut().resource_mut::<Report>().layout = 0;
         app.world_mut().resource_mut::<Session>().pack = true;
         tap(&mut app, F9);
         let w = app.world();
+        assert!(!w.resource::<solfall::console_view::ConsoleView>().is_open());
         let f = w.resource::<Field>();
         let p = w.resource::<Player>();
         let v = w.resource::<Valley>();

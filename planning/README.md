@@ -1,6 +1,6 @@
 # Project status
 
-**Phase** — First Shift 0.0.2a opens in the valley with playable gathering, workshop controls and local saves. Local binaries stay out of Git.
+**Phase** — First Shift 0.0.2a opens in the valley with playable gathering, [station panels](../README.md#station-panel) and local saves. Local binaries stay out of Git.
 
 ## Immediate milestone
 

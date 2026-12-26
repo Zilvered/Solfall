@@ -53,7 +53,8 @@ pub fn apply(factory: &mut Factory, command: Command) -> Result<(), String> {
     }
 }
 
-fn retrofit_ready(station: &Station) -> Result<(), String> {
+/// Check the live batch before a host commits a physical retrofit.
+pub fn retrofit_ready(station: &Station) -> Result<(), String> {
     if station.kind != StationKind::Hearth {
         return Err("This retrofit requires a hearth".into());
     }

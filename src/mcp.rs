@@ -95,6 +95,7 @@ fn allow_only_test_method(app: &mut App) {
 
 #[derive(bevy::ecs::system::SystemParam)]
 struct View<'w, 's> {
+    console: Option<Res<'w, solfall::console_view::ConsoleView>>,
     field: Option<Res<'w, shift::Field>>,
     saves: Option<Res<'w, shift::saves::Report>>,
     valley: Option<Res<'w, valley::Valley>>,
@@ -130,6 +131,16 @@ fn key(name: &str) -> BrpResult<KeyCode> {
         "9" => Digit9,
         "B" => KeyB,
         "F" => KeyF,
+        "Up" => ArrowUp,
+        "Down" => ArrowDown,
+        "Left" => ArrowLeft,
+        "Right" => ArrowRight,
+        "Enter" => Enter,
+        "H" => KeyH,
+        "PageUp" => PageUp,
+        "PageDown" => PageDown,
+        "Plus" => Equal,
+        "Minus" => Minus,
         "Q" => KeyQ,
         "V" => KeyV,
         "Z" => KeyZ,
@@ -212,6 +223,7 @@ fn request(
         .map(|node| node.position.xz().to_array());
     Ok(json!({
         "pack": s.pack,
+        "console":view.console.as_ref().map(|v|json!({"open":v.is_open(),"tab":v.tab().map(|t|format!("{t:?}")),"row":v.row(),"notice":v.notice(),"hint":v.hint(),"id":v.id()})),
         "field": view.field.as_deref().map(shift::Field::report),
         "saves": view.saves.as_deref(),
         "copper": copper,

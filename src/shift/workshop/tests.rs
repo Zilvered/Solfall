@@ -1,4 +1,5 @@
 use super::*;
+use solfall::console_view::ConsoleView;
 use solfall_sim::{HZ, Tile};
 
 fn input(key: KeyCode) -> ButtonInput<KeyCode> {
@@ -33,6 +34,78 @@ fn placement_keeps_reset_clear_and_never_spends_on_rejection() {
         ..area
     };
     field.works.validate(&mut valley, reset).unwrap();
+
+    // While aiming another placement at the new bench, F rotates the ghost.
+    field.target = Target::Station(*field.works.factory.stations.keys().next().unwrap());
+    field.workshop.placing = true;
+    let rotate = input(KeyCode::KeyF);
+    let mut view = ConsoleView::default();
+    assert!(!field.operate_console(&mut view, &rotate, &player, &valley, &mut plant));
+    assert!(field.handle_workshop(&rotate, &player, &mut valley, &mut plant));
+    assert_eq!(field.workshop.turns, 1);
+    assert!(!view.is_open());
+}
+
+#[test]
+fn retrofit_confirmation_rechecks_a_hearth_that_just_started_smelting() {
+    let mut valley = Valley::new(0);
+    let player = Player::in_valley();
+    let area = Area {
+        feet: player.motion.feet,
+        ground: &ground,
+        blocked: &blocks_spawn,
+    };
+    let mut field = Field::default();
+    let mut plant = Plant::default();
+    let mut view = ConsoleView::default();
+    for (item, n) in [
+        (Item::Stone, 8),
+        (Item::Bronze, 6),
+        (Item::Coal, 1),
+        (Item::RawCopper, 1),
+    ] {
+        field.works.factory.inventory.add(item, n);
+    }
+    let id = field
+        .works
+        .place(&mut valley, area, Kind::Hearth, Vec3::new(-4., 0., 2.), 0)
+        .unwrap();
+    field.target = Target::Station(id);
+    field.works.factory.auto_feed(id).unwrap();
+    assert_eq!(field.works.factory.stations[&id].fraction(), 0.);
+    // Prove both the site and the budget allow this upgrade before the first tick.
+    field
+        .works
+        .clone()
+        .upgrade(&valley, area, id, Kind::Boiler)
+        .unwrap();
+
+    // The loaded hearth has controls, Inputs, Firebox, then the Boiler retrofit.
+    for key in [
+        KeyCode::KeyF,
+        KeyCode::ArrowDown,
+        KeyCode::ArrowDown,
+        KeyCode::ArrowDown,
+    ] {
+        assert!(field.operate_console(&mut view, &input(key), &player, &valley, &mut plant));
+    }
+    assert_eq!(view.row(), 3);
+    field.works.tick(&mut valley);
+    let before = field.works.clone();
+    assert!(before.factory.stations[&id].fraction() > 0.);
+    assert!(field.operate_console(
+        &mut view,
+        &input(KeyCode::Enter),
+        &player,
+        &valley,
+        &mut plant
+    ));
+    assert!(
+        view.notice().contains("Finish the batch"),
+        "{}",
+        view.notice()
+    );
+    assert_eq!(field.works, before);
 }
 
 #[test]

@@ -222,6 +222,7 @@ fn setup(mut commands: Commands, graphics: Res<Graphics>, valley: Option<Res<val
 
 #[derive(bevy::ecs::system::SystemParam)]
 struct PlayerInput<'w, 's> {
+    console: Option<ResMut<'w, solfall::console_view::ConsoleView>>,
     keys: Res<'w, ButtonInput<KeyCode>>,
     mouse: Res<'w, AccumulatedMouseMotion>,
     focus: EventReader<'w, 's, bevy::window::WindowFocused>,
@@ -248,10 +249,14 @@ fn controls(
         s.fps += ((1. / dt) - s.fps) * (5. * dt).min(1.);
     }
     let lost_focus = input.focus.read().any(|e| !e.focused);
+    let in_console = input.console.as_ref().is_some_and(|view| view.is_open());
     if window.visible && (!window.focused || lost_focus) {
+        if let Some(view) = input.console.as_mut() {
+            view.close();
+        }
         s.pack = false;
         s.paused = true;
-    } else {
+    } else if !in_console {
         let cancel_tool = !s.paused
             && !s.pack
             && keys.just_pressed(Escape)
@@ -289,7 +294,7 @@ fn controls(
         };
         s.reset = false;
     }
-    let menu = s.paused || s.pack;
+    let menu = s.paused || s.pack || in_console;
     let mode = if menu {
         CursorGrabMode::None
     } else {
@@ -319,7 +324,7 @@ fn controls(
     }
     if p.ignore_mouse > 0 {
         p.ignore_mouse -= 1;
-    } else if !s.pack {
+    } else if !menu {
         s.samples.record(dt, input.mouse.delta.x);
         if keys.pressed(F5) && !p.waiting_for_release {
             // A constant pan bypasses both mouse sampling and the filter.
@@ -331,7 +336,7 @@ fn controls(
     }
     let movement = [KeyW, KeyS, KeyA, KeyD, Space, ShiftLeft, F5];
     p.waiting_for_release &= keys.any_pressed(movement);
-    let ready = !p.waiting_for_release && !s.pack;
+    let ready = !p.waiting_for_release && !menu;
     let down = |k| f32::from((ready && keys.pressed(k)) as u8);
     let dir = Quat::from_rotation_y(p.yaw)
         * Vec3::new(down(KeyD) - down(KeyA), 0., down(KeyS) - down(KeyW));

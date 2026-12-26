@@ -251,6 +251,7 @@ impl Installations {
         kind: StationKind,
     ) -> Result<(), String> {
         self.factory.can_upgrade(id, kind)?;
+        solfall_console::station::retrofit_ready(&self.factory.stations[&id])?;
         if !self.reachable(area.feet, id) {
             return Err("Move closer to the hearth".into());
         }
