@@ -1,6 +1,6 @@
 # Solfall · First Early Access release
 
-**Decision made:** Release a playable Earth-based factory game through Early Access and expand it in stages. **Proposal for review:** Finish the first public build at automated low voltage (LV), before petroleum and medium voltage (MV). Working chapter title **The First Shift**. This is a product scope, separate from the long campaign's chapter numbering. All timings, quantities and performance thresholds are playtest targets.
+**Approved endpoint.** Finish the first public Earth-based build at automated low voltage (LV), before petroleum and medium voltage (MV). The detailed content below remains a proposal. Working chapter title **The First Shift**. This is a product scope, separate from the long campaign's chapter numbering. All timings, quantities and performance thresholds are playtest targets.
 
 ## What the player gets
 
@@ -11,7 +11,7 @@ A player who likes optimization should be able to ask whether a second boiler, s
 | Stop after | Player has proved | Decision |
 | --- | --- | --- |
 | First electric plate | They can make power and one part, potentially by hand-feeding every station | Internal prototype and possible demo |
-| Two working LV lines | They can extract, route, transform, combine and deliver goods with no hand transfers | Recommended first Early Access finish |
+| Two working LV lines | They can extract, route, transform, combine and deliver goods with no hand transfers | Approved first Early Access finish |
 | First MV distillery | They can also run petroleum, chemical, aluminium, voltage conversion and liquid-product systems | Later update once the workshop is fun and robust |
 
 ## Playable sequence

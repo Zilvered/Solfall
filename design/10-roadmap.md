@@ -15,6 +15,10 @@ This book defines an intended experience. It does not authorize a build. First s
 | Scale | One working cell beside many distant copies | Does the same line make exactly the same stock far away? |
 | Ark risk | One gantry, corridor, tram and observation platform | Can the ship feel enormous while keeping the cabin personal? |
 
+#### First internal milestone
+
+[Prototype 0.0.1](../planning/prototype-0.0.1.md) tests the first-person camera, movement and collisions in a measured yard. Follow with placement, basic inventory and mining before the integrated demo. No machine needs to operate in 0.0.1.
+
 #### First playable slice
 
 A single valley with a seeded variation. A placeable house, a garden, a steam line and four required bench projects. Finish with a working turbine, a powered bender and a serialized electric plate. Include a save, restore, automatic journal evidence and separate optional hints. No train, galaxy map, online service or voice actor is needed for this test.
@@ -25,7 +29,7 @@ If walking, placement and the first ore cycle are frustrating, keep improving th
 
 #### First public release
 
-The release strategy is staged Early Access on Earth. [The First Shift](../planning/early-access.md) proposes an automated LV factory and an instrument order after the first-plate prototype. The public cutoff is open. Campaign chapter numbers below do not prescribe public version numbers.
+The release strategy is staged Early Access on Earth. [The First Shift](../planning/early-access.md) has an approved automated LV endpoint after the first-plate demo. An instrument order is the proposed final test. Campaign chapter numbers below do not prescribe public version numbers.
 
 ### Long-term campaign ladder
 

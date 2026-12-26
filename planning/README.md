@@ -2,9 +2,13 @@
 
 **Phase** — Planning. No playable build is tracked.
 
+## Immediate milestone
+
+[Prototype 0.0.1 · The Workshop Yard](prototype-0.0.1.md) covers a first-person controller, camera, collision and a fixed scale test. Review the plan before implementation. Placement starts in 0.0.2.
+
 ## First Early Access release
 
-Early Access is approved. Review [The First Shift](early-access.md) for the proposed mid-LV endpoint, exact machines, research, order and release checks. The [solo scope study](solo-scope.md) separates the internal prototype from the public build. Review [utility rules](../design/utilities.md) in the same workshop. Apply complete placement and optional snap-on upgrades to all machines. Keep the expanded campaign available for later decisions.
+Early Access is approved. Review [The First Shift](early-access.md) for the approved mid-LV endpoint and proposed machines, research, order and release checks. The [solo scope study](solo-scope.md) separates the internal prototype from the public build. Review [utility rules](../design/utilities.md) in the same workshop. Apply complete placement and optional snap-on upgrades to all machines. Keep the expanded campaign available for later decisions.
 
 ## Processing and metallurgy
 
@@ -23,7 +27,7 @@ Start with a river valley in the approved low-poly style. Compare a broad floodp
 
 Record the preferred solution in [Life on Earth](../design/01-life-on-earth.md) and [the decision log](decisions.md).
 
-## First playable goal, once development begins
+## Later demo goal after the prototypes
 
 Start empty, build a shelter, double copper with steam, run the first research experiments and produce one electrically pressed plate. The [roadmap](../design/10-roadmap.md) contains the proposed acceptance tests. All timing and performance figures are targets.
 

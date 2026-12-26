@@ -10,7 +10,7 @@ Use the [utility proposal](../design/utilities.md). Give every machine one usefu
 
 ## Staged Early Access · approved release strategy
 
-The private first-plate test can become a demo. The public release should let a player operate an automated factory on Earth. [The First Shift](early-access.md) proposes a mid-LV finish. The cutoff, contents and playtime targets await review. Do not substitute a condensed escape story for the planned campaign.
+The private first-plate test can become a demo. The public release should let a player operate an automated factory on Earth. [The First Shift](early-access.md) ends at the approved mid-LV factory. Exact contents and playtime targets await tests. Do not substitute a condensed escape story for the planned campaign.
 
 After Early Access, fix the biggest production and building problems before advancing tiers. A candidate first content update would complete LV with oil handling, aluminium and the first MV distillery. Decide on it from playtests and actual capacity. Do not promise a calendar for the broader campaign.
 
