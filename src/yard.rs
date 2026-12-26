@@ -1,20 +1,20 @@
-//! The fixed workshop yard. Bake all prop geometry and face lighting once at startup.
-use crate::{backdrop, machines, motion::Block, platform};
+//! Build the fixed workshop yard, its signs, and the distant panorama at startup.
+use crate::{backdrop, machines, motion::Block, platform, signs, surface};
 use bevy::{
     prelude::*,
     render::{render_asset::RenderAssetUsages, render_resource::PrimitiveTopology},
 };
 use std::f32::consts::TAU;
 pub const SPAWN: Vec3 = Vec3::new(-10., 0., 5.6);
-pub const SKY: Color = Color::srgb(0.686, 0.780, 0.828);
-const INK: u32 = 0x22363e;
-const TEAL: u32 = 0x365f5e;
-const TRIM: u32 = 0x688482;
+pub const SKY: Color = Color::srgb(0.43, 0.61, 0.79);
+const INK: u32 = 0x232a2e;
+const TEAL: u32 = 0x315354;
+const TRIM: u32 = 0x678282;
 const YELLOW: u32 = 0xd1a251;
-const CREAM: u32 = 0xe7dfcb;
-const STEEL: u32 = 0x52626a;
-const CLAY: u32 = 0xa4553f;
-pub const SUN: Vec3 = Vec3::new(-0.53, 1.0, 0.42);
+const CREAM: u32 = 0xeedac0;
+const STEEL: u32 = 0x484b4e;
+const CLAY: u32 = 0xac552f;
+pub const SUN: Vec3 = Vec3::new(-0.94, 1.0, 0.52);
 
 #[derive(Resource)]
 pub struct Walls(pub Vec<Block>);
@@ -24,51 +24,45 @@ pub struct Yard {
     colors: Vec<[f32; 4]>,
     normals: Vec<[f32; 3]>,
     pub blocks: Vec<Block>,
-    distant: bool,
+    signs: Vec<signs::Sign>,
 }
 impl Yard {
     pub fn tri(&mut self, a: Vec3, b: Vec3, c: Vec3, hex: u32) {
-        let n = (b - a).cross(c - a).normalize_or_zero();
-        let l = n.dot(SUN.normalize()).max(0.);
-        let light = if self.distant {
-            0.84 + 0.19 * l
-        } else {
-            0.58 + 0.23 * n.y + 0.58 * l
-        };
         let rgb = LinearRgba::from(Color::srgb_u8(
             (hex >> 16) as u8,
             (hex >> 8) as u8,
             hex as u8,
         ));
-        self.normals.extend([n.to_array(); 3]);
-        for v in [a, b, c] {
-            let f = light
-                * if self.distant {
-                    1.
-                } else {
-                    0.58 + 0.27 * (v.y * 2.5).clamp(0., 1.) + 0.22 * (v.y / 2.7).clamp(0., 1.)
-                };
-            let haze = if self.distant {
-                (v.length() / 620.).min(0.29)
-            } else {
-                0.
-            };
-            let sky = LinearRgba::from(SKY);
-            let base = [
-                rgb.red * f * (0.94 + 0.12 * l),
-                rgb.green * f,
-                rgb.blue * f * (1.07 - 0.12 * l),
-                1.,
-            ];
-            self.colors.push([
-                base[0] * (1. - haze) + sky.red * haze,
-                base[1] * (1. - haze) + sky.green * haze,
-                base[2] * (1. - haze) + sky.blue * haze,
-                1.,
-            ]);
-            self.points.push(v.to_array());
-        }
+        // Alpha is unused on opaque props. Store the strength of the material highlight there.
+        let finish = match hex {
+            machines::COPPER | machines::BAND => 0.88,
+            machines::BRASS => 1.,
+            machines::STEEL | machines::EDGE => 0.67,
+            machines::IRON => 0.25,
+            machines::TEAL | machines::LIP | machines::DEEP => 0.12,
+            _ => 0.06,
+        };
+        self.scenic_tri([a, b, c], [[rgb.red, rgb.green, rgb.blue, finish]; 3]);
     }
+
+    pub fn scenic_tri(&mut self, [a, b, c]: [Vec3; 3], colors: [[f32; 4]; 3]) {
+        let normal = (b - a).cross(c - a).normalize_or_zero().to_array();
+        self.points
+            .extend([a.to_array(), b.to_array(), c.to_array()]);
+        self.colors.extend(colors);
+        self.normals.extend([normal; 3]);
+    }
+
+    fn into_mesh(self) -> Mesh {
+        Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::RENDER_WORLD,
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.points)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
+    }
+
     fn quad(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, col: u32) {
         self.tri(a, b, c, col);
         self.tri(a, c, d, col);
@@ -134,56 +128,14 @@ impl Yard {
         self.box_at(p, size, col);
         self.blocks.push(Block::new(p, size));
     }
-    // Stencilled 5x7 lettering. Horizontal direction is the reader's right.
-    fn sign(&mut self, text: &str, p: Vec3, right: Vec3, unit: f32, col: u32) {
-        let origin = p - right * ((6 * text.len() - 1) as f32 * unit * 0.5) + Vec3::Y * 3.5 * unit;
-        for (k, ch) in text.chars().enumerate() {
-            let rows = match ch {
-                'A' => [14, 17, 17, 31, 17, 17, 17],
-                'B' => [30, 17, 17, 30, 17, 17, 30],
-                'C' => [15, 16, 16, 16, 16, 16, 15],
-                'D' => [30, 17, 17, 17, 17, 17, 30],
-                'E' => [31, 16, 16, 30, 16, 16, 31],
-                'F' => [31, 16, 16, 30, 16, 16, 16],
-                'G' => [15, 16, 16, 19, 17, 17, 15],
-                'H' => [17, 17, 17, 31, 17, 17, 17],
-                'I' => [14, 4, 4, 4, 4, 4, 14],
-                'J' => [7, 2, 2, 2, 2, 18, 12],
-                'K' => [17, 18, 20, 24, 20, 18, 17],
-                'L' => [16, 16, 16, 16, 16, 16, 31],
-                'M' => [17, 27, 21, 21, 17, 17, 17],
-                'N' => [17, 25, 21, 21, 19, 17, 17],
-                'O' => [14, 17, 17, 17, 17, 17, 14],
-                'P' => [30, 17, 17, 30, 16, 16, 16],
-                'R' => [30, 17, 17, 30, 20, 18, 17],
-                'S' => [15, 16, 16, 14, 1, 1, 30],
-                'T' => [31, 4, 4, 4, 4, 4, 4],
-                'U' => [17, 17, 17, 17, 17, 17, 14],
-                'V' => [17, 17, 17, 17, 17, 10, 4],
-                'W' => [17, 17, 17, 21, 21, 21, 10],
-                'Y' => [17, 17, 10, 4, 4, 4, 4],
-                '0' => [14, 17, 19, 21, 25, 17, 14],
-                '1' => [4, 12, 4, 4, 4, 4, 14],
-                '2' => [30, 1, 1, 14, 16, 16, 31],
-                '5' => [31, 16, 16, 30, 1, 1, 30],
-                '6' => [14, 16, 16, 30, 17, 17, 14],
-                '.' => [0, 0, 0, 0, 0, 6, 6],
-                '-' => [0, 0, 0, 31, 0, 0, 0],
-                _ => continue,
-            };
-            for (j, row) in rows.into_iter().enumerate() {
-                for i in 0..5 {
-                    if row & (16 >> i) == 0 {
-                        continue;
-                    }
-                    let a =
-                        origin + right * ((k * 6 + i) as f32 * unit) - Vec3::Y * (j as f32 * unit);
-                    let h = Vec3::Y * unit;
-                    let w = right * unit;
-                    self.quad(a - h, a - h + w, a + w, a, col);
-                }
-            }
-        }
+    fn sign(&mut self, text: &'static str, p: Vec3, right: Vec3, height: f32, color: u32) {
+        self.signs.push(signs::Sign {
+            text,
+            p,
+            right,
+            height,
+            color,
+        });
     }
 }
 
@@ -195,7 +147,7 @@ fn perimeter(y: &mut Yard) {
         y.box_at(
             Vec3::new(x, 2., -7.98),
             Vec3::new(1.95, 3.85, 0.05),
-            if i % 2 == 0 { 0x435056 } else { 0x48555a },
+            if i % 2 == 0 { 0x333639 } else { 0x373b3f },
         );
         for j in -4..=4 {
             y.box_at(
@@ -207,28 +159,22 @@ fn perimeter(y: &mut Yard) {
         y.box_at(Vec3::new(x - 1., 2., -7.91), Vec3::new(0.09, 4., 0.18), INK);
     }
     for (height, h, c) in [
-        (0.14, 0.28, 0x73858a),
+        (0.14, 0.28, 0x636466),
         (1.65, 0.036, YELLOW),
-        (3.92, 0.16, TEAL),
+        (3.92, 0.16, 0x71706b),
     ] {
         y.box_at(Vec3::new(0., height, -7.81), Vec3::new(24., h, 0.07), c);
     }
-    y.sign("SOLFALL", Vec3::new(0., 2.88, -7.78), Vec3::X, 0.112, CREAM);
+    y.sign("SOLFALL", Vec3::new(0., 3.01, -7.78), Vec3::X, 0.79, CREAM);
     y.sign(
-        "WORKSHOP   YARD",
-        Vec3::new(0., 2.02, -7.78),
+        "WORKSHOP YARD",
+        Vec3::new(0., 2.06, -7.78),
         Vec3::X,
-        0.041,
+        0.34,
         YELLOW,
     );
-    y.sign(
-        "1.65 M",
-        Vec3::new(-9., 1.96, -7.78),
-        Vec3::X,
-        0.047,
-        YELLOW,
-    );
-    y.sign("01", Vec3::new(9., 2.9, -7.78), Vec3::X, 0.15, CREAM);
+    y.sign("1.65 M", Vec3::new(-9., 1.96, -7.78), Vec3::X, 0.32, YELLOW);
+    y.sign("01", Vec3::new(9., 3., -7.78), Vec3::X, 0.9, CREAM);
     for side in [-1., 1.] {
         let x = 12.1 * side;
         y.solid(Vec3::new(x, 0.58, 0.), Vec3::new(0.2, 1.16, 16.), INK);
@@ -262,14 +208,8 @@ fn perimeter(y: &mut Yard) {
         Vec3::new(0.04, 3.15, 3.32),
         TEAL,
     );
-    y.sign("10 M", Vec3::new(11.725, 2.53, 5.6), Vec3::Z, 0.112, CREAM);
-    y.sign(
-        "SPRINT",
-        Vec3::new(11.725, 0.73, 5.6),
-        Vec3::Z,
-        0.064,
-        CREAM,
-    );
+    y.sign("10 M", Vec3::new(11.725, 2.53, 5.6), Vec3::Z, 0.79, CREAM);
+    y.sign("SPRINT", Vec3::new(11.725, 0.73, 5.6), Vec3::Z, 0.45, CREAM);
     for z in [-1., 1.] {
         y.box_at(
             Vec3::new(11.72, 1.65, 5.6 + z),
@@ -310,11 +250,11 @@ fn obstacles(y: &mut Yard) {
         }
     }
     y.solid(Vec3::new(0., 2.24, 2.), Vec3::new(1.88, 0.48, 0.35), INK);
-    y.sign("2.0 M", Vec3::new(0., 2.24, 2.18), Vec3::X, 0.041, YELLOW);
+    y.sign("2.0 M", Vec3::new(0., 2.24, 2.18), Vec3::X, 0.28, YELLOW);
     for (x, h, label, c) in [(-6., 1., "1 M", TEAL), (5., 0.5, "0.5 M", CLAY)] {
         let w = if h == 1. { 1. } else { 1.6 };
         y.solid(Vec3::new(x, h * 0.5, 2.), Vec3::new(w, h, 1.), c);
-        y.sign(label, Vec3::new(x, h * 0.5, 2.505), Vec3::X, 0.038, CREAM);
+        y.sign(label, Vec3::new(x, h * 0.5, 2.505), Vec3::X, 0.27, CREAM);
         y.box_at(
             Vec3::new(x, h - 0.035, 2.),
             Vec3::new(w + 0.01, 0.07, 1.01),
@@ -325,7 +265,7 @@ fn obstacles(y: &mut Yard) {
     for x in [6., 8.] {
         y.solid(Vec3::new(x, 1.1, -5.), Vec3::new(1.5, 2.2, 0.38), CLAY);
         y.box_at(Vec3::new(x, 1.94, -4.80), Vec3::new(1.48, 0.41, 0.03), INK);
-        y.sign("0.5 M", Vec3::new(x, 1.94, -4.77), Vec3::X, 0.037, CREAM);
+        y.sign("0.5 M", Vec3::new(x, 1.94, -4.77), Vec3::X, 0.26, CREAM);
     }
     for (p, s) in [
         (Vec3::new(9., 1., -1.), Vec3::new(0.2, 2., 3.)),
@@ -349,12 +289,14 @@ pub fn setup(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
+    mut finishes: ResMut<Assets<surface::Finish>>,
 ) {
     let mut y = Yard::default();
     obstacles(&mut y);
     perimeter(&mut y);
     machines::machines(&mut y);
-    let (floor, paint) = platform::pad(&y);
+    let (floor, mut paint, shadows) = platform::pad(&y);
+    surface::mipmaps(&mut paint);
     commands.spawn((
         Mesh3d(meshes.add(floor)),
         MeshMaterial3d(materials.add(StandardMaterial {
@@ -363,24 +305,33 @@ pub fn setup(
             ..default()
         })),
     ));
-    y.distant = true;
-    backdrop::backdrop(&mut y);
-    let mesh = Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::RENDER_WORLD,
-    )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, y.points)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, y.normals)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, y.colors);
+    let (sign_mesh, mut atlas) = signs::lettering(&y.signs);
+    surface::mipmaps(&mut atlas);
     commands.spawn((
-        Mesh3d(meshes.add(mesh)),
+        Mesh3d(meshes.add(sign_mesh)),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color_texture: Some(images.add(atlas)),
+            alpha_mode: AlphaMode::Blend,
+            unlit: true,
+            ..default()
+        })),
+    ));
+    commands.insert_resource(Walls(std::mem::take(&mut y.blocks)));
+    commands.spawn((
+        Mesh3d(meshes.add(y.into_mesh())),
+        MeshMaterial3d(finishes.add(surface::Finish::new(shadows, &mut images))),
+    ));
+
+    let mut world = Yard::default();
+    backdrop::backdrop(&mut world);
+    commands.spawn((
+        Mesh3d(meshes.add(world.into_mesh())),
         MeshMaterial3d(materials.add(StandardMaterial {
             unlit: true,
             cull_mode: None,
             ..default()
         })),
     ));
-    commands.insert_resource(Walls(y.blocks));
 }
 
 #[cfg(test)]
@@ -395,6 +346,17 @@ pub fn test_blocks() -> Vec<Block> {
 mod tests {
     use super::*;
     use crate::motion::Motion;
+
+    #[test]
+    fn land_on_the_one_metre_block() {
+        let blocks = test_blocks();
+        let mut body = Motion::new(Vec3::new(-6., 0., 3.6));
+        for i in 0..35 {
+            let dir = if i < 23 { Vec3::NEG_Z } else { Vec3::ZERO };
+            body.step(crate::STEP, dir, false, i == 0, &blocks);
+        }
+        assert!(body.grounded && (body.feet.y - 1.).abs() < 0.001);
+    }
 
     #[test]
     fn walking_stops_at_the_hurdle_and_both_door_posts() {

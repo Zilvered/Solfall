@@ -69,7 +69,14 @@ pub(super) fn review(
             s.debug = false;
             window.resolution.set(800., 500.);
         }
-        95.. if capture.finished() => {
+        100 => {
+            window.resolution.set(1600., 1000.);
+            p.motion.feet = Vec3::new(0., 0., 1.79);
+            p.prior = p.motion.feet;
+            p.yaw = 0.;
+            p.pitch = -0.032;
+        }
+        122.. if capture.finished() => {
             capture.exit.write(AppExit::Success);
         }
         _ => {}
@@ -79,6 +86,7 @@ pub(super) fn review(
         50 => "workshop",
         70 => "gauge",
         94 => "menu",
+        120 => "menu-workshop",
         _ => return,
     };
     capture.save(format!("solfall-{name}.png"));
@@ -141,7 +149,8 @@ impl Run {
         if let Some(seconds) = p.last_time {
             self.lane = seconds;
         }
-        self.peak = self.peak.max(p.motion.feet.y);
+        // Include both physics samples per video frame. The apex can fall between frames.
+        self.peak = self.peak.max(p.prior.y).max(p.motion.feet.y);
         if i == 164 {
             self.hurdle = p.motion.feet.z < 0.8 && p.motion.grounded;
         }
@@ -158,7 +167,7 @@ impl Run {
     }
     fn passed(&self) -> bool {
         (self.lane - 1.25).abs() < 0.01
-            && (self.peak - 0.90).abs() < 0.005
+            && (self.peak - 1.00).abs() < 0.005
             && self.hurdle
             && self.doorway
             && self.settled

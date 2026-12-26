@@ -156,3 +156,32 @@ fn resuming_with_a_held_key_does_not_freeze_gravity() {
     assert!(s.grounded);
     assert_eq!(s.position, SPAWN);
 }
+
+#[test]
+fn test_pan_bypasses_mouse_and_stops_on_release() {
+    let (mut app, _) = rig();
+    app.update();
+    let start = app.world().resource::<Player>().yaw;
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::F5);
+    app.world_mut()
+        .resource_mut::<AccumulatedMouseMotion>()
+        .delta = Vec2::new(300., 100.);
+    for _ in 0..50 {
+        app.update();
+    }
+    let p = app.world().resource::<Player>();
+    let end = p.yaw;
+    let traveled = (end - start).rem_euclid(std::f32::consts::TAU).to_degrees();
+    assert!((traveled - 45. * 0.017 * 50.).abs() < 0.01);
+    assert_eq!(p.pitch, 0.);
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .reset(KeyCode::F5);
+    app.world_mut()
+        .resource_mut::<AccumulatedMouseMotion>()
+        .delta = Vec2::ZERO;
+    app.update();
+    assert!((app.world().resource::<Player>().yaw - end).abs() < 0.00001);
+}

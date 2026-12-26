@@ -12,3 +12,9 @@
 - Retain the warmth of the first workshop as the palette shifts toward precision manufacturing and spaceflight.
 
 This is an AI-generated concept study. It illustrates appearance only. The design volumes determine when equipment becomes available. See [visual language and usability](../../design/09-technology.md).
+
+## Workshop Yard
+
+Use burnished copper, dark iron, matte teal enamel and small steel accents. Keep instruments legible from the aisle. Warm sun, cool shadows and layers of distant mountains should separate equipment from the horizon.
+
+Use smooth, scalable type and simple icons. The game renders the [pause panel](../../src/hud.rs) and [wall lettering](../../src/signs.rs) directly.

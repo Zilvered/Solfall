@@ -1,4 +1,4 @@
-//! Paint one static slab and project the yard onto it once. No shadow passes at runtime.
+//! Paint one static slab and project the yard onto it once. Reuse a projected height map to shade the static props.
 use crate::yard::{SUN, Yard};
 use bevy::{
     prelude::*,
@@ -8,9 +8,11 @@ use bevy::{
     },
 };
 const RES: usize = 64;
+// Encode the height of this four-metre yard into an 8-bit shadow texture.
+pub const HEIGHT_SCALE: f32 = 60.;
 const W: usize = 24 * RES;
 const H: usize = 16 * RES;
-fn shadow_mask(y: &Yard) -> Vec<u8> {
+fn shadow_heights(y: &Yard) -> Vec<u8> {
     let mut map = vec![0; W * H];
     let project = |v: [f32; 3]| {
         let p = Vec3::from_array(v);
@@ -34,7 +36,10 @@ fn shadow_mask(y: &Yard) -> Vec<u8> {
                 let s = d.perp_dot(ac) / area;
                 let t = ab.perp_dot(d) / area;
                 if s >= 0. && t >= 0. && s + t <= 1. {
-                    map[j * W + i] = 1;
+                    let [ya, yb, yc] = tri.map(|p| p[1]);
+                    let height = ya + s * (yb - ya) + t * (yc - ya);
+                    let pixel = &mut map[j * W + i];
+                    *pixel = (*pixel).max((height * HEIGHT_SCALE).round() as u8);
                 }
             }
         }
@@ -69,7 +74,7 @@ fn tile(i: usize, j: usize) -> [u8; 3] {
     let wash = mottling(i, j, 74, 0x7ab7);
     let fleck = mottling(i, j, 13, 0x222d);
     let grit = mottling(i, j, 4, 0x13ca);
-    let texture = 5. * wash + 4. * fleck + 3. * grit;
+    let texture = 10. * wash + 6. * fleck + 5. * grit;
     let scratch = (fleck + 0.6 * grit - 0.65).max(0.);
     let paint = |rgb: [u8; 3]| rgb.map(|v| (v as f32 + texture - 44. * scratch) as u8);
     const GOLD: [u8; 3] = [213, 165, 82];
@@ -120,9 +125,7 @@ fn tile(i: usize, j: usize) -> [u8; 3] {
     if u == 2 || v == 2 {
         return [184, 182, 173];
     }
-    if (u == RES || v == RES) && (u + v) % 12 < 6 {
-        return [125, 125, 119];
-    }
+
     if (u.abs_diff(RES).abs_diff(RES - 7) < 2) && (v.abs_diff(RES).abs_diff(RES - 7) < 2) {
         return [84, 84, 79];
     }
@@ -132,13 +135,14 @@ fn tile(i: usize, j: usize) -> [u8; 3] {
     let patina = (1. - (dx.max(dz) - 1.) * 0.95 + 0.3 * wash).clamp(0., 1.);
     let tone = bay + texture - grime - 4. * scratch;
     [
-        (154. + tone - 9. * patina) as u8,
-        (153. + tone - 15. * patina) as u8,
-        (145. + tone - 19. * patina) as u8,
+        (176. + tone - 10. * patina) as u8,
+        (153. + tone - 12. * patina) as u8,
+        (132. + tone - 14. * patina) as u8,
     ]
 }
-pub fn pad(y: &Yard) -> (Mesh, Image) {
-    let mask = shadow_mask(y);
+pub fn pad(y: &Yard) -> (Mesh, Image, Image) {
+    let heights = shadow_heights(y);
+    let mask: Vec<u8> = heights.iter().map(|&h| u8::from(h != 0)).collect();
     let mut pixels = Vec::with_capacity(W * H * 4);
     for j in 0..H {
         for i in 0..W {
@@ -149,8 +153,12 @@ pub fn pad(y: &Yard) -> (Mesh, Image) {
             } else {
                 mask[k] as f32
             };
-            for (v, dim) in rgb.into_iter().zip([0.40, 0.32, 0.25]) {
-                pixels.push((v as f32 * (1. - m * dim)) as u8);
+            // Contact falloff keeps the heavy cast bases anchored in direct sun.
+            let dx = ((i as f32 / RES as f32 - 12.).abs() - 2.).abs();
+            let dz = (j as f32 / RES as f32 - 6.).abs();
+            let ao = 1. - 0.38 * (1. - (dx.max(dz) - 0.97) / 0.19).clamp(0., 1.).powi(2);
+            for (v, dim) in rgb.into_iter().zip([0.53, 0.43, 0.30]) {
+                pixels.push((v as f32 * ao * (1. - m * dim)) as u8);
             }
             pixels.push(255);
         }
@@ -184,5 +192,12 @@ pub fn pad(y: &Yard) -> (Mesh, Image) {
             Mesh::ATTRIBUTE_UV_0,
             vec![[0., 0.], [0., 1.], [1., 1.], [0., 0.], [1., 1.], [1., 0.]],
         );
-    (mesh, tex)
+    let shadows = Image::new(
+        tex.texture_descriptor.size,
+        TextureDimension::D2,
+        heights,
+        TextureFormat::R8Unorm,
+        usage,
+    );
+    (mesh, tex, shadows)
 }

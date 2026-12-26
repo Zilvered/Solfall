@@ -1,15 +1,25 @@
-//! Overlay for the workshop yard. Uses Bevy's built-in font and the world camera.
-use crate::{Session, VERSION};
+//! Workshop instruments. Geometry is in 1600 x 1000 reference pixels.
+use crate::{FONT_BOLD, FONT_REGULAR, Session, VERSION};
 use Val::{Percent, Px};
-use bevy::{app::AppExit, ecs::hierarchy::ChildSpawnerCommands, prelude::*};
+use bevy::{
+    app::AppExit,
+    ecs::hierarchy::ChildSpawnerCommands,
+    prelude::*,
+    render::{
+        render_asset::RenderAssetUsages,
+        render_resource::{Extent3d, TextureDimension, TextureFormat},
+    },
+};
 
-const GOLD: Color = Color::srgb(1.0, 0.70, 0.27);
-const IVORY: Color = Color::srgb(0.98, 0.96, 0.88);
-const MUTED: Color = Color::srgb(0.68, 0.80, 0.79);
-const INK: Color = Color::srgb(0.045, 0.11, 0.13);
-const PANEL: Color = Color::srgba(0.045, 0.11, 0.13, 0.97);
-const STEEL: Color = Color::srgb(0.11, 0.23, 0.25);
-const RULE: Color = Color::srgb(0.21, 0.36, 0.37);
+const fn rgb(hex: u32) -> Color {
+    Color::srgb_u8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
+}
+const GOLD: Color = rgb(0xedb367);
+const IVORY: Color = rgb(0xf4f1e8);
+const INK: Color = rgb(0x192328);
+const PALE: Color = rgb(0xafc9c9);
+const STEEL: Color = rgb(0x28383c);
+const SLATE: Color = rgb(0x324247);
 
 #[derive(Component)]
 pub enum Layer {
@@ -34,148 +44,335 @@ pub enum Action {
     Sensitivity(f32),
 }
 
-fn label(value: &str, size: f32, color: Color) -> impl Bundle + use<> {
-    (
-        Text::new(value),
-        TextFont {
-            font_size: size,
-            ..default()
-        },
-        TextColor(color),
-    )
+#[derive(Default)]
+struct Type {
+    regular: Handle<Font>,
+    bold: Handle<Font>,
 }
 
-fn row(height: f32) -> Node {
+impl Type {
+    fn load(assets: Option<ResMut<Assets<Font>>>) -> Self {
+        // Input tests intentionally build an ECS world without the renderer.
+        let Some(mut assets) = assets else {
+            return Self::default();
+        };
+        let mut load = |bytes: &[u8]| {
+            assets.add(Font::try_from_bytes(bytes.to_vec()).expect("Invalid embedded UI font"))
+        };
+        Self {
+            regular: load(FONT_REGULAR),
+            bold: load(FONT_BOLD),
+        }
+    }
+
+    fn label(&self, value: &str, size: f32, bold: bool, color: Color) -> impl Bundle + use<> {
+        (
+            Text::new(value),
+            TextFont {
+                font: if bold {
+                    self.bold.clone()
+                } else {
+                    self.regular.clone()
+                },
+                font_size: size,
+                ..default()
+            },
+            TextColor(color),
+        )
+    }
+
+    // Spread short, all-capital headings across the specified design width.
+    fn heading(
+        &self,
+        parent: &mut ChildSpawnerCommands,
+        name: &str,
+        node: Node,
+        size: f32,
+        color: Color,
+    ) {
+        parent
+            .spawn(Node {
+                justify_content: JustifyContent::SpaceBetween,
+                ..node
+            })
+            .with_children(|row| {
+                for letter in name.chars() {
+                    row.spawn(self.label(&letter.to_string(), size, true, color));
+                }
+            });
+    }
+}
+
+fn at(x: f32, y: f32, w: f32, h: f32) -> Node {
     Node {
-        width: Percent(100.0),
-        height: Px(height),
+        position_type: PositionType::Absolute,
+        left: Px(x),
+        top: Px(y),
+        width: Px(w),
+        height: Px(h),
         align_items: AlignItems::Center,
-        column_gap: Px(8.0),
         ..default()
     }
 }
 
-fn button(parent: &mut ChildSpawnerCommands, title: &str, action: Action, width: Val, height: f32) {
-    let main = matches!(action, Action::Play);
-    parent
-        .spawn((
-            Button,
-            action,
-            Node {
-                width,
-                height: Px(height),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            BorderRadius::all(Px(3.0)),
-            BackgroundColor(if main { GOLD } else { STEEL }),
-        ))
-        .with_child(label(
-            title,
-            if main { 18.0 } else { 16.0 },
-            if main { INK } else { IVORY },
-        ));
+fn centered(x: f32, y: f32, w: f32, h: f32) -> Node {
+    Node {
+        justify_content: JustifyContent::Center,
+        ..at(x, y, w, h)
+    }
 }
 
-fn adjustment(parent: &mut ChildSpawnerCommands, title: &str, readout: Readout) {
-    let step = |sign: f32| match readout {
-        Readout::Sensitivity => Action::Sensitivity(sign * 0.01),
-        Readout::Fov => Action::Fov(sign * 5.0),
-        Readout::Telemetry => unreachable!(),
+// A few tiny startup textures keep the icon edges smooth without a custom shader.
+fn texture(
+    images: &mut Option<ResMut<Assets<Image>>>,
+    width: u32,
+    height: u32,
+    pixel: impl Fn(f32, f32) -> [u8; 4],
+) -> ImageNode {
+    let Some(images) = images else {
+        return ImageNode::default();
     };
-    parent.spawn(row(34.0)).with_children(|line| {
-        line.spawn((
-            Node {
-                flex_grow: 1.0,
-                ..default()
-            },
-            label(title, 15.0, IVORY),
-        ));
-        button(line, "-", step(-1.0), Px(36.0), 34.0);
-        line.spawn(Node {
-            width: Px(72.0),
-            justify_content: JustifyContent::Center,
-            ..default()
-        })
-        .with_child((readout, label("", 16.0, GOLD)));
-        button(line, "+", step(1.0), Px(36.0), 34.0);
-    });
+    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            rgba.extend(pixel(
+                (x as f32 + 0.5) / width as f32,
+                (y as f32 + 0.5) / height as f32,
+            ));
+        }
+    }
+    let image = Image::new(
+        Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        rgba,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    ImageNode::new(images.add(image)).with_mode(NodeImageMode::Stretch)
 }
 
-fn title(parent: &mut ChildSpawnerCommands) {
-    parent.spawn(row(46.0)).with_children(|bar| {
-        // A setting sun above two narrowing horizontal reflections.
-        bar.spawn(Node {
-            width: Px(46.0),
-            flex_direction: FlexDirection::Column,
-            align_items: AlignItems::Center,
-            row_gap: Px(3.0),
-            ..default()
-        })
-        .with_children(|mark| {
-            for (width, height) in [(42., 21.), (34., 3.), (18., 2.)] {
-                mark.spawn((
-                    Node {
-                        width: Px(width),
-                        height: Px(height),
-                        ..default()
-                    },
-                    BorderRadius::top(Px(21.0)),
-                    BackgroundColor(GOLD),
-                ));
+#[derive(Copy, Clone)]
+enum Icon {
+    Sun,
+    Play,
+    Reset,
+    Exit,
+}
+
+impl Icon {
+    // Distance to the edge in local artwork units. Negative is inside the ink.
+    fn distance(self, u: f32, v: f32) -> f32 {
+        let p = Vec2::new(u, v) * 20.;
+        let segment = |x0, y0, x1, y1| {
+            let a = Vec2::new(x0, y0);
+            let d = Vec2::new(x1, y1) - a;
+            let t = ((p - a).dot(d) / d.length_squared()).clamp(0., 1.);
+            (p - a - d * t).length() - 0.86
+        };
+        match self {
+            Icon::Sun => {
+                let x = (42. * u - 21.).abs();
+                let y = 42. * v;
+                let arc = (x.hypot(y - 23.) - 19.).max(y - 23.);
+                let bar = |w: f32, h: f32| (x - w).max((y - h).abs() - 1.25);
+                (arc.min(bar(18., 27.)).min(bar(12., 32.)).min(bar(6., 37.))) / 2.1
             }
-        });
+            Icon::Play => (4. - p.x).max(((p.x - 17.) * 8. + (p.y - 10.).abs() * 13.) / 15.26),
+            Icon::Reset => {
+                let q = p - Vec2::splat(10.);
+                let arc = (q.length() - 7.).abs() - 0.86;
+                let cut = (q.y + 1.).min(4. - q.y).min(-q.x);
+                arc.max(cut)
+                    .min(segment(2.5, 3., 2.5, 9.))
+                    .min(segment(2.5, 9., 8.5, 9.))
+            }
+            Icon::Exit => segment(10., 2., 3., 2.)
+                .min(segment(3., 2., 3., 18.))
+                .min(segment(3., 18., 10., 18.))
+                .min(segment(7., 10., 18., 10.))
+                .min(segment(13., 5., 18., 10.))
+                .min(segment(13., 15., 18., 10.)),
+        }
+    }
+
+    fn image(self, images: &mut Option<ResMut<Assets<Image>>>, color: Color) -> ImageNode {
+        let sharpness = if matches!(self, Self::Sun) { 2.3 } else { 1.2 };
+        texture(images, 96, 96, |u, v| {
+            let coverage = (0.5 - self.distance(u, v) * sharpness).clamp(0., 1.);
+            [255, 255, 255, (coverage * 255.) as u8]
+        })
+        .with_color(color)
+    }
+}
+
+impl Action {
+    fn color(self, interaction: Interaction) -> Color {
+        match (self, interaction) {
+            (Self::Play, Interaction::None) => GOLD,
+            (Self::Play, Interaction::Hovered) => rgb(0xffc880),
+            (Self::Play, Interaction::Pressed) => rgb(0xe29c4b),
+            (_, Interaction::Hovered) => rgb(0x465c61),
+            (_, Interaction::Pressed) => rgb(0x203034),
+            (Self::Fov(_) | Self::Sensitivity(_), _) => SLATE,
+            _ => STEEL,
+        }
+    }
+
+    fn button(self, node: Node) -> impl Bundle {
+        (
+            Button,
+            self,
+            node,
+            BorderRadius::all(Px(4.)),
+            BackgroundColor(self.color(Interaction::None)),
+        )
+    }
+}
+
+fn menu(panel: &mut ChildSpawnerCommands, f: &Type, images: &mut Option<ResMut<Assets<Image>>>) {
+    panel.spawn((at(0., 0., 584., 3.), BackgroundColor(rgb(0xecac5b))));
+    panel.spawn((
+        at(38., 45., 53., 53.),
+        Icon::Sun.image(images, rgb(0xf6b966)),
+    ));
+    f.heading(panel, "SOLFALL", at(108., 45., 197., 53.), 39., IVORY);
+    for x in [453., 461.] {
+        panel.spawn((at(x, 63., 4., 16.), BackgroundColor(rgb(0xf5bf7c))));
+    }
+    f.heading(
+        panel,
+        "PAUSED",
+        at(476., 58., 69., 26.),
+        15.5,
+        rgb(0xf5bf7c),
+    );
+    let place = rgb(0xb8c5c4);
+    panel.spawn(at(38., 112., 508., 30.)).with_children(|bar| {
+        bar.spawn(f.label("Workshop Yard", 18.5, false, place));
         bar.spawn((
             Node {
-                flex_grow: 1.0,
+                margin: UiRect::horizontal(Px(16.)),
                 ..default()
             },
-            label("SOLFALL", 38.0, IVORY),
+            f.label("/", 18., false, rgb(0x84979a)),
         ));
-        bar.spawn(label("II  PAUSED", 14.0, GOLD));
+        bar.spawn(f.label(&format!("Prototype {VERSION}"), 18.5, false, place));
     });
-    parent.spawn(label(
-        &format!("WORKSHOP YARD     /     PROTOTYPE {VERSION}"),
-        13.0,
-        MUTED,
-    ));
+    panel
+        .spawn(Action::Play.button(at(38., 171., 508., 71.)))
+        .with_children(|button| {
+            button.spawn((at(23., 23., 24., 24.), Icon::Play.image(images, INK)));
+            button
+                .spawn(at(62., 0., 300., 71.))
+                .with_child(f.label("Resume", 25., true, INK));
+            button
+                .spawn(centered(456., 0., 34., 71.))
+                .with_child(f.label("Esc", 17.5, true, rgb(0x463a28)));
+        });
+    for (x, width, action, icon, title) in [
+        (38., 305., Action::Restart, Icon::Reset, "Reset position"),
+        (355., 191., Action::Quit, Icon::Exit, "Quit"),
+    ] {
+        let node = Node {
+            border: UiRect::all(Px(1.)),
+            ..at(x, 255., width, 63.)
+        };
+        panel
+            .spawn((action.button(node), BorderColor(rgb(0x3e5458))))
+            .with_children(|button| {
+                button.spawn((at(22., 19., 24., 24.), icon.image(images, PALE)));
+                button
+                    .spawn(at(61., 0., width - 66., 61.))
+                    .with_child(f.label(title, 21., true, rgb(0xe4ecea)));
+            });
+    }
+    for (name, width, y) in [("CAMERA", 77., 363.), ("CONTROLS", 98., 561.)] {
+        f.heading(
+            panel,
+            name,
+            at(38., y - 13., width, 26.),
+            15.5,
+            rgb(0xa8bfbe),
+        );
+        panel.spawn((
+            at(58. + width, y, 488. - width, 1.5),
+            BackgroundColor(rgb(0x506063)),
+        ));
+    }
+    for (y, title, field, minus, plus) in [
+        (
+            397.,
+            "Vertical field of view",
+            Readout::Fov,
+            Action::Fov(-5.),
+            Action::Fov(5.),
+        ),
+        (
+            461.,
+            "Mouse sensitivity",
+            Readout::Sensitivity,
+            Action::Sensitivity(-0.01),
+            Action::Sensitivity(0.01),
+        ),
+    ] {
+        panel
+            .spawn(at(38., y, 320., 46.))
+            .with_child(f.label(title, 21., false, IVORY));
+        panel
+            .spawn(centered(411., y, 89., 46.))
+            .with_child((field, f.label("", 23., true, rgb(0xf3c186))));
+        for (x, action) in [(365., minus), (500., plus)] {
+            panel
+                .spawn(action.button(centered(x, y, 46., 46.)))
+                .with_children(|button| {
+                    button.spawn((at(16., 22., 14., 2.5), BackgroundColor(IVORY)));
+                    if x == 500. {
+                        button.spawn((at(22., 16., 2.5, 14.), BackgroundColor(IVORY)));
+                    }
+                });
+        }
+    }
+    for (x, y, width, key, action) in [
+        (38., 594., 69., "WASD", "Move"),
+        (207., 594., 57., "Shift", "Sprint"),
+        (377., 594., 65., "Space", "Jump"),
+        (38., 642., 36., "R", "Reset"),
+        (207., 642., 43., "Esc", "Pause"),
+        (377., 642., 38., "F3", "Stats"),
+        (38., 690., 38., "F4", "Toggle smoothing"),
+        (303., 690., 38., "F5", "Hold for test pan"),
+    ] {
+        let keycap = Node {
+            border: UiRect::all(Px(2.)),
+            ..centered(x, y, width, 32.)
+        };
+        panel
+            .spawn((
+                keycap,
+                BorderColor(rgb(0x647578)),
+                BorderRadius::all(Px(5.)),
+            ))
+            .with_child(f.label(key, 16.5, true, IVORY));
+        panel
+            .spawn(at(x + width + 10., y, 165., 32.))
+            .with_child(f.label(action, 18.5, false, rgb(0xd1dddd)));
+    }
 }
 
-fn rule(parent: &mut ChildSpawnerCommands) {
-    parent.spawn((
-        Node {
-            width: Percent(100.0),
-            height: Px(1.0),
-            ..default()
-        },
-        BackgroundColor(RULE),
-    ));
-}
-
-fn menu(panel: &mut ChildSpawnerCommands) {
-    title(panel);
-    rule(panel);
-    button(panel, "Resume", Action::Play, Percent(100.0), 44.0);
-    panel.spawn(row(40.0)).with_children(|line| {
-        button(line, "Reset position", Action::Restart, Px(222.0), 40.0);
-        button(line, "Quit", Action::Quit, Px(122.0), 40.0);
-    });
-    rule(panel);
-    adjustment(panel, "Vertical FOV", Readout::Fov);
-    adjustment(panel, "Mouse sensitivity", Readout::Sensitivity);
-    rule(panel);
-    panel.spawn(label(
-        "WASD Move   Shift Sprint   Space Jump\nR Reset     Esc Pause      F3 Stats\nF4 Toggle mouse smoothing",
-        14.0, MUTED,
-    ));
-}
-
-pub fn setup(mut commands: Commands) {
+pub fn setup(
+    mut commands: Commands,
+    fonts: Option<ResMut<Assets<Font>>>,
+    mut images: Option<ResMut<Assets<Image>>>,
+) {
+    let f = Type::load(fonts);
     let screen = Node {
         position_type: PositionType::Absolute,
-        width: Percent(100.0),
-        height: Percent(100.0),
+        width: Percent(100.),
+        height: Percent(100.),
         align_items: AlignItems::Center,
         ..default()
     };
@@ -189,63 +386,112 @@ pub fn setup(mut commands: Commands) {
         ))
         .with_child((
             Node {
-                width: Px(6.0),
-                height: Px(6.0),
-                border: UiRect::all(Px(1.0)),
+                width: Px(9.),
+                height: Px(9.),
+                border: UiRect::all(Px(2.)),
                 ..default()
             },
             BorderColor(INK),
             BorderRadius::MAX,
             BackgroundColor(IVORY),
         ));
-
     commands
         .spawn((
             Layer::Debug,
             Node {
                 display: Display::None,
                 position_type: PositionType::Absolute,
-                left: Px(18.0),
-                top: Px(18.0),
-                border: UiRect::left(Px(3.0)),
-                padding: UiRect::axes(Px(17.0), Px(13.0)),
+                left: Px(24.),
+                top: Px(24.),
+                width: Px(324.),
+                border: UiRect::left(Px(4.)),
+                padding: UiRect::all(Px(20.)),
                 flex_direction: FlexDirection::Column,
-                row_gap: Px(8.0),
+                row_gap: Px(10.),
                 ..default()
             },
             BorderColor(GOLD),
-            BackgroundColor(PANEL),
+            BackgroundColor(Color::srgba_u8(15, 25, 29, 242)),
         ))
         .with_children(|debug| {
-            debug.spawn(label(&format!("SOLFALL  /  {VERSION}    F3"), 14.0, GOLD));
-            debug.spawn((Readout::Telemetry, label("", 15.0, IVORY)));
+            debug.spawn(f.label(
+                &format!("SOLFALL    /    {VERSION}     F3"),
+                18.,
+                true,
+                GOLD,
+            ));
+            debug
+                .spawn(Node {
+                    width: Percent(100.),
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..default()
+                })
+                .with_children(|row| {
+                    row.spawn(f.label(
+                        "FPS\nX\nY\nZ\nSpeed\nState\nFOV\nLast 10 m\nF4 Look\nPeak\nX moves",
+                        20.,
+                        false,
+                        PALE,
+                    ));
+                    row.spawn((
+                        Readout::Telemetry,
+                        f.label("", 20., false, IVORY),
+                        TextLayout::new_with_justify(JustifyText::Right),
+                    ));
+                });
         });
-
+    let veil = texture(&mut images, 128, 1, |u, _| {
+        let alpha = 0.82 - 0.48 * (u / 0.8).min(1.);
+        [8, 18, 23, (255. * alpha) as u8]
+    });
+    let paint = texture(&mut images, 32, 32, |u, v| {
+        let k = 0.52 * u + 0.48 * v;
+        [
+            (23. - 10. * k) as u8,
+            (35. - 12. * k) as u8,
+            (39. - 12. * k) as u8,
+            254,
+        ]
+    });
     commands
         .spawn((
             Layer::Menu,
             Node {
                 display: Display::None,
-                padding: UiRect::left(Val::Vw(6.0)),
+                padding: UiRect::left(Px(40.)),
                 ..screen
             },
-            BackgroundColor(Color::srgba(0.015, 0.05, 0.06, 0.41)),
         ))
         .with_children(|root| {
             root.spawn((
                 Node {
-                    width: Px(400.0),
-                    height: Px(444.0),
-                    padding: UiRect::all(Px(24.0)),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Px(10.0),
-                    border: UiRect::top(Px(3.0)),
+                    position_type: PositionType::Absolute,
+                    left: Px(0.),
+                    top: Px(0.),
+                    width: Percent(100.),
+                    height: Percent(100.),
                     ..default()
                 },
-                BorderColor(GOLD),
-                BackgroundColor(PANEL),
+                veil,
+            ));
+            root.spawn((
+                Node {
+                    width: Px(584.),
+                    height: Px(784.),
+                    ..default()
+                },
+                BoxShadow::new(
+                    Color::srgba_u8(8, 15, 21, 114),
+                    Px(0.),
+                    Px(14.),
+                    Px(0.),
+                    Px(40.),
+                ),
             ))
-            .with_children(menu);
+            .with_children(|panel| {
+                panel.spawn((at(0., 0., 584., 784.), paint));
+                menu(panel, &f, &mut images);
+            });
         });
 }
 
@@ -255,14 +501,7 @@ pub fn buttons(
     mut exit: EventWriter<AppExit>,
 ) {
     for (interaction, action, mut background) in &mut controls {
-        background.0 = match (action, interaction) {
-            (Action::Play, Interaction::None) => GOLD,
-            (Action::Play, Interaction::Hovered) => Color::srgb(1.0, 0.82, 0.48),
-            (Action::Play, Interaction::Pressed) => Color::srgb(0.92, 0.60, 0.19),
-            (_, Interaction::None) => STEEL,
-            (_, Interaction::Hovered) => RULE,
-            (_, Interaction::Pressed) => Color::srgb(0.07, 0.17, 0.18),
-        };
+        background.0 = action.color(*interaction);
         if !session.paused || *interaction != Interaction::Pressed {
             continue;
         }
@@ -275,7 +514,7 @@ pub fn buttons(
             Action::Quit => {
                 exit.write(AppExit::Success);
             }
-            Action::Fov(step) => session.fov = (session.fov + step).clamp(50.0, 95.0),
+            Action::Fov(step) => session.fov = (session.fov + step).clamp(50., 95.),
             Action::Sensitivity(step) => {
                 session.sensitivity = (session.sensitivity + step).clamp(0.03, 0.40);
             }
@@ -283,11 +522,34 @@ pub fn buttons(
     }
 }
 
+#[derive(Default)]
+pub struct HudCache {
+    camera: Option<(f32, f32)>,
+    next_sample: Option<f64>,
+}
+
+// Bevy caches an atlas for each scaled font size. Limit resizes to eight scales.
+// At the first step up, a 630 px window still fits the 784 px panel at 0.8x.
+fn hud_scale(width: f32, height: f32) -> f32 {
+    let fit = (width / 1600.).min(height / 900.);
+    (fit * 5.).round().clamp(3., 10.) / 5.
+}
+
 pub fn refresh(
     session: Res<Session>,
     mut layers: Query<(&Layer, &mut Node)>,
     mut readouts: Query<(&Readout, &mut Text)>,
+    window: Single<&Window>,
+    scale: Option<ResMut<UiScale>>,
+    time: Res<Time<Real>>,
+    mut cache: Local<HudCache>,
 ) {
+    if let Some(mut scale) = scale {
+        let target = hud_scale(window.width(), window.height());
+        if scale.0 != target {
+            scale.0 = target;
+        }
+    }
     let debug = !session.paused && session.debug;
     for (layer, mut node) in &mut layers {
         let show = match layer {
@@ -300,41 +562,76 @@ pub fn refresh(
             node.display = display;
         }
     }
-    if !debug && !session.paused {
+    let now = time.elapsed_secs_f64();
+    let sample = debug && cache.next_sample.is_none_or(|next| now >= next);
+    if !debug {
+        cache.next_sample = None;
+    } else if sample {
+        cache.next_sample = Some(now + 0.1);
+    }
+    let camera = (session.fov, session.sensitivity);
+    let changed = session.paused && cache.camera != Some(camera);
+    if !sample && !changed {
         return;
     }
+    if changed {
+        cache.camera = Some(camera);
+    }
     for (field, mut text) in &mut readouts {
-        let display = match field {
-            Readout::Fov if session.paused => format!("{:.0} deg", session.fov),
-            Readout::Sensitivity if session.paused => format!("{:.2}", session.sensitivity),
-            Readout::Telemetry if debug => {
+        let value = match field {
+            Readout::Fov if changed => format!("{:.0}°", session.fov),
+            Readout::Sensitivity if changed => format!("{:.2}", session.sensitivity),
+            Readout::Telemetry if sample => {
                 let p = session.position;
                 let lane = session
                     .lane_seconds
                     .map_or_else(|| "--".to_owned(), |t| format!("{t:.2} s"));
+                let state = if session.grounded {
+                    "Grounded"
+                } else {
+                    "Airborne"
+                };
+                let mode = if session.smooth { "Smooth" } else { "Raw" };
                 format!(
-                    "FPS      {:>8.0}\nX        {:>8.2} m\nY        {:>8.2} m\nZ        {:>8.2} m\nSpeed    {:>8.2} m/s\nState    {:>12}\nFOV      {:>8.0} deg\nLast 10m {:>12}\nF4 Look  {:>12}\nPeak     {:>9.1} ms\nX moves  {:>12}",
+                    "{:.0}\n{:.2} m\n{:.2} m\n{:.2} m\n{:.2} m/s\n{state}\n{:.0}°\n{lane}\n{mode}\n{:.1} ms\n{}/{}",
                     session.fps,
                     p.x,
                     p.y,
                     p.z,
                     session.speed,
-                    if session.grounded {
-                        "Grounded"
-                    } else {
-                        "Airborne"
-                    },
                     session.fov,
-                    lane,
-                    if session.smooth { "Smooth" } else { "Raw" },
                     session.samples.peak_ms,
-                    format!("{}/{}", session.samples.moved, session.samples.total),
+                    session.samples.moved,
+                    session.samples.total,
                 )
             }
             _ => continue,
         };
-        if text.0 != display {
-            text.0 = display;
+        if text.0 != value {
+            text.0 = value;
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn resize_limits_font_scales_and_keeps_the_panel_visible() {
+    for (w, h, scale) in [
+        (800., 500., 0.6),
+        (1280., 720., 0.8),
+        (1600., 1000., 1.0),
+        (1920., 1080., 1.2),
+        (2560., 1440., 1.6),
+        (3840., 2160., 2.0),
+    ] {
+        assert_eq!(hud_scale(w, h), scale);
+    }
+    let mut scales = Vec::new();
+    for height in 500..=2160 {
+        let scale = hud_scale(3840., height as f32);
+        assert!(784. * scale <= height as f32);
+        scales.push(scale);
+    }
+    scales.dedup();
+    assert_eq!(scales.len(), 8);
 }

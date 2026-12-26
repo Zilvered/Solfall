@@ -4,18 +4,29 @@ use bevy::prelude::*;
 
 #[derive(Default)]
 pub struct MouseFilter {
-    remaining: Vec2,
+    remaining: [Vec2; 3],
 }
 
 impl MouseFilter {
     pub fn next(&mut self, delta: Vec2, dt: f32, smooth: bool) -> Vec2 {
-        let delta = self.remaining + delta;
-        if !smooth || dt >= 0.05 || delta.length_squared() < 0.0001 {
-            self.remaining = Vec2::ZERO;
+        // Three short filters attenuate irregular packets without sampling a history buffer.
+        // At 160 Hz this adds about 7 ms of mean delay including all three stages.
+        let retain = if smooth && dt < 0.05 {
+            (-dt / 0.0048).exp()
         } else {
-            self.remaining = delta * (-dt / 0.008).exp();
+            0.
+        };
+        let mut step = delta;
+        for pending in &mut self.remaining {
+            step += *pending;
+            *pending = if step.length_squared() < 1e-10 {
+                Vec2::ZERO
+            } else {
+                step * retain
+            };
+            step -= *pending;
         }
-        delta - self.remaining
+        step
     }
 }
 
@@ -94,6 +105,6 @@ mod tests {
             (raw_variance / 144.).sqrt(),
             (filtered_variance / 144.).sqrt()
         );
-        assert!(filtered_variance < 0.35 * raw_variance);
+        assert!(filtered_variance < 0.15 * raw_variance);
     }
 }
