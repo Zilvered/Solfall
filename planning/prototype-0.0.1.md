@@ -21,9 +21,10 @@ The finished artifact for this milestone is a small local Windows build that ope
 | R | Return to the marked starting point with the same view and zero velocity. Also available while paused |
 | F3 | Toggle version, FPS, position, horizontal speed, grounded state, field of view, look mode, peak frame time and horizontal mouse samples |
 | F4 | Switch between smooth and raw mouse look during play |
+| Hold F5 | Turn at 45° per second with mouse input bypassed |
 | Window loses focus | Pause, release pointer and clear held keys. Stay paused on return until explicitly resumed |
 
-Keep a small center dot. No hotbar, player body, hands, head bob, sprint zoom, motion blur, shake or forced camera tilt. Silence is fine. Include standard window close behavior. Start with low graphics, simple flat materials, one daylight direction and no extra shader effects. Let the tester adjust sensitivity and field of view in session. A full options screen and persistent preferences can wait.
+Keep a small center dot. No hotbar, player body, hands, head bob, sprint zoom, motion blur, shake or forced camera tilt. Silence is fine. Include standard window close behavior. Use one daylight direction and bake shadow heights at startup for the floor and workshop materials. Let the tester adjust sensitivity and field of view in session. A full options screen and persistent preferences can wait.
 
 ### Tuning sheet
 
@@ -34,14 +35,14 @@ Keep a small center dot. No hotbar, player body, hands, head bob, sprint zoom, m
 | Camera | 1.65 m above feet, level at reset | A horizontal line at eye height meets the center dot |
 | Field of view | 70° vertical initially. Try 60° and 75° | Choose the narrowest comfortable view that keeps nearby work legible. Record aspect ratio |
 | Walk and sprint | 5 and 8 m/s | Rolling 10 m takes 2.00 and 1.25 seconds |
-| Jump | About 0.90 m rise, about half a second airborne on level ground | Clear a 0.5 m block. A 1 m block remains too tall |
+| Jump | 1.00 m rise, 35 ticks airborne on level ground | Clear a 0.5 m hurdle, land on the 1 m cube and stop at a 1.05 m obstacle in the controller test |
 | Controller | Start with a 60 Hz movement step and smooth the camera between steps | Compare a frame-limited 30 FPS run to 60 FPS. The future 20 Hz production simulation is separate |
 
 Use a simple upright character controller against stationary collision shapes. If evaluating an existing controller, check compatibility with the chosen Bevy release before adopting it. Choose one method and keep it behind the movement controls. No custom general-purpose physics engine. Keep camera responsiveness independent of rendering speed. Tune movement for precise stops near machinery.
 
 ## A single hand-built test yard
 
-A **24 × 16 m** pad fits twelve by eight standard 2 m floor bays. Draw faint 1 m marks and stronger 2 m lines. Enclose the perimeter with simple collision and make the far edge 4 m tall for a wall-height reference. Reserve the southern 4 m for the timing lane. The sketch shows relationships, not surveyed dimensions.
+A **24 × 16 m** pad fits twelve by eight standard 2 m floor bays. Slab seams mark the 2 m grid. Enclose the perimeter with simple collision and make the far edge 4 m tall for a wall-height reference. Reserve the southern 4 m for the timing lane. The sketch shows the approximate layout.
 
 ```text
                          NORTH
@@ -60,7 +61,7 @@ A **24 × 16 m** pad fits twelve by eight standard 2 m floor bays. Draw faint 1 
 
 - Spawn facing east with 4 m of run-up before the timing stripe and room to stop after the finish. Add a visible restart mark. The timing lane stays unobstructed.
 - Make a free-standing doorway with a 1 m wide × 2 m high clear opening and solid header. A separate 0.5 m wide slot must stop the body. A 0.2 m thick wall and L-shaped corner test sliding and tunneling.
-- Build one 1 m cube and one 0.5 m high hurdle. Use the cube for both scale and the failed high jump. Use a wall marked at eye height to check the camera.
+- Build one 1 m cube and one 0.5 m high hurdle. Use the cube to check a landing at maximum jump height. Use a wall marked at eye height to check the camera.
 - Stand a 2 × 2 × 3 m boiler shape opposite a 2 × 2 × 2 m crusher shape with 2 m clear between their fronts. Add a 0.25 m diameter gauge centered 1.4 m up, a pointer and a marked port. Use simple low-poly copper, dark steel and painted teal accents from [art direction](../art/direction/README.md). They stay fixed and do no work.
 - Answer three questions in the aisle. Can you identify the machine fronts from the doorway? Can you read the pointer from a marked 2 m approach at the end of the aisle? Can you turn around and move away without touching a collider you cannot see? Try 1.5 m and 2.5 m aisle widths only if the baseline feels wrong.
 
@@ -87,11 +88,11 @@ Record build commit, Windows version, CPU, GPU, resolution, aspect ratio, graphi
 | Check | Expected behavior | Result |
 | --- | --- | --- |
 | Cold launch and idle | Versioned window, correct orientation, no drift or jitter for 30 seconds | Idle simulation passed. Launch captured in hidden mode |
-| Look | Turn twice and look up and down. No roll, flip, unwanted bob or view through solid walls | 0.0.1 felt choppy around 160 FPS. Compare smooth and raw look in 0.0.1b with F4 |
+| Look | Stand still and hold F5. Compare that turn with a slow mouse turn in both F4 modes | The mouse bypass passed its automated check. A live comparison at 160 Hz remains open |
 | Speed | Walk 10 m after a running start in 2.0 ± 0.1 s. Sprint in 1.25 ± 0.1 s. Repeat with diagonal keys aimed along the lane. Use crossing timestamps or captured frames for timing | Passed at 30, 60 and 144 simulated FPS |
 | Doorway | Pass five times in both directions. The narrow slot always blocks. Jump under the header without clipping | Controller and yard tests passed |
 | Contact | Sprint at the thin wall. Hold into the corner for 3 seconds, slide along the wall and back out without sticking | Controller tests passed |
-| Jump | Clear the half-height hurdle, fail the 1 m cube, hold Space through landing and stay grounded | Controller tests passed |
+| Jump | Clear the hurdle, land on the 1 m cube and hold Space through landing without jumping again | Yard and controller tests passed. The recorded jump peaked at 1.000 m |
 | Focus and recovery | Alt-Tab mid-stride, return paused, resume without spinning. Reset airborne and while paused. No residual drift | Synthetic input passed. Check native focus switch |
 | Rate independence | Repeat the lane, wall and jump checks at 30 and 60 FPS with low graphics. Same outcomes | Simulated frame rates passed. No hardware benchmark |
 | Scale | Read the gauge, identify ports and turn comfortably in the aisle. Record subjective issues separately | Gauge and aisle captured. Personal comfort pending |

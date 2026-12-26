@@ -1,10 +1,10 @@
 # Project status
 
-**Phase** — Prototype 0.0.1b is implemented. Local binaries stay out of Git.
+**Phase** — Prototype 0.0.1c is implemented. Local binaries stay out of Git.
 
 ## Immediate milestone
 
-[Prototype 0.0.1 · The Workshop Yard](prototype-0.0.1.md) covers a first-person controller, camera, collision and a fixed scale test. The first walk confirmed movement and machine scale. Compare smooth and raw turning with F4, the higher jump and the updated art before beginning placement in 0.0.2.
+[Prototype 0.0.1 · The Workshop Yard](prototype-0.0.1.md) covers a first-person controller, camera, collision and a fixed scale test. The first walk confirmed movement and machine scale. The remaining playtest covers uneven turning, the one-metre jump and the new workshop art before placement work begins in 0.0.2.
 
 ## First Early Access release
 

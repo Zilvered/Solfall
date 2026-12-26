@@ -1,6 +1,6 @@
 # Solfall
 
-**Workshop Yard 0.0.1b** · First-person industrial game · Rust 2024 and Bevy 0.16.1 · Windows x64
+**Workshop Yard 0.0.1c** · First-person industrial game · Rust 2024 and Bevy 0.16.1 · Windows x64
 
 The playable prototype is a 24 × 16 m yard for testing movement, mouse look, collisions and machine scale. Walk the timing lane, clear a hurdle and inspect the boiler and crusher. Both machines are static. Building, production, saves and the campaign are future work.
 
@@ -14,11 +14,15 @@ On the development PC, open `Current Version/Solfall.exe` from the desktop proje
 cargo run --locked --profile prototype
 ```
 
-Use WASD, Shift, Space and the mouse. R resets the route. F3 shows timing and input measurements. F4 switches between smooth and raw look. Escape opens the pause menu.
+Use WASD to walk, Shift to sprint, Space to jump and the mouse to look around. R resets the route and Escape opens the pause menu. Press F3 for diagnostics, F4 to switch between smooth and raw mouse input, or hold F5 for a constant-speed turn independent of the mouse.
+
+The executable embeds the artwork and fonts. Include both license notices from [assets/fonts](assets/fonts) when distributing a build.
 
 ## Review a build
 
 See the [Workshop Yard test card](planning/prototype-0.0.1.md) for results and remaining hands-on checks. [Project status](planning/README.md) covers upcoming milestones.
+
+For a hidden visual check, run the executable with `--review` from an empty writable directory. It saves five PNGs and exits. With FFmpeg and ffprobe on PATH, run `.\tools\record-playtest.ps1 -Exe .\target\prototype\solfall.exe` from the project root to create a 15-second game-only MP4 and a test report under `captures`.
 
 Start with [src/main.rs](src/main.rs). The runtime and its tests live in [src](src). [tools](tools) holds the recording script. Local builds and captures stay out of Git. Source changes are grouped by purpose so a reviewer can read one commit at a time. For a bug report, include the revision, steps to reproduce, expected and observed behavior and relevant test output.
 
