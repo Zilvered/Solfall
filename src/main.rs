@@ -1,0 +1,349 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+//! Solfall • Workshop Yard. The scene is self-contained, including the test overlay.
+mod backdrop;
+mod hud;
+#[cfg(test)]
+mod input_tests;
+mod machines;
+mod motion;
+mod platform;
+mod yard;
+
+use bevy::{
+    core_pipeline::tonemapping::Tonemapping,
+    input::mouse::AccumulatedMouseMotion,
+    prelude::*,
+    render::view::screenshot::{Screenshot, save_to_disk},
+    window::{CursorGrabMode, WindowResizeConstraints, WindowResolution},
+    winit::{UpdateMode, WinitSettings},
+};
+use motion::{EYE_HEIGHT, Motion};
+use yard::{SPAWN, Walls};
+const STEP: f32 = 1. / 60.;
+
+#[derive(Resource)]
+pub struct Session {
+    pub paused: bool,
+    pub debug: bool,
+    pub reset: bool,
+    pub sensitivity: f32,
+    pub fov: f32,
+    pub fps: f32,
+    pub position: Vec3,
+    pub speed: f32,
+    pub grounded: bool,
+    pub lane_seconds: Option<f32>,
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Self {
+            paused: false,
+            debug: false,
+            reset: false,
+            sensitivity: 0.12,
+            fov: 70.,
+            fps: 0.,
+            position: SPAWN,
+            speed: 0.,
+            grounded: true,
+            lane_seconds: None,
+        }
+    }
+}
+
+#[derive(Resource)]
+struct Player {
+    motion: Motion,
+    prior: Vec3,
+    accumulator: f32,
+    jump: bool,
+    yaw: f32,
+    pitch: f32,
+    lane: Option<f32>,
+    last_time: Option<f32>,
+    ignore_mouse: u8,
+    waiting_for_release: bool,
+}
+
+impl Default for Player {
+    fn default() -> Self {
+        Self {
+            motion: Motion::new(SPAWN),
+            prior: SPAWN,
+            accumulator: 0.,
+            jump: false,
+            yaw: -std::f32::consts::FRAC_PI_2,
+            pitch: 0.,
+            lane: None,
+            last_time: None,
+            ignore_mouse: 2,
+            waiting_for_release: true,
+        }
+    }
+}
+
+impl Player {
+    fn advance(&mut self, dt: f32, dir: Vec3, sprint: bool, jump: bool, blocks: &[motion::Block]) {
+        self.accumulator += dt.min(0.1);
+        self.jump |= jump;
+        while self.accumulator >= STEP {
+            self.prior = self.motion.feet;
+            self.motion
+                .step(STEP, dir, sprint, std::mem::take(&mut self.jump), blocks);
+            self.accumulator -= STEP;
+            let p = self.motion.feet;
+            if p.y < -2. || p.x.abs() > 12.1 || p.z.abs() > 8.1 || !p.is_finite() {
+                *self = Self::default();
+                return;
+            }
+            // Interpolate the instant at which the player's center crosses each stripe.
+            let old = self.prior.x;
+            if (p.z - SPAWN.z).abs() > 1.35 || p.x < -6. {
+                self.lane = None;
+            } else {
+                if old < -6. && p.x >= -6. {
+                    self.lane = Some(-STEP * (-6. - old) / (p.x - old));
+                }
+                if let Some(t) = self.lane {
+                    if old < 4. && p.x >= 4. {
+                        self.last_time = Some(t + STEP * (4. - old) / (p.x - old));
+                        self.lane = None;
+                    } else {
+                        self.lane = Some(t + STEP);
+                    }
+                }
+            }
+        }
+    }
+}
+fn setup(mut commands: Commands) {
+    commands.spawn((
+        Camera3d::default(),
+        Tonemapping::None,
+        Msaa::Off,
+        Projection::Perspective(PerspectiveProjection {
+            fov: 70_f32.to_radians(),
+            near: 0.035,
+            far: 500.,
+            ..default()
+        }),
+        Transform::from_translation(SPAWN + Vec3::Y * EYE_HEIGHT).looking_to(Vec3::X, Vec3::Y),
+    ));
+}
+
+fn controls(
+    keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<AccumulatedMouseMotion>,
+    mut player: ResMut<Player>,
+    mut session: ResMut<Session>,
+    mut window: Single<&mut Window>,
+    walls: Res<Walls>,
+    time: Res<Time<Real>>,
+    mut focus: EventReader<bevy::window::WindowFocused>,
+) {
+    use KeyCode::*;
+    let p = &mut *player;
+    let s = &mut *session;
+    let dt = time.delta_secs();
+    if dt > 0. {
+        s.fps += ((1. / dt) - s.fps) * (5. * dt).min(1.);
+    }
+    let lost_focus = focus.read().any(|e| !e.focused);
+    if !window.focused || lost_focus {
+        s.paused = true;
+    } else {
+        if keys.just_pressed(Escape) {
+            s.paused = !s.paused;
+        }
+        if keys.just_pressed(F3) {
+            s.debug = !s.debug;
+        }
+        if keys.just_pressed(KeyR) {
+            s.reset = true;
+        }
+    }
+    if s.reset {
+        *p = Player::default();
+        s.reset = false;
+    }
+    let mode = if s.paused {
+        CursorGrabMode::None
+    } else {
+        CursorGrabMode::Confined
+    };
+    if window.cursor_options.grab_mode != mode {
+        window.cursor_options.grab_mode = mode;
+        window.cursor_options.visible = s.paused;
+        p.ignore_mouse = 2;
+        p.waiting_for_release = true;
+        p.jump = false;
+    }
+    if s.paused {
+        return;
+    }
+    if p.ignore_mouse > 0 {
+        p.ignore_mouse -= 1;
+    } else {
+        let delta = mouse.delta * s.sensitivity.to_radians();
+        p.yaw = (p.yaw - delta.x).rem_euclid(std::f32::consts::TAU);
+        let limit = 85_f32.to_radians();
+        p.pitch = (p.pitch - delta.y).clamp(-limit, limit);
+    }
+    let movement = [KeyW, KeyS, KeyA, KeyD, Space, ShiftLeft];
+    if p.waiting_for_release && keys.any_pressed(movement) {
+        p.advance(dt, Vec3::ZERO, false, false, &walls.0);
+        return;
+    }
+    p.waiting_for_release = false;
+    let down = |k| f32::from(keys.pressed(k) as u8);
+    let dir = Quat::from_rotation_y(p.yaw)
+        * Vec3::new(down(KeyD) - down(KeyA), 0., down(KeyS) - down(KeyW));
+    p.advance(
+        dt,
+        dir,
+        keys.pressed(ShiftLeft),
+        keys.just_pressed(Space),
+        &walls.0,
+    );
+}
+
+fn camera(
+    player: Res<Player>,
+    mut s: ResMut<Session>,
+    view: Single<(&mut Transform, &mut Projection), With<Camera3d>>,
+) {
+    let p = &*player;
+    let (mut transform, mut projection) = view.into_inner();
+    let eye = p.prior.lerp(p.motion.feet, p.accumulator / STEP) + Vec3::Y * EYE_HEIGHT;
+    transform.translation = eye;
+    transform.rotation = Quat::from_rotation_y(p.yaw) * Quat::from_rotation_x(p.pitch);
+    if let Projection::Perspective(lens) = projection.as_mut() {
+        lens.fov = s.fov.to_radians();
+    }
+    s.position = p.motion.feet;
+    s.speed = p.motion.velocity.xz().length();
+    s.grounded = p.motion.grounded;
+    s.lane_seconds = p.last_time;
+}
+
+// Developer-only visual checks use an invisible, unfocused window. Never grab the mouse.
+fn review(
+    mut commands: Commands,
+    time: Res<Time<Real>>,
+    mut frame: Local<u32>,
+    mut exit: EventWriter<AppExit>,
+    mut p: ResMut<Player>,
+    mut s: ResMut<Session>,
+    mut window: Single<&mut Window>,
+) {
+    let dt = time.delta_secs();
+    if dt > 0. {
+        s.fps += ((1. / dt) - s.fps) * (5. * dt).min(1.);
+    }
+    if time.elapsed_secs() < 1.2 {
+        return;
+    }
+    *frame += 1;
+    match *frame {
+        35 => {
+            p.motion.feet = Vec3::new(0., 0., 1.79);
+            p.prior = p.motion.feet;
+            p.yaw = 0.;
+            p.pitch = -0.032;
+        }
+        55 => {
+            p.motion.feet = Vec3::new(0.69, 0., -2.);
+            p.prior = p.motion.feet;
+            p.yaw = std::f32::consts::FRAC_PI_2;
+            p.pitch = -0.14;
+            s.debug = true;
+        }
+        75 => {
+            s.paused = true;
+            s.debug = false;
+            window.resolution.set(800., 500.);
+        }
+        100 => {
+            exit.write(AppExit::Success);
+        }
+        _ => {}
+    }
+    let name = match *frame {
+        30 => "lane",
+        50 => "workshop",
+        70 => "gauge",
+        94 => "menu",
+        _ => return,
+    };
+    commands
+        .spawn(Screenshot::primary_window())
+        .observe(save_to_disk(format!("solfall-{name}.png")));
+}
+
+fn main() {
+    let test = std::env::args().any(|v| v == "--review");
+    let size = if test { (960., 540.) } else { (1280., 720.) };
+    let mut app = App::new();
+    app.add_plugins(DefaultPlugins.set(WindowPlugin {
+        primary_window: Some(Window {
+            title: "Solfall 0.0.1  |  Workshop Yard".into(),
+            visible: !test,
+            focused: !test,
+            skip_taskbar: test,
+            resolution: WindowResolution::new(size.0, size.1).with_scale_factor_override(1.),
+            resize_constraints: WindowResizeConstraints {
+                min_width: 800.,
+                min_height: 500.,
+                ..default()
+            },
+            ..default()
+        }),
+        ..default()
+    }))
+    .insert_resource(ClearColor(Color::srgb_u8(139, 201, 228)))
+    .init_resource::<Player>()
+    .init_resource::<Session>()
+    .add_systems(Startup, (setup, yard::setup, hud::setup));
+    if test {
+        app.insert_resource(WinitSettings {
+            focused_mode: UpdateMode::Continuous,
+            unfocused_mode: UpdateMode::Continuous,
+        })
+        .add_systems(Update, (review, camera, hud::refresh).chain());
+    } else {
+        app.add_systems(
+            Update,
+            (hud::buttons, controls, camera, hud::refresh).chain(),
+        );
+    }
+    app.run();
+}
+
+#[cfg(test)]
+mod checks {
+    use super::*;
+    #[test]
+    fn lane_is_independent_of_frame_rate_and_input_direction() {
+        for hz in [30, 60, 144] {
+            for sprint in [false, true] {
+                for diagonal in [false, true] {
+                    let mut p = Player::default();
+                    let dir = if diagonal {
+                        Quat::from_rotation_y(std::f32::consts::FRAC_PI_4) * Vec3::new(1., 0., 1.)
+                    } else {
+                        Vec3::X
+                    };
+                    for _ in 0..hz * 4 {
+                        p.advance(1. / hz as f32, dir, sprint, false, &[]);
+                        if p.last_time.is_some() {
+                            break;
+                        }
+                    }
+                    let target = if sprint { 1.25 } else { 2.0 };
+                    assert!((p.last_time.unwrap() - target).abs() < 0.002);
+                }
+            }
+        }
+    }
+}

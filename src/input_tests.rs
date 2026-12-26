@@ -1,0 +1,156 @@
+//! Drive the ordinary input, controller, camera and menu systems in an isolated ECS world.
+//! No native window, desktop input, GPU or filesystem is involved in these checks.
+use super::*;
+use bevy::window::WindowFocused;
+
+fn rig() -> (App, Entity) {
+    let mut app = App::new();
+    let mut t = Time::<Real>::default();
+    t.advance_by(std::time::Duration::from_millis(17));
+    app.insert_resource(t)
+        .init_resource::<Player>()
+        .init_resource::<Session>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<AccumulatedMouseMotion>()
+        .insert_resource(Walls(vec![]))
+        .add_event::<WindowFocused>()
+        .add_systems(Startup, (setup, hud::setup))
+        .add_systems(
+            Update,
+            (hud::buttons, controls, camera, hud::refresh).chain(),
+        );
+    let w = app
+        .world_mut()
+        .spawn(Window {
+            focused: true,
+            ..default()
+        })
+        .id();
+    app.update();
+    app.update();
+    (app, w)
+}
+fn tap(app: &mut App, key: KeyCode) {
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(key);
+    app.update();
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .reset(key);
+}
+fn click(app: &mut App, action: fn(&hud::Action) -> bool) {
+    let w = app.world_mut();
+    let mut buttons = w.query::<(&hud::Action, &mut Interaction)>();
+    let (_, mut interaction) = buttons.iter_mut(w).find(|(a, _)| action(a)).unwrap();
+    *interaction = Interaction::Pressed;
+    app.update();
+}
+
+#[test]
+fn focus_pause_and_reentry_do_not_jump() {
+    let (mut app, w) = rig();
+    let yaw = app.world().resource::<Player>().yaw;
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyW);
+    app.update();
+    let stop = app.world().resource::<Player>().motion.feet;
+    assert!(stop.x > SPAWN.x);
+    app.world_mut().get_mut::<Window>(w).unwrap().focused = false;
+    app.update();
+    assert!(app.world().resource::<Session>().paused);
+    assert_eq!(
+        app.world()
+            .get::<Window>(w)
+            .unwrap()
+            .cursor_options
+            .grab_mode,
+        CursorGrabMode::None
+    );
+    app.world_mut().get_mut::<Window>(w).unwrap().focused = true;
+    app.update();
+    assert!(app.world().resource::<Session>().paused);
+    app.world_mut()
+        .resource_mut::<AccumulatedMouseMotion>()
+        .delta = Vec2::new(400., 12.);
+    click(&mut app, |a| matches!(a, hud::Action::Play));
+    assert!(!app.world().resource::<Session>().paused);
+    let p = app.world().resource::<Player>();
+    assert_eq!(p.motion.feet, stop);
+    // A wrapped yaw may differ by a whole revolution without a change of view.
+    let before = Quat::from_rotation_y(yaw) * Vec3::NEG_Z;
+    let after = Quat::from_rotation_y(p.yaw) * Vec3::NEG_Z;
+    assert!(before.distance(after) < 1e-5);
+    assert_eq!(
+        app.world()
+            .get::<Window>(w)
+            .unwrap()
+            .cursor_options
+            .grab_mode,
+        CursorGrabMode::Confined
+    );
+}
+
+#[test]
+fn menu_settings_and_reset_survive_pause() {
+    let (mut app, _) = rig();
+    tap(&mut app, KeyCode::F3);
+    assert!(app.world().resource::<Session>().debug);
+    tap(&mut app, KeyCode::Space);
+    assert!(app.world().resource::<Session>().position.y > 0.);
+    tap(&mut app, KeyCode::Escape);
+    assert!(app.world().resource::<Session>().paused);
+    click(&mut app, |a| matches!(a,hud::Action::Fov(v) if *v>0.));
+    click(
+        &mut app,
+        |a| matches!(a,hud::Action::Sensitivity(v) if *v<0.),
+    );
+    tap(&mut app, KeyCode::KeyR);
+    assert_eq!(app.world().resource::<Session>().position, SPAWN);
+    click(&mut app, |a| matches!(a, hud::Action::Restart));
+    let s = app.world().resource::<Session>();
+    assert_eq!(s.fov, 75.);
+    assert!(s.sensitivity < 0.12);
+    assert!(!s.paused);
+    assert_eq!(s.position, SPAWN);
+    assert_eq!(s.speed, 0.);
+    assert!(s.grounded);
+}
+
+#[test]
+fn look_clamps_and_facing_stays_horizontal() {
+    let (mut app, _) = rig();
+    app.world_mut()
+        .resource_mut::<AccumulatedMouseMotion>()
+        .delta = Vec2::new(6000., -10000.);
+    app.update();
+    let p = app.world().resource::<Player>();
+    assert!((p.pitch.to_degrees() - 85.).abs() < 0.01);
+    app.world_mut()
+        .resource_mut::<AccumulatedMouseMotion>()
+        .delta = Vec2::ZERO;
+    tap(&mut app, KeyCode::KeyW);
+    let p = app.world().resource::<Player>();
+    assert_eq!(p.motion.feet.y, 0.);
+    assert!(p.motion.feet.x > SPAWN.x);
+    tap(&mut app, KeyCode::KeyR);
+    assert_eq!(app.world().resource::<Player>().motion.feet, SPAWN);
+}
+
+#[test]
+fn resuming_with_a_held_key_does_not_freeze_gravity() {
+    let (mut app, _) = rig();
+    tap(&mut app, KeyCode::Space);
+    tap(&mut app, KeyCode::Escape);
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyW);
+    click(&mut app, |a| matches!(a, hud::Action::Play));
+    for _ in 0..60 {
+        app.update();
+    }
+    let s = app.world().resource::<Session>();
+    assert!(s.grounded);
+    assert_eq!(s.position, SPAWN);
+}

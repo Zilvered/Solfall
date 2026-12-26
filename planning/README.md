@@ -1,10 +1,10 @@
 # Project status
 
-**Phase** — Planning. No playable build is tracked.
+**Phase** — Prototype 0.0.1 is implemented. [Build and test results](../TESTING.md). Local binaries stay out of Git.
 
 ## Immediate milestone
 
-[Prototype 0.0.1 · The Workshop Yard](prototype-0.0.1.md) covers a first-person controller, camera, collision and a fixed scale test. Review the plan before implementation. Placement starts in 0.0.2.
+[Prototype 0.0.1 · The Workshop Yard](prototype-0.0.1.md) covers a first-person controller, camera, collision and a fixed scale test. The next review is an interactive walk through the yard. Confirm feel and scale before beginning placement in 0.0.2.
 
 ## First Early Access release
 

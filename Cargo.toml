@@ -1,0 +1,19 @@
+[package]
+name = "solfall"
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+[dependencies]
+bevy = { version = "=0.16.1", default-features = false, features = [
+    "bevy_winit", "bevy_pbr", "bevy_ui", "default_font", "multi_threaded",
+    "bevy_window", "bevy_log", "png"
+] }
+
+[profile.dev]
+debug = 0
+
+[profile.prototype]
+inherits = "dev"
+opt-level = 1
+strip = "debuginfo"

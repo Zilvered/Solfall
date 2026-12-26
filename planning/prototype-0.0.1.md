@@ -1,6 +1,6 @@
 # Prototype 0.0.1 · The Workshop Yard
 
-**Plan for review.** Windows PC, Rust and Bevy, single player, first person. No implementation has been authorized. Values below are starting points to tune with a playable test. Record actual results in the test card at the end.
+**Implemented prototype.** Windows PC, Rust and Bevy, single player, first person. [Build and test notes](../TESTING.md). Values below are starting points to tune with a playable test. Record actual results in the test card at the end.
 
 ## What this prototype must answer
 
@@ -79,22 +79,22 @@ Allow roughly 2–4 part-time weeks as a review window for a first project. Reco
 
 **First working session:** stop at tasks 01–02 if that uses the evening. The useful outcome is a repeatable launch with a correctly sized floor and camera. Target tasks 03–04 next, then the collision and scale pass. If time runs long, cut alternate aisle comparisons and extra prop detail first.
 
-## Test card · unrun
+## Test card · automated results and remaining hands-on review
 
 Record build commit, Windows version, CPU, GPU, resolution, aspect ratio, graphics preset, FPS cap, sensitivity, vertical field of view, controller values and tester notes. Keep the controller checks separate from a later benchmark on ordinary hardware. Avoid treating this nearly empty scene as evidence of full-game performance.
 
 | Check | Expected behavior | Result |
 | --- | --- | --- |
-| Cold launch and idle | Versioned window, correct orientation, no drift or jitter for 30 seconds | Untested |
-| Look | Turn twice and look up and down. No roll, flip, unwanted bob or view through solid walls | Untested |
-| Speed | Walk 10 m after a running start in 2.0 ± 0.1 s. Sprint in 1.25 ± 0.1 s. Repeat with diagonal keys aimed along the lane. Use crossing timestamps or captured frames for timing | Untested |
-| Doorway | Pass five times in both directions. The narrow slot always blocks. Jump under the header without clipping | Untested |
-| Contact | Sprint at the thin wall. Hold into the corner for 3 seconds, slide along the wall and back out without sticking | Untested |
-| Jump | Clear the half-height hurdle, fail the 1 m cube, hold Space through landing and stay grounded | Untested |
-| Focus and recovery | Alt-Tab mid-stride, return paused, resume without spinning. Reset airborne and while paused. No residual drift | Untested |
-| Rate independence | Repeat the lane, wall and jump checks at 30 and 60 FPS with low graphics. Same outcomes | Untested |
-| Scale | Read the gauge, identify ports and turn comfortably in the aisle. Record subjective issues separately | Untested |
-| Package | Open the copied test build twice, reset and exit. No missing assets, terminal commands or editor required to play | Untested |
+| Cold launch and idle | Versioned window, correct orientation, no drift or jitter for 30 seconds | Idle simulation passed. Launch captured in hidden mode |
+| Look | Turn twice and look up and down. No roll, flip, unwanted bob or view through solid walls | Pitch clamp and movement passed. Inspect mouse feel |
+| Speed | Walk 10 m after a running start in 2.0 ± 0.1 s. Sprint in 1.25 ± 0.1 s. Repeat with diagonal keys aimed along the lane. Use crossing timestamps or captured frames for timing | Passed at 30, 60 and 144 simulated FPS |
+| Doorway | Pass five times in both directions. The narrow slot always blocks. Jump under the header without clipping | Controller and yard tests passed |
+| Contact | Sprint at the thin wall. Hold into the corner for 3 seconds, slide along the wall and back out without sticking | Controller tests passed |
+| Jump | Clear the half-height hurdle, fail the 1 m cube, hold Space through landing and stay grounded | Controller tests passed |
+| Focus and recovery | Alt-Tab mid-stride, return paused, resume without spinning. Reset airborne and while paused. No residual drift | Synthetic input passed. Check native focus switch |
+| Rate independence | Repeat the lane, wall and jump checks at 30 and 60 FPS with low graphics. Same outcomes | Simulated frame rates passed. No hardware benchmark |
+| Scale | Read the gauge, identify ports and turn comfortably in the aisle. Record subjective issues separately | Gauge and aisle captured. Personal comfort pending |
+| Package | Open the copied test build twice, reset and exit. No missing assets, terminal commands or editor required to play | Two hidden launches passed, including the extracted ZIP |
 
 **Ready for 0.0.2** when all mandatory checks pass in the local package, the developer is comfortable with the camera and the chosen dimensions are recorded. If walking still feels wrong, fix it here.
 

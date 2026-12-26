@@ -1,6 +1,6 @@
 # A finishable first Solfall
 
-**Planning constraint.** One first-time solo developer, aiming for one to two years. That is a scope target, not a delivery guarantee. The design library describes a much larger game. Distinguish the playable test, a possible small release and the longer campaign before promising any feature. No implementation has been requested.
+**Planning constraint.** One first-time solo developer, aiming for one to two years. That is a scope target, not a delivery guarantee. The design library describes a much larger game. Distinguish the playable test, a possible small release and the longer campaign before promising any feature. Implementation has begun with a movement and scale prototype.
 
 ## The first playable test stays small
 

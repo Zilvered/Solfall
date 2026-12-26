@@ -2,11 +2,15 @@
 
 Build your first steam workshop beside a river. Grow it into a solar system of factories. When the Sun fails, take one ship beyond Sol.
 
-**Planning phase** · First-person industrial survival · Low-poly 3D · Bevy and Rust
+**Prototype 0.0.1 · The Workshop Yard** · First-person industrial survival · Low-poly 3D · Bevy and Rust
 
 [Current plan](planning/README.md) · [Design decisions](planning/decisions.md) · [Art direction](art/direction/README.md) · [Illustrated design book](design/Solfall-Planning-01.pdf)
 
 [Prototype 0.0.1](planning/prototype-0.0.1.md) · [First Early Access plan](planning/early-access.md) · [Solo development scope](planning/solo-scope.md) · [Power, steam and fluid transport](design/utilities.md)
+
+## Play the prototype
+
+On the development PC, open `Current Version/Solfall.exe` in the desktop project. For a clean checkout, see [building and testing](TESTING.md). The local Windows executable includes all art and interface elements. Builds stay out of Git. This version tests first-person movement, collisions and industrial scale. The boiler and crusher are fixed models.
 
 ## Design library
 
