@@ -2,6 +2,14 @@
 
 **Phase** — First Shift 0.0.2a opens in the valley with playable gathering, [station panels](../README.md#station-panel) and local saves. Local binaries stay out of Git.
 
+## Before development resumes
+
+**Pending.** Complete the [Nanolize trial](../design/10-roadmap.md#nanolize-trial) before starting the UI and simulation overhauls. Decision 023 approves evaluation only.
+
+- [ ] Verify Windows and Codex setup in isolation.
+- [ ] Compare one Rust task with and without Nano Coding. Test a separate Nanolize rewrite on a small copy.
+- [ ] Record the tested versions, results, missing evidence and adoption decision for each tool here. Restore the original setup for any tool we defer.
+
 ## Project identity
 
 **Solfall** is the permanent internal name under [decision 021](decisions.md). The working public title is **Last Light Industries**, with the tagline *Outbuild the Sun.* Both public choices are provisional. Use the [branding plan](../design/09-technology.md#public-branding) for UI and packaging work and [review the name before Steam submission](early-access.md#branding-checkpoint).
