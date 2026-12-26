@@ -8,7 +8,13 @@
 
 ## Low-end PC support
 
+Our primary performance goal is a playable late-game factory with thousands of active machines on a low-end PC. Use the [5,000-machine target](../design/09-technology.md#factory-scaling-targets) to judge progress as production systems mature. This target still needs validation on real hardware.
+
 Apply [decision 020](decisions.md) from the first workshop onward. For each milestone, play the same factory on both [hardware targets](../design/09-technology.md#low-end-pc-support). Check responsiveness, UI readability and production while walking the line. Record regressions and any untested hardware on the milestone test card. Include the [two-line factory and stress test](early-access.md#release-gates-and-cut-order) in release planning.
+
+## UI and inventory overhaul
+
+Include [Advanced Graphics](../design/09-technology.md#advanced-graphics) in this overhaul. Before handing off to the public factory benchmark, verify that players can change individual settings, restore them after restart and compare runs with one setting changed. Require the [benchmark readiness checks](../design/09-technology.md#graphics-checks-before-the-public-benchmark) on both target PCs. This work is planned.
 
 ## Immediate milestone
 

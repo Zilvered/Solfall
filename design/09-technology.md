@@ -153,7 +153,82 @@ On each candidate, first check startup, graphics API and driver compatibility, l
 
 Preserve visible resource locations, item movement cues, hazards and machine fault indicators. Check text and icons at 720p. Profile distant models, repeated meshes, foliage, belt rendering and terrain streaming first. Verify idle-machine scheduling and distant factory calculations against a continuously simulated control before adopting them.
 
+#### Advanced Graphics
+
+Build this menu during the UI and inventory overhaul. A preset fills in the controls. Editing a value switches the label to **Custom** and keeps unrelated values intact. Let players apply, cancel, reset one setting or restore defaults. Save confirmed choices across launches. Automatically revert display changes if the player cannot confirm them.
+
+Each entry below is an independent control. The ranges and quality levels are starting points for testing. Show units, explain the visual change and likely performance cost, and flag restart requirements. Explain unavailable options and dependencies. Preserve the player's choice when a parent effect is temporarily disabled.
+
+| Display | Proposed choices |
+| --- | --- |
+| Resolution | Supported display resolutions |
+| Display mode | Windowed, borderless, fullscreen |
+| Frame limit | 30–240 FPS or unlimited |
+| VSync | Off, on |
+| Vertical field of view | 60–120° |
+| Anti-aliasing | Off, FXAA, MSAA 2×, 4× or 8× where supported |
+
+| World detail | Proposed choices |
+| --- | --- |
+| Terrain render distance | 100–4,000 m |
+| Object render distance | 25–1,000 m for general props |
+| Machine render distance | 25–1,000 m |
+| Vegetation render distance | 0–500 m |
+| Grass render distance | 0–150 m |
+| Conveyor item render distance | 5–250 m |
+| Machine animation distance | 5–250 m |
+| Particle render distance | 5–250 m |
+| Model detail (LOD) | 25–200% of standard transition distances |
+| Vegetation density | 0–100% |
+
+| Shadows and lighting | Proposed choices |
+| --- | --- |
+| Dynamic shadows | Off, on |
+| Shadow map resolution | 512, 1,024, 2,048 or 4,096 pixels per side |
+| Shadow distance | 5–300 m |
+| Shadow cascades | 1–4 |
+| Shadow filtering | Hard, soft, high quality |
+| Contact shadows, machine shadows, vegetation shadows, local light shadows | Separate on/off switches |
+| Maximum dynamic lights | Adjustable light count |
+| Ambient occlusion, global illumination | Separate off, low, medium, high selectors |
+
+| Factory visuals | Proposed choices |
+| --- | --- |
+| Conveyor item density | 10–100% of visual samples |
+| Distant belt simplification | Off, on |
+| Machine animation update rate | 5–60 FPS or uncapped |
+| Steam density, smoke density, sparks and welding effects | Separate 0–100% sliders |
+| Visible fluid animations | Off, on |
+| Machine indicator distance, factory light distance | Separate distances in meters |
+| Distant factory simplification | Off, on |
+
+| Environment and post-processing | Proposed choices |
+| --- | --- |
+| Texture resolution | Low, medium, high, ultra |
+| Anisotropic filtering | Off, 2×, 4×, 8×, 16× |
+| Water reflections, water surface detail, cloud quality, volumetric fog, weather effects, screen-space reflections | Separate quality selectors with an off option where applicable |
+| Bloom, motion blur, depth of field, lens flare, screen shake | Separate on/off switches. Default motion blur and shake to off. |
+
+Rendering distance, animation rate and effect density must leave simulation timing, inventories, power, fluid flow and production unchanged. Keep resource locations, belt direction, blockages, hazards and machine faults readable even at minimum detail. Keep critical alerts available beyond the indicator distance.
+
+#### Graphics checks before the public benchmark
+
+1. Provide a live FPS counter, frame-time graph and estimated graphics memory use where available. Label estimates and indicate missing measurements. Verify keyboard navigation and readability at 720p.
+2. On both [target PCs](#low-end-pc-support), exercise every control in a scene that shows its effect. Check extremes, unsupported combinations, display rollback, reset and persistence after restart. Record any unverified controls.
+3. Use the same settings in the game and benchmark. Save a versioned snapshot of every requested and effective value in each local report and optional submission, including disabled effects, hardware fallbacks and overrides. Keep settings fixed during each measured run.
+4. Repeat the same route with only shadow distance changed, then repeat for object distance. Show the differences in settings and frame times. Reload the original settings and reproduce the baseline. Compare production counts at equal simulation ticks and report any slowdown separately. Verify that custom runs with different effective settings remain distinguishable even if both started from the same preset.
+
+#### Native rendering targets
+
+Render the 3D scene at 100% of the selected output resolution. Keep resolution selection and independent UI scaling available. Exclude DLSS, other upscalers, dynamic resolution and frame generation from the benchmark and Early Access plan.
+
+Record internal and output dimensions for each run. Verify they match throughout the route before counting a result toward a target. Report rendered FPS, frame times and simulation steps per second separately. When a scene misses its target, profile CPU and GPU time on the same route and repeat after each optimization.
+
 #### Factory scaling targets
+
+The primary long-term test is a working late-game factory with 5,000 active machines on the low-end PC. Aim for at least 30 median FPS at native 720p while sustaining 20 simulation steps per second. Use the 1,000-machine run to track progress and 10,000 machines to probe limits.
+
+Connect production lines through shared power, belts, pipes and storage. Walk through the busiest area, inspect a machine, clear a blockage and return from a distant part of the factory. Check that controls stay responsive and distant lines deliver the expected output. Record frame-time spikes and production totals for each part of the route.
 
 Use median FPS on the same route at 720p Potato and 1080p Low respectively. Log 900p separately. These are long-term stress targets. The [First Shift release checks](../planning/early-access.md#release-gates-and-cut-order) use a smaller playable factory.
 
