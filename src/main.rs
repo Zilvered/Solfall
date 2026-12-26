@@ -8,13 +8,13 @@ mod look;
 mod machines;
 mod motion;
 mod platform;
+mod playtest;
 mod yard;
 
 use bevy::{
     core_pipeline::tonemapping::Tonemapping,
     input::mouse::AccumulatedMouseMotion,
     prelude::*,
-    render::view::screenshot::{Screenshot, save_to_disk},
     window::{CursorGrabMode, WindowResizeConstraints, WindowResolution},
     winit::{UpdateMode, WinitSettings},
 };
@@ -255,62 +255,9 @@ fn camera(
     s.lane_seconds = p.last_time;
 }
 
-// Developer-only visual checks use an invisible, unfocused window. Never grab the mouse.
-fn review(
-    mut commands: Commands,
-    time: Res<Time<Real>>,
-    mut frame: Local<u32>,
-    mut exit: EventWriter<AppExit>,
-    mut p: ResMut<Player>,
-    mut s: ResMut<Session>,
-    mut window: Single<&mut Window>,
-) {
-    let dt = time.delta_secs();
-    if dt > 0. {
-        s.fps += ((1. / dt) - s.fps) * (5. * dt).min(1.);
-    }
-    if time.elapsed_secs() < 1.2 {
-        return;
-    }
-    *frame += 1;
-    match *frame {
-        35 => {
-            p.motion.feet = Vec3::new(0., 0., 1.79);
-            p.prior = p.motion.feet;
-            p.yaw = 0.;
-            p.pitch = -0.032;
-        }
-        55 => {
-            p.motion.feet = Vec3::new(0.69, 0., -2.);
-            p.prior = p.motion.feet;
-            p.yaw = std::f32::consts::FRAC_PI_2;
-            p.pitch = -0.14;
-            s.debug = true;
-        }
-        75 => {
-            s.paused = true;
-            s.debug = false;
-            window.resolution.set(800., 500.);
-        }
-        100 => {
-            exit.write(AppExit::Success);
-        }
-        _ => {}
-    }
-    let name = match *frame {
-        30 => "lane",
-        50 => "workshop",
-        70 => "gauge",
-        94 => "menu",
-        _ => return,
-    };
-    commands
-        .spawn(Screenshot::primary_window())
-        .observe(save_to_disk(format!("solfall-{name}.png")));
-}
-
 fn main() {
-    let test = std::env::args().any(|v| v == "--review");
+    let record = std::env::args().any(|v| v == "--playtest");
+    let test = record || std::env::args().any(|v| v == "--review");
     let size = if test { (960., 540.) } else { (1280., 720.) };
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
@@ -337,8 +284,12 @@ fn main() {
         app.insert_resource(WinitSettings {
             focused_mode: UpdateMode::Continuous,
             unfocused_mode: UpdateMode::Continuous,
-        })
-        .add_systems(Update, (review, camera, hud::refresh).chain());
+        });
+        if record {
+            app.add_systems(Update, (playtest::record, camera, hud::refresh).chain());
+        } else {
+            app.add_systems(Update, (playtest::review, camera, hud::refresh).chain());
+        }
     } else {
         app.add_systems(
             Update,
