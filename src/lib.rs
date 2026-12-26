@@ -1,5 +1,8 @@
+pub mod cargo_models;
 pub mod gather_hint;
 pub mod indicators;
+pub mod palette;
+pub mod pictograms;
 pub mod placement_mark;
 pub mod preferences;
 pub mod sound;

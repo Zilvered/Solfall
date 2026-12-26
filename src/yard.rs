@@ -15,7 +15,7 @@ const YELLOW: u32 = 0xd1a251;
 const CREAM: u32 = 0xeedac0;
 const STEEL: u32 = 0x484b4e;
 const CLAY: u32 = 0xac552f;
-pub const SUN: Vec3 = Vec3::new(-0.94, 1.0, 0.52);
+pub use solfall::palette::SUN;
 
 #[derive(Resource)]
 pub struct Walls(pub Vec<Block>);
