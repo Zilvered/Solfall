@@ -49,7 +49,7 @@ export async function water(game) {
   await press('R');
   const quote = await face(game, boiler.id);
   assert.equal(quote.field.workshop.source, intake.id);
-  assert.match(quote.field.workshop.instructions, /Water pipe.*6 Bronze pipe/);
+  assert.match(quote.field.workshop.instructions, /Water pipe.*?\b6 Bronze pipe\b/s);
   const wet = await press('E');
   assert.equal(wet.field.workshop.links, workshop.links + 1, wet.field.message);
   assert.equal(wet.field.items['Bronze pipe'], undefined);
