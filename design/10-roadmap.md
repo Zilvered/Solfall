@@ -27,7 +27,9 @@ A single valley with a seeded variation. A placeable house, a garden, a steam li
 
 If walking, placement and the first ore cycle are frustrating, keep improving those before adding voltage grades. A bundle of recipes cannot rescue a factory floor that feels bad to use.
 
-#### First public release
+#### Public release order
+
+After the UI and inventory overhaul, release the free [factory benchmark](09-technology.md#public-factory-benchmark) first. Use community hardware results to tune performance before the free first-plate demo.
 
 The release strategy is staged Early Access on Earth. [The First Shift](../planning/early-access.md) has an approved automated LV endpoint after the first-plate demo. An instrument order is the proposed final test. Campaign chapter numbers below do not prescribe public version numbers.
 
