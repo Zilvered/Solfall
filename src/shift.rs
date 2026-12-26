@@ -1,5 +1,6 @@
 //! Valley actions use the same camera, keyboard and fixed clock in a real game and MCP.
 mod construction;
+pub(crate) mod feedback;
 mod interface;
 mod markers;
 pub mod saves;
@@ -16,6 +17,7 @@ use crate::{
     valley::{self, ResourceKind, Valley},
 };
 use bevy::prelude::*;
+use solfall::sound::Cue;
 use solfall_sim::{HZ, Id, Item, Recipe};
 
 const REACH: f32 = 6.;
@@ -89,6 +91,7 @@ pub struct Field {
     remainder: f64,
     target: Target,
     action: Option<Recipe>,
+    cue: Option<Cue>,
     message: String,
     message_in_pack: bool,
     tool_error: bool,
@@ -109,6 +112,7 @@ impl Default for Field {
             remainder: 0.,
             target: default(),
             action: None,
+            cue: None,
             message: String::new(),
             message_in_pack: false,
             tool_error: false,
@@ -125,6 +129,11 @@ impl Field {
     }
 
     fn tell(&mut self, result: Result<String, String>) {
+        self.tell_as(result, Cue::Resolve);
+    }
+
+    fn tell_as(&mut self, result: Result<String, String>, success: Cue) {
+        self.cue = Some(if result.is_ok() { success } else { Cue::Reject });
         self.tool_error = false;
         self.message = result.unwrap_or_else(|reason| reason);
         self.message_until = self.works.factory.ticks + u64::from(HZ) * 3;
@@ -443,6 +452,7 @@ fn play(
         }
     }
     let clicked = f.action.take();
+    let mut cue = Cue::Resolve;
     let outcome = if keys.just_pressed(KeyC) {
         f.eat()
     } else if session.pack {
@@ -460,12 +470,22 @@ fn play(
         || (target != Target::Air && f.next_take.is_some_and(|due| f.works.factory.ticks >= due))
     {
         f.next_take = keys.pressed(TAKE_KEY).then_some(f.works.factory.ticks + 7);
+        if let Target::Resource(id) = target
+            && let Some(node) = valley.node(id)
+        {
+            cue = match node.kind {
+                ResourceKind::Wood | ResourceKind::Resin => Cue::HarvestWood,
+                ResourceKind::Stone | ResourceKind::Clay | ResourceKind::Sand => Cue::HarvestStone,
+                kind if kind.drillable() => Cue::HarvestStone,
+                _ => Cue::Resolve,
+            };
+        }
         f.take(&mut valley, keys.just_pressed(BATCH_KEY))
     } else {
         return;
     };
     f.message_in_pack = session.pack;
-    f.tell(outcome);
+    f.tell_as(outcome, cue);
 }
 
 #[cfg(test)]

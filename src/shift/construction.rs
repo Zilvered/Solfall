@@ -413,7 +413,7 @@ fn update(
             })
             .map(|_| format!("Placed    {name}"))
             .map_err(|e| e.to_string());
-        field.tell(outcome);
+        field.tell_as(outcome, super::Cue::Place);
     }
     true
 }
