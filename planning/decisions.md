@@ -2,6 +2,8 @@
 
 Record the reason for each accepted change. Keep proposals in their design volume until a choice has been made.
 
+**Decision 020 implementation.** Include [individual graphics controls](../design/09-technology.md#advanced-graphics) in the UI and inventory overhaul so players can tune older PCs and testers can isolate the cost of one setting before the public benchmark. Exact ranges remain subject to hardware tests.
+
 | ID | Decision | What it means |
 | --- | --- | --- |
 | 001 | Standalone PC game in Bevy and Rust | First-person industrial construction. Engine version remains open. |
