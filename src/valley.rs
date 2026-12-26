@@ -23,12 +23,20 @@ const GENERATOR: u32 = 1;
 
 impl crate::Player {
     /// Simulation uses the same fixed steps as the yard, including queued jump edges.
-    fn walk_ground(&mut self, dir: Vec3, sprint: bool, jump: bool, blocks: &[Block]) {
+    fn walk_ground(
+        &mut self,
+        dir: Vec3,
+        sprint: bool,
+        jump: bool,
+        blocks: &[Block],
+        buildings: Option<&crate::building::Buildings>,
+    ) {
         let edge = LIMIT - crate::motion::RADIUS;
         self.prior = self.motion.feet;
         self.motion
             .step_on(crate::STEP, dir, sprint, jump, blocks, |p| {
-                height(p.x.clamp(-edge, edge), p.z.clamp(-edge, edge))
+                let ground = height(p.x.clamp(-edge, edge), p.z.clamp(-edge, edge));
+                buildings.map_or(ground, |b| b.walk_height(p, ground))
             });
         let feet = &mut self.motion.feet;
         for (axis, speed) in [
@@ -48,13 +56,19 @@ impl crate::Player {
         dir: Vec3,
         sprint: bool,
         jump: bool,
-        blocks: &[Block],
+        blocks: &mut Vec<Block>,
+        buildings: Option<&crate::building::Buildings>,
     ) {
         self.accumulator += dt.min(0.1);
         self.jump |= jump;
         while self.accumulator >= crate::STEP {
             let jump = std::mem::take(&mut self.jump);
-            self.walk_ground(dir, sprint, jump, blocks);
+            let fixed = blocks.len();
+            if let Some(b) = buildings {
+                b.nearby_blocks(self.motion.feet, blocks);
+            }
+            self.walk_ground(dir, sprint, jump, blocks, buildings);
+            blocks.truncate(fixed);
             self.accumulator -= crate::STEP;
             if !self.motion.feet.is_finite() {
                 *self = Self::in_valley();

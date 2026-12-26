@@ -15,14 +15,14 @@ fn valley_can_cross_the_shallows_reach_a_bank_and_walk_to_the_boundary() {
     player.motion.feet.z = 12.;
     let mut low = 0f32;
     for _ in 0..610 {
-        player.walk_valley(1. / 60., Vec3::X, true, false, &[]);
+        player.walk_valley(1. / 60., Vec3::X, true, false, &mut vec![], None);
         let p = player.motion.feet;
         assert!((p.y - height(p.x, p.z)).abs() < 0.002 && player.motion.grounded);
         low = low.min(p.y);
     }
     assert!(low < WATER_Y && player.motion.feet.y == 1.);
     player.motion.feet.x = LIMIT - 0.31;
-    player.walk_valley(1. / 60., Vec3::X, true, false, &[]);
+    player.walk_valley(1. / 60., Vec3::X, true, false, &mut vec![], None);
     assert_eq!(player.motion.feet.x, LIMIT - crate::motion::RADIUS);
     assert_eq!(player.motion.velocity.x, 0.);
 }

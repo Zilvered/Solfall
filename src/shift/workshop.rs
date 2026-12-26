@@ -68,15 +68,22 @@ fn ground(p: Vec3) -> f32 {
     valley::height(p.x, p.z)
 }
 
-fn point(player: &Player) -> Vec3 {
+fn point(player: &Player, buildings: &crate::building::Buildings) -> Option<Vec3> {
     let (eye, dir) = ray(player);
+    let hit = buildings.raycast(eye, dir, super::REACH);
     for i in 1..=60 {
-        let p = eye + 0.1 * i as f32 * dir;
+        let dist = 0.1 * i as f32;
+        if let Some(hit) = hit
+            && hit.distance <= dist
+        {
+            return (hit.normal.y > 0.9).then_some(hit.point + Vec3::Y * 0.0001);
+        }
+        let p = eye + dist * dir;
         if p.y <= ground(p) {
-            return p;
+            return Some(p);
         }
     }
-    eye + 4. * dir.with_y(0.).normalize_or_zero()
+    Some(eye + 4. * dir.with_y(0.).normalize_or_zero())
 }
 
 impl Workshop {
@@ -233,7 +240,7 @@ impl Workshop {
 impl Field {
     pub fn cancel_tool(&mut self) -> bool {
         let w = &mut self.workshop;
-        let active = w.placing || w.source.is_some();
+        let active = self.build.cancel() || w.placing || w.source.is_some();
         w.placing = false;
         w.source = None;
         w.service = None;
@@ -257,12 +264,13 @@ impl Field {
         player: &Player,
         valley: &mut Valley,
         plant: &mut Plant,
+        buildings: &crate::building::Buildings,
     ) -> bool {
         use KeyCode::*;
         let area = Area {
             feet: player.motion.feet,
-            ground: &ground,
-            blocked: &blocks_spawn,
+            ground: &|p| buildings.support_height(p, ground(p)),
+            blocked: &|b| blocks_spawn(b) || buildings.intersects(b),
         };
         if keys.just_pressed(KeyB) {
             let placing = !self.workshop.placing;
@@ -278,7 +286,19 @@ impl Field {
             plant.preview_link(None);
         }
         if self.workshop.placing {
-            self.build_station(keys, point(player), valley, area, plant);
+            let point = point(player, buildings).or_else(|| {
+                // The station may be in front of the wall hit by the longer ray.
+                let Target::Station(id) = self.target else {
+                    return None;
+                };
+                self.works.pose(id).map(|(position, _)| position)
+            });
+            if let Some(p) = point {
+                self.build_station(keys, p, valley, area, plant);
+            } else {
+                plant.preview(None);
+                self.note("Aim at the ground or a deck".into());
+            }
             return true;
         }
         if self.workshop.source.is_some() {

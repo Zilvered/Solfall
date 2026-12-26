@@ -83,7 +83,7 @@ pub(super) fn setup(mut commands: Commands, fonts: Res<Fonts>) {
                     p.spawn((FieldText::Status, fonts.label("", 20., true, OFF_WHITE)));
                     p.spawn(fonts.label("C    Eat", 19., true, MUTED));
                     p.spawn(fonts.label(
-                        "Tab    Pack & tools     /     B    Build",
+                        "Tab    Pack     /     B    Machines     /     H    Structures",
                         19.,
                         true,
                         AMBER,
@@ -232,6 +232,9 @@ pub(super) fn clicks(
 }
 
 fn prompt(field: &Field, v: &Valley) -> String {
+    if let Some(text) = field.build.instructions() {
+        return text;
+    }
     if let Some(text) = field.workshop.instructions(&field.works, field.target) {
         return text;
     }

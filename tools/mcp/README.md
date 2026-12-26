@@ -50,6 +50,12 @@ Run `node tools/mcp/field-kit.mjs 0` with the development build above. Repeat wi
 
 For a follow-on test, import `stockWorkshop` from [field-kit.mjs](field-kit.mjs) and call `await stockWorkshop(game, layout)` inside a fresh `withGame` callback with the same layout. It returns the live state at the terrace with a stocked pack, raw mouse input and no menu open. Only virtual controls are used. Remove this helper and its callers when the development scenarios retire.
 
+## Construction checks
+
+Use `node tools/mcp/build-site.mjs` to start empty, saw planks and build a foundation and roll-up door. The scenario checks rejected purchases, exact refunds, saving an open door, restoring it and walking through the opening. See `build-site.json` and the three local captures.
+
+Use `node tools/mcp/raised-deck.mjs` to put a hearth on a one-metre foundation, attach stairs, remove the equipment and restore the saved site. The scenario checks the exact deck height, material balances and refusal to remove a support that is still in use. See `raised-deck.json` and the side view.
+
 ## Parallel checks
 
 Hidden clients can run concurrently without a fixed instance limit. Each has its own local port, token, capture directory and game process. Choose parallelism based on available memory and GPU capacity. Run `node tools/mcp/parallel.mjs` to check four simultaneous hidden clients with independent frame counts and clean shutdown.
