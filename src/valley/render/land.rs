@@ -134,13 +134,13 @@ fn stream(geo: &mut Yard, z: f32, rng: &mut Scatter) {
         let axis = Vec3::new(1., 0., 0.28 * rng.signed()) * (0.16 + 0.86 * rng.unit());
         let across = Vec3::Z * (0.022 + 0.051 * rng.unit());
         let light = rgb(0x65adb8).lerp(rgb(0xffefd4), rng.unit().powi(6));
-        geo.tint(
-            [p - axis, p + across, p + axis],
-            [rgb(0x559dae), light, light],
-        );
+        // Subpixel glints can cover an MSAA sample far from the pixel center.
+        // Flat facets keep the HDR color bounded during interpolation.
+        let base = rgb(0x559dae) + light;
+        geo.tint([p - axis, p + across, p + axis], [(base + light) / 3.; 3]);
         geo.tint(
             [p - axis, p + axis, p - across],
-            [rgb(0x559dae), light, rgb(0x68b9bb)],
+            [(base + rgb(0x68b9bb)) / 3.; 3],
         );
     }
 }

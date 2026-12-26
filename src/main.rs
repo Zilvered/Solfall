@@ -23,6 +23,7 @@ use bevy::{
     input::mouse::AccumulatedMouseMotion,
     pbr::{CascadeShadowConfigBuilder, DirectionalLightShadowMap, ShadowFilteringMethod},
     prelude::*,
+    render::view::ColorGrading,
     window::{CursorGrabMode, WindowResizeConstraints, WindowResolution},
     winit::{UpdateMode, WinitSettings},
 };
@@ -184,9 +185,23 @@ fn setup(mut commands: Commands, graphics: Res<Graphics>, valley: Option<Res<val
         }
         .build(),
     ));
+    // Keep the low preset on the direct LDR path. On the HDR path a quarter
+    // stop holds midtone separation as the curve rolls off bright surfaces.
+    let mut grade = ColorGrading::default();
+    let tone = if graphics.low {
+        Tonemapping::None
+    } else {
+        grade.global.exposure = 0.25;
+        Tonemapping::SomewhatBoringDisplayTransform
+    };
     let mut camera = commands.spawn((
         Camera3d::default(),
-        Tonemapping::None,
+        Camera {
+            hdr: !graphics.low,
+            ..default()
+        },
+        tone,
+        grade,
         msaa,
         filter,
         Projection::Perspective(PerspectiveProjection {
@@ -480,8 +495,20 @@ mod checks {
             app.update();
             let world = app.world_mut();
             assert_eq!(world.resource::<DirectionalLightShadowMap>().size, size);
-            let mut cameras = world.query_filtered::<&ShadowFilteringMethod, With<Camera3d>>();
-            assert_eq!(*cameras.single(world).unwrap(), filter);
+            let mut cameras = world.query_filtered::<
+                (&Camera, &Tonemapping, &ColorGrading, &ShadowFilteringMethod),
+                With<Camera3d>,
+            >();
+            let (camera, tone, grade, actual_filter) = cameras.single(world).unwrap();
+            assert_eq!(*actual_filter, filter);
+            assert_eq!(camera.hdr, !low);
+            let expected = if low {
+                Tonemapping::None
+            } else {
+                Tonemapping::SomewhatBoringDisplayTransform
+            };
+            assert_eq!(*tone, expected);
+            assert_eq!(grade.global.exposure, if low { 0. } else { 0.25 });
             let mut suns = world.query::<(&DirectionalLight, &Transform, &CascadeShadowConfig)>();
             let (sun, transform, cascades) = suns.single(world).unwrap();
             assert!(sun.shadows_enabled);
