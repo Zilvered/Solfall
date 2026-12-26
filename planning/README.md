@@ -16,6 +16,10 @@ The optional [field guide](../README.md#field-guide) follows live supplies and n
 
 Early Access is approved. Review [The First Shift](early-access.md) for the approved mid-LV endpoint and proposed machines, research, order and release checks. The [solo scope study](solo-scope.md) separates the internal prototype from the public build. Review [utility rules](../design/utilities.md) in the same workshop. Apply complete placement and optional snap-on upgrades to all machines. Keep the expanded campaign available for later decisions.
 
+## Factory simulation milestone
+
+**Planned alongside the UI and inventory overhaul.** Use the [simulation work plan](../design/09-technology.md#factory-simulation-milestone) to reduce the cost of running thousands of machines. Hold the public benchmark until both milestones pass their checks. Record [simulation results](../design/09-technology.md#simulation-release-checks) here by build, hardware and workload, including any limits reached.
+
 ## Processing and metallurgy
 
 Modular machinery is approved across all tiers. Apply the [construction principles](../design/06-construction.md) to every new machine, utility and transport system.
