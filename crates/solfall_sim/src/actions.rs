@@ -142,12 +142,17 @@ impl Factory {
         Ok(())
     }
 
-    pub fn select(&mut self, id: Id, recipe: Recipe) -> Result<(), String> {
-        let s = self.get(id)?;
-        if s.kind == Workbench || !s.kind.recipes().contains(&recipe) {
+    /// Check a machine's recipe before paying for a new installation.
+    pub fn check_recipe(&self, kind: StationKind, recipe: Recipe) -> Result<(), String> {
+        if kind == Workbench || !kind.recipes().contains(&recipe) {
             return Err("Recipe needs another station".into());
         }
-        self.gate(recipe.unlock())?;
+        self.gate(recipe.unlock())
+    }
+
+    pub fn select(&mut self, id: Id, recipe: Recipe) -> Result<(), String> {
+        let s = self.get(id)?;
+        self.check_recipe(s.kind, recipe)?;
         if s.recipe == Some(recipe) {
             return Ok(());
         }

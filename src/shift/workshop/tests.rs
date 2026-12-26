@@ -9,6 +9,129 @@ fn input(key: KeyCode) -> ButtonInput<KeyCode> {
 }
 
 #[test]
+fn copying_repeats_only_the_setup_and_charges_each_new_site() {
+    let mut valley = Valley::new(0);
+    let mut field = Field::default();
+    let mut plant = Plant::default();
+    let player = Player::in_valley();
+    let area = Area {
+        feet: player.motion.feet,
+        ground: &ground,
+        blocked: &blocks_spawn,
+    };
+    field.works.factory.inventory.add(Item::Stone, 16);
+    field.works.factory.inventory.add(Item::RawTin, 3);
+    let source = field
+        .works
+        .place(&mut valley, area, Kind::Hearth, Vec3::X * -4., 1)
+        .unwrap();
+    let f = &mut field.works.factory;
+    f.select(source, Recipe::Tin).unwrap();
+    f.insert(source, Item::RawTin, 3).unwrap();
+    f.set_paused(source, true).unwrap();
+    let original = f.stations[&source].clone();
+    field.target = Target::Station(source);
+    let before = field.works.clone();
+    assert!(field.handle_workshop(
+        &input(KeyCode::KeyT),
+        &player,
+        &mut valley,
+        &mut plant,
+        &default()
+    ));
+    let mut repeat = input(KeyCode::KeyE);
+    repeat.press(KeyCode::ShiftRight);
+    field.build_station(&repeat, Vec3::X * -4., &mut valley, area, &mut plant);
+    assert_eq!(field.works, before);
+    assert!(field.workshop.placing);
+
+    field.target = Target::Air;
+    field.build_station(&repeat, Vec3::X * 4., &mut valley, area, &mut plant);
+    let after = field.works.clone();
+    let f = &after.factory;
+    let id = f.station_at(Tile::new(2, 0, 0)).unwrap();
+    let copy = &f.stations[&id];
+    assert_eq!(f.inventory.get(Item::Stone), 0);
+    assert_eq!(f.stations[&source], original);
+    assert_eq!(copy.recipe, Some(Recipe::Tin));
+    assert_eq!(after.turns[&id], 1);
+    assert!(!copy.paused && copy.input.is_empty() && copy.output.is_empty());
+    assert!(field.workshop.placing);
+    field.build_station(
+        &repeat,
+        Vec3::new(-4., 0., 2.),
+        &mut valley,
+        area,
+        &mut plant,
+    );
+    assert!(field.message.contains("Stone"), "{}", field.message);
+    assert_eq!(field.works, after);
+    field.build_station(
+        &input(KeyCode::Digit1),
+        Vec3::ZERO,
+        &mut valley,
+        area,
+        &mut plant,
+    );
+    assert!(field.workshop.copied.is_none());
+    assert_eq!(field.workshop.selected(), Kind::Workbench);
+    assert!(field.cancel_tool());
+    field.works.validate(&mut valley, area).unwrap();
+}
+
+#[test]
+fn a_boiler_copy_never_retrofits_the_target_hearth() {
+    let mut valley = Valley::new(0);
+    let mut field = Field::default();
+    let mut plant = Plant::default();
+    let area = Area {
+        feet: valley::SPAWN,
+        ground: &ground,
+        blocked: &blocks_spawn,
+    };
+    for (item, count) in [(Item::Wood, 4), (Item::Stone, 24), (Item::Bronze, 12)] {
+        field.works.factory.inventory.add(item, count);
+    }
+    let mut place = |kind, x, z| {
+        field
+            .works
+            .place(&mut valley, area, kind, Vec3::new(x, 0., z), 0)
+            .unwrap()
+    };
+    place(Kind::Workbench, -4., 2.);
+    let boiler = place(Kind::Boiler, -4., 0.);
+    let hearth = place(Kind::Hearth, 4., 0.);
+    field.copy_station(boiler);
+    field.target = Target::Station(hearth);
+    let before = field.works.clone();
+    field.build_station(
+        &input(KeyCode::KeyE),
+        Vec3::new(4., 0., 2.),
+        &mut valley,
+        area,
+        &mut plant,
+    );
+    assert_eq!(field.works, before);
+    assert!(field.workshop.note.contains("free site"));
+    assert!(field.cancel_tool());
+    assert!(field.workshop.copied.is_none());
+    field
+        .works
+        .upgrade(&valley, area, hearth, Kind::Boiler)
+        .unwrap();
+}
+
+#[test]
+fn a_machine_unlock_does_not_grant_all_of_its_recipes() {
+    let mut f = solfall_sim::Factory::default();
+    f.progress.studies.insert(Study::AutomatedAssembly);
+    assert!(f.check_recipe(Kind::Assembler, Recipe::Coil).is_ok());
+    assert!(f.check_recipe(Kind::Assembler, Recipe::DrillHead).is_err());
+    assert!(f.check_recipe(Kind::Workbench, Recipe::Plank).is_err());
+    assert!(f.check_recipe(Kind::Hearth, Recipe::TinWire).is_err());
+}
+
+#[test]
 fn placement_keeps_reset_clear_and_never_spends_on_rejection() {
     let mut valley = Valley::new(0);
     let mut field = Field::default();
