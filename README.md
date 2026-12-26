@@ -80,7 +80,13 @@ If a damaged primary has a valid backup, F10 accepts that recovery and F7 cancel
 
 For the live opening check, run `node tools/mcp/gather.mjs` with the [development client](tools/mcp/README.md). The test drives a fresh player from an empty pack to a stone pick and a 64-unit copper batch.
 
-The 3D view uses HDR tone mapping, 4× multisample anti-aliasing and two 2048-pixel sun shadow maps. Launch with `--low-graphics` to skip HDR and multisampling and use smaller 1024-pixel maps with simpler filtering. Hold F5 in each mode and compare the flywheel, railings and shadows on the floor.
+### Advanced graphics
+
+Pause with Esc and choose **Advanced graphics** or press G while paused. Click the arrows or use Up and Down to select a row and Left and Right to adjust it. R resets the selected row. Backspace restores the High preset. Press Enter to preview, then Enter again within 15 seconds to keep the changes. Escape, loss of focus or a timeout restores the previous view. Escape in the editor discards edits and returns to pause.
+
+Start with Potato, Low, Medium, High or Ultra. Changing one value creates a Custom profile. The default High uses HDR tone mapping, MSAA 4× and two 2048 px sun shadow maps. You can adjust anti-aliasing, tone mapping, VSync, dynamic shadows, map size, shadow distance, cascades and filtering individually. The memory estimate covers the sun shadow maps alone. Turning off dynamic shadows keeps the other sun settings for later. Valley detail, grass distance and ground shading under resources are separate. Distances use the centers of 100 m sections. Changing detail leaves harvestable resources in place.
+
+Confirmed choices live in `settings.sav` alongside the shift saves. Launch with `--low-graphics` to try Low without replacing them. An unsupported MSAA 4× request falls back to FXAA. A device limit can also reduce map size or disable HDR processing. If settings are unreadable, the game uses a valid backup or Low and protects the existing file. To recover, close the game, preserve the settings files separately and copy a known good `settings.bak1` or `settings.bak2` to `settings.sav`. Leave world saves alone.
 
 The executable embeds the artwork and fonts. Include both license notices from [assets/fonts](assets/fonts) when distributing a build.
 

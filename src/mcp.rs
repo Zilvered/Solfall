@@ -1,6 +1,10 @@
 //! Hidden deterministic game client for tools/bevy-mcp.mjs. Never enabled by a normal launch.
 use super::*;
 use bevy::{
+    input::{
+        InputSystem,
+        touch::{TouchInput, TouchPhase},
+    },
     remote::{
         BrpError, BrpResult, RemoteMethodSystemId, RemoteMethods, RemotePlugin,
         http::RemoteHttpPlugin,
@@ -25,6 +29,7 @@ struct Driver {
     remaining: u16,
     keys: Vec<KeyCode>,
     mouse: Vec2,
+    tap: Option<Vec2>,
     shots: u32,
 }
 
@@ -39,6 +44,9 @@ enum Action {
         #[serde(default)]
         mouse: [f32; 2],
     },
+    Tap {
+        position: [f32; 2],
+    },
     Capture {},
     Exit {},
 }
@@ -50,7 +58,11 @@ pub(super) fn install(app: &mut App) {
         std::process::exit(2);
     };
     // Test the minimum playable layout after Windows applies its startup DPI.
-    if std::env::var("SOLFALL_MCP_SMALL").as_deref() == Ok("1") {
+    if std::env::var("SOLFALL_MCP_720").as_deref() == Ok("1") {
+        app.add_systems(Startup, |mut window: Single<&mut Window>| {
+            window.resolution.set(1280., 720.);
+        });
+    } else if std::env::var("SOLFALL_MCP_SMALL").as_deref() == Ok("1") {
         app.add_systems(Startup, |mut window: Single<&mut Window>| {
             window.resolution.set(800., 500.);
         });
@@ -62,6 +74,7 @@ pub(super) fn install(app: &mut App) {
         remaining: 0,
         keys: vec![],
         mouse: Vec2::ZERO,
+        tap: None,
         shots: 0,
     })
     .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
@@ -75,6 +88,7 @@ pub(super) fn install(app: &mut App) {
             .with_address(Ipv4Addr::LOCALHOST)
             .with_port(port),
     )
+    .add_systems(PreUpdate, tap.before(InputSystem))
     .add_systems(Update, watchdog)
     .configure_sets(
         Update,
@@ -82,7 +96,15 @@ pub(super) fn install(app: &mut App) {
     )
     .add_systems(
         Update,
-        (inject, hud::buttons, controls, camera, hud::refresh, finish)
+        (
+            inject,
+            hud::buttons,
+            controls,
+            graphics::interact,
+            camera,
+            hud::refresh,
+            finish,
+        )
             .chain()
             .run_if(|d: Res<Driver>| d.remaining > 0),
     );
@@ -110,8 +132,7 @@ struct View<'w, 's> {
     player: Res<'w, Player>,
     session: Res<'w, Session>,
     windows: Query<'w, 's, &'static Window>,
-    cameras: Query<'w, 's, &'static Msaa, With<Camera3d>>,
-    graphics: Res<'w, Graphics>,
+    graphics: graphics::report::View<'w, 's>,
 }
 
 fn watchdog(d: Res<Driver>, mut exit: EventWriter<AppExit>) {
@@ -196,12 +217,28 @@ fn request(
     d.last_contact = Instant::now();
     let action = serde_json::from_value(args["action"].clone()).map_err(BrpError::internal)?;
     let mut busy = d.remaining > 0 || !pending.is_empty();
+    let window = view.windows.single().map_err(BrpError::internal)?;
     match action {
         Action::State {} => {}
         Action::Exit {} => {
             exit.write(AppExit::Success);
         }
         _ if busy => return Err(BrpError::internal("Wait for the previous operation")),
+        Action::Tap { position } => {
+            let p = Vec2::from_array(position);
+            if window.visible
+                || !p.is_finite()
+                || p.min_element() < 0.
+                || p.cmpge(window.size()).any()
+            {
+                return Err(BrpError::internal("Tap outside the hidden game"));
+            }
+            d.keys.clear();
+            d.mouse = Vec2::ZERO;
+            d.tap = Some(p);
+            d.remaining = 2;
+            busy = true;
+        }
         Action::Step {
             frames,
             keys,
@@ -216,6 +253,7 @@ fn request(
                 .map(|name| key(name))
                 .collect::<BrpResult<_>>()?;
             d.mouse = delta;
+            d.tap = None;
             d.remaining = frames;
             busy = true;
         }
@@ -227,8 +265,8 @@ fn request(
             busy = true;
         }
     }
-    let window = view.windows.single().map_err(BrpError::internal)?;
     let (p, s) = (&view.player, &view.session);
+    let graphics = view.graphics.report(window).map_err(BrpError::internal)?;
     let copper = view
         .valley
         .as_deref()
@@ -243,13 +281,34 @@ fn request(
         "saves": view.saves.as_deref(),
         "copper": copper,
         "hidden": !window.visible && window.cursor_options.grab_mode == CursorGrabMode::None,
-        "low": view.graphics.low,
-        "samples": view.cameras.single().map_err(BrpError::internal)?.samples(),
+        "low": view.graphics.low(),
+        "samples": graphics["samples"],
+        "graphics":graphics,
         "frame": d.frame, "busy": busy, "shots": d.shots,
         "feet": p.motion.feet.to_array(), "grounded": p.motion.grounded,
         "yaw": p.yaw.to_degrees(), "pitch": p.pitch.to_degrees(), "speed": s.speed,
         "paused": s.paused, "smooth": s.smooth, "debug": s.debug, "lane": s.lane_seconds
     }))
+}
+
+// Exercise Bevy's real UI hit tests. Touch events stay in the hidden ECS world
+// and never move the desktop cursor or invoke a widget's action directly.
+fn tap(d: Res<Driver>, window: Single<Entity, With<Window>>, mut events: EventWriter<TouchInput>) {
+    if let Some(position) = d.tap
+        && d.remaining > 0
+    {
+        events.write(TouchInput {
+            phase: if d.remaining == 2 {
+                TouchPhase::Started
+            } else {
+                TouchPhase::Ended
+            },
+            position,
+            window: *window,
+            force: None,
+            id: 0,
+        });
+    }
 }
 
 fn inject(

@@ -100,6 +100,9 @@ impl Painter<'_, '_> {
                 Mesh3d(self.meshes.add(mesh)),
                 MeshMaterial3d(material),
             ))
+            .insert_if(bevy::pbr::NotShadowCaster, || {
+                !matches!(layer, Layer::Structure(_))
+            })
             .id()
     }
 

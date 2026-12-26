@@ -34,6 +34,12 @@ The first run uses low graphics. For graphics changes, also run `node tools/bevy
 
 Each run uses its own directory in `captures/mcp-*`. The yard scenario saves `yard.json` with the executable SHA-256 and checkpoints, a PNG from Bevy, and `test.log`. A failed assertion exits nonzero. Keep these artifacts out of Git. The test checks hidden mode, anti-aliasing, the one-metre jump, sprint timing, reset, camera pan, raw mouse input, diagnostics, pause and held keys on resume. It checks game state with a fixed timestep, so it cannot measure display smoothness or frame rates.
 
+## Advanced graphics
+
+Run `node tools/mcp/graphics.mjs --720` and repeat with `--small` for 1280×720 and 800×500. Omitting both sizes uses 960×540. The script starts in Low, builds a workbench, saws planks and uses virtual keys and in-game touch events to operate the pause menu. It checks the camera, light, shadow maps, valley batches, preview timeout, saved Custom choices, a temporary Low override and a damaged copy. Each restart uses the same executable and a fresh test directory.
+
+Review the files listed in each private `graphics.json`. Check text and buttons on the pause, editor, disabled and confirmation screens. Compare `sun` and `noSun` for a shadow cast by the workbench onto bare ground. Verify the player position and inventory are unchanged after confirmation and production resumes. These checks observe Bevy's requested presentation mode. Frame pacing and monitor synchronization require a separate real-time check.
+
 ## Valley traversal
 
 For a valley check, run `node tools/mcp/valley.mjs 0` and repeat with 1 and 2. Each run checks the nearest copper vein, crosses the mill site, jumps, resets, wades through the shallow ford and reaches the east bank. Compare the start, water and pause screenshots with the recorded positions in `valley.json`.
