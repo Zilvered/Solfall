@@ -41,16 +41,21 @@ fn normal([a, b, c]: [Vec3; 3]) -> Vec3 {
 }
 
 pub fn backdrop(y: &mut Yard) {
-    panorama(y);
+    panorama(y, None);
+    // Only the yard needs this inner ridge. It cuts through the valley's own foothills.
+    range(y, 150., 0x889e, None);
     foothills(y);
 }
 
 /// Sky and high peaks shared by the yard and the valley.
-pub(crate) fn panorama(y: &mut Yard) {
+pub(crate) fn panorama(y: &mut Yard, fog: Option<Color>) {
     sky(y);
     clouds(y);
-    range(y, 282., 0x2dce);
-    range(y, 150., 0x889e);
+    let haze = fog.map(|color| {
+        let c = color.to_linear();
+        Vec3::new(c.red, c.green, c.blue)
+    });
+    range(y, 282., 0x2dce, haze);
 }
 
 fn air(direction: Vec3) -> Vec3 {
@@ -207,7 +212,7 @@ fn skyline(a: f32) -> f32 {
     low + (high - low) * (angle - left) / (right - left)
 }
 
-fn range(y: &mut Yard, radius: f32, seed: u32) {
+fn range(y: &mut Yard, radius: f32, seed: u32, haze: Option<Vec3>) {
     let mut rng = Scatter(seed);
     let far = radius > 200.;
     let (steps, rows) = if far { (310, 6) } else { (184, 4) };
@@ -241,7 +246,7 @@ fn range(y: &mut Yard, radius: f32, seed: u32) {
                     [[a, b, d], [a, d, c]]
                 };
                 for face in faces {
-                    cliff(y, face, far);
+                    cliff(y, face, far, haze);
                 }
             }
         }
@@ -249,7 +254,7 @@ fn range(y: &mut Yard, radius: f32, seed: u32) {
     }
 }
 
-fn cliff(y: &mut Yard, p: [Vec3; 3], far: bool) {
+fn cliff(y: &mut Yard, p: [Vec3; 3], far: bool, haze: Option<Vec3>) {
     let n = normal(p);
     let center = (p[0] + p[1] + p[2]) / 3.;
     let grade = center.y / center.xz().length();
@@ -271,7 +276,13 @@ fn cliff(y: &mut Yard, p: [Vec3; 3], far: bool) {
         p,
         p.map(|v| {
             let mist = (0.33 - v.y / v.xz().length()).clamp(0., 0.24);
-            surface.lerp(rgb(0xa8c1d4), mist)
+            let color = surface.lerp(rgb(0xa8c1d4), mist);
+            // The sky mesh bypasses distance fog. Ease its lower slopes into
+            // the fogged valley foothills while keeping the snow line clear.
+            match haze {
+                Some(tint) => color.lerp(tint, (6. * mist).min(0.86)),
+                None => color,
+            }
         }),
     );
 }
@@ -428,6 +439,21 @@ fn fir(y: &mut Yard, foot: Vec3, height: f32, haze: f32, rng: &mut Scatter) {
             );
             flat(y, [joint - wing, joint + wing, lower], dark * 0.71);
         }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn valley_backdrop_stays_outside_the_foothills() {
+    let mut sky = Yard::default();
+    panorama(&mut sky, Some(crate::valley::fog().color));
+    // Even the nearest summit foot must clear the outer corner of the
+    // 576 m terrain and its 400 m foothill extension by the first high rim.
+    let rim_corner = (576. + 195.) * std::f32::consts::SQRT_2;
+    assert!(!sky.points.is_empty());
+    for p in sky.points {
+        let v = Vec3::from(p) * 6.75;
+        assert!(v.length() > rim_corner, "near backdrop vertex {v:?}");
     }
 }
 
