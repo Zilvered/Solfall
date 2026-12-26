@@ -1,0 +1,88 @@
+//! Operator actions cross the same reach and clearance checks as field shortcuts.
+use super::{Area, Field, Plant, Player, Target, Valley, blocks_spawn, ground};
+use bevy::prelude::*;
+use solfall::console_view::{ConsoleView, Intent};
+use solfall_console::{Action, routing::Command as Route, station::Command as Station};
+
+impl Field {
+    pub(in crate::shift) fn operate_console(
+        &mut self,
+        view: &mut ConsoleView,
+        keys: &ButtonInput<KeyCode>,
+        player: &Player,
+        valley: &Valley,
+        plant: &mut Plant,
+    ) -> bool {
+        let area = Area {
+            feet: player.motion.feet,
+            ground: &ground,
+            blocked: &blocks_spawn,
+        };
+        let check = |key: solfall_console::routing::RouteKey| {
+            self.works
+                .can_connect(valley, area, key.from, key.to, key.kind)
+        };
+        if !view.is_open() {
+            if self.workshop.placing || !keys.just_pressed(KeyCode::KeyF) {
+                return false;
+            }
+            let Target::Station(id) = self.target else {
+                return false;
+            };
+            let result = if let Some(from) = self.workshop.source {
+                view.open_route(&self.works.factory, from, id)
+            } else {
+                view.open(&self.works.factory, id)
+            };
+            if let Err(reason) = result {
+                self.tell(Err(reason));
+                return true;
+            }
+            // Show obstructions on the first frame without consuming Enter.
+            if self.workshop.source.is_some() {
+                view.input_with(&self.works.factory, &ButtonInput::default(), check);
+            }
+            self.cancel_tool();
+            self.action = None;
+            self.message.clear();
+            self.revision += 1;
+            plant.preview_link(None);
+            return true;
+        }
+        let intent = view.input_with(&self.works.factory, keys, check);
+        match intent {
+            None => return true,
+            Some(Intent::Close) => {}
+            Some(Intent::PickDestination(id)) => {
+                self.workshop.source = Some(id);
+                self.note("Aim at a destination and press F to inspect".into());
+            }
+            Some(Intent::Execute(action)) => {
+                let result = match action {
+                    Action::Routing(Route::Connect(k)) => {
+                        self.works.connect(valley, area, k.from, k.to, k.kind)
+                    }
+                    Action::Routing(Route::Disconnect(k)) => {
+                        self.works.disconnect(area.feet, k.from, k.to, k.kind)
+                    }
+                    Action::Station(Station::Retrofit { id, target }) => {
+                        self.works.upgrade(valley, area, id, target)
+                    }
+                    _ if view
+                        .id()
+                        .is_some_and(|id| self.works.reachable(area.feet, id)) =>
+                    {
+                        solfall_console::apply(&mut self.works.factory, action)
+                    }
+                    _ => Err("Move closer to the station".into()),
+                };
+                if result.is_ok() {
+                    self.works.sync(plant);
+                }
+                view.feedback(&self.works.factory, result);
+            }
+        }
+        self.revision += 1;
+        true
+    }
+}

@@ -34,6 +34,7 @@ impl Plugin for ShiftPlugin {
         plant.placeholders(false);
         app.insert_resource(plant)
             .add_plugins(PlantPlugin)
+            .add_plugins(solfall::console_view::ConsolePlugin)
             .init_resource::<Field>()
             .add_systems(
                 PostUpdate,
@@ -275,7 +276,7 @@ fn play(
     time: Res<Time<Real>>,
     mut field: ResMut<Field>,
     mut valley: ResMut<Valley>,
-    mut plant: ResMut<Plant>,
+    (mut plant, mut console): (ResMut<Plant>, ResMut<solfall::console_view::ConsoleView>),
 ) {
     if session.paused || session.pack || !keys.pressed(KeyCode::KeyE) {
         field.next_take = None;
@@ -322,6 +323,13 @@ fn play(
         f.revision += 1;
     }
     use KeyCode::*;
+    if !session.pack {
+        console.update_trace(time.delta_secs());
+        if f.operate_console(&mut console, &keys, &player, &valley, &mut plant) {
+            f.next_take = None;
+            return;
+        }
+    }
     if session.pack {
         plant.preview(None);
         plant.preview_link(None);

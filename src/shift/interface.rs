@@ -266,6 +266,9 @@ fn prompt(field: &Field, v: &Valley) -> String {
 
 pub(super) fn objective(field: &Field) -> &'static str {
     use solfall_sim::StationKind::*;
+    if let Some(hint) = field.workshop.objective() {
+        return hint;
+    }
     let f = &field.works.factory;
     let bag = &f.inventory;
     let has = |item| bag.get(item) > 0;
@@ -277,6 +280,9 @@ pub(super) fn objective(field: &Field) -> &'static str {
         return f.progress.order_hint();
     }
     if f.progress.copper_trial {
+        if !f.progress.studies.is_empty() {
+            return "F at the bench   ·   Research and orders";
+        }
         return "The research bench takes samples";
     }
     if station(Crusher) {
@@ -291,7 +297,10 @@ pub(super) fn objective(field: &Field) -> &'static str {
     if has(Item::Copper) && has(Item::Tin) {
         return "Blend three copper with one tin at a bench";
     }
-    if f.stations.values().any(|s| !s.output.is_empty()) {
+    if f.stations
+        .values()
+        .any(|s| !matches!(s.kind, Crate | Splitter | Merger) && !s.output.is_empty())
+    {
         return "Z    Collect finished goods";
     }
     if f.stations.values().any(|s| s.kind == Hearth && s.running) {
@@ -301,7 +310,11 @@ pub(super) fn objective(field: &Field) -> &'static str {
         return "P    Resume the paused hearth";
     }
     if has(Item::Copper) {
-        return "Copper smelted   ·   Look for tin";
+        return if has(Item::RawTin) {
+            "Copper smelted   ·   Smelt tin ore"
+        } else {
+            "Copper smelted   ·   Look for tin"
+        };
     }
     if station(Hearth) {
         return "E    Load the hearth with ore and fuel";
@@ -326,6 +339,10 @@ pub(super) fn objective(field: &Field) -> &'static str {
 
 pub(super) fn refresh(
     session: Res<Session>,
+    (console, saves): (
+        Res<solfall::console_view::ConsoleView>,
+        Option<Res<saves::Report>>,
+    ),
     f: Res<Field>,
     valley: Res<Valley>,
     mut panels: Query<(&Group, &mut Node)>,
@@ -336,7 +353,7 @@ pub(super) fn refresh(
         f.revision,
         f.food.div_ceil(10),
         session.pack,
-        session.paused,
+        session.paused || console.is_open(),
     );
     if *last == Some(stamp) {
         return;
@@ -345,10 +362,15 @@ pub(super) fn refresh(
     let prompt = prompt(&f, &valley);
     for (kind, mut panel) in &mut panels {
         let show = !session.paused
+            && !console.is_open()
             && match kind {
                 Group::Hud => !session.pack,
                 Group::Pack => session.pack,
-                Group::Prompt => !session.pack && !prompt.is_empty(),
+                Group::Prompt => {
+                    !session.pack
+                        && !prompt.is_empty()
+                        && saves.as_ref().is_none_or(|report| report.recovery == 0)
+                }
                 Group::Toast => !session.pack && !f.message.is_empty(),
             };
         panel.display = if show { Display::Flex } else { Display::None };

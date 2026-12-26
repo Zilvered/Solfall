@@ -25,6 +25,7 @@ Gather at least 4 wood and 8 stone in addition to the pick materials. Mine the g
 | Context | Controls |
 | --- | --- |
 | Equipment preview | B to start, 1–9 for shortcuts, [ and ] for all 16 types, F to rotate, E to place, Escape to cancel |
+| Installed equipment | Aim at it and press F. Production continues while you inspect it. Escape closes the panel. |
 | Installed hearth | E loads compatible supplies, P pauses or resumes, Z collects output and U returns inputs. Copper takes five seconds per ingot. |
 | Workbench | [ and ] select recipes. E makes a batch using the pack. |
 | Machines | [ and ] select a product. Aim a boiler or firebrick furnace preview at an existing hearth to retrofit it. Q dismantles a station and returns materials. |
@@ -33,7 +34,18 @@ Gather at least 4 wood and 8 stone in addition to the pick materials. Mine the g
 | Research bench | E inserts samples. [ and ] select a study. V starts it. Once all studies finish, V starts the coil order and later reads the trace. |
 | Pack | Tab opens and closes it. Use [ and ] to page through large inventories. |
 
+### Station panel
+
+Click a button or use ↑ and ↓ to pick a row, ← and → to choose an action and Enter to confirm. Page Up and Page Down move between pages. H reveals a hint when available.
+
+* **1 Station** shows the current job, progress, supplies and available controls. At the workbench, use + and − to change the batch size.
+* **2 Inventory** moves one, half or as many items as fit. Hold Shift and drag across compatible stacks to load them. Crates leave picks, pails and water in the pack. Boilers accept water.
+* **3 Routes** shows connected equipment and cargo in transit. Press R here to choose a destination, aim at it and press F to inspect the route before connecting.
+* **4 Research** and **5 Order** appear at the research bench. Check the sample wells, start or cancel a study, inspect the delivery record and take the solar reading here.
+
 ### Saving a shift
+
+Save and load shortcuts close the station panel so you can see the selected slot and any recovery prompts.
 
 F6 saves to the selected manual slot. F7 cycles through the three manual slots and Auto. F9 loads the selected slot, replacing the current session. A fresh launch starts empty, so press F9 to resume slot 1. The automatic slot updates every five minutes of simulation. Saving is asynchronous. Wait for confirmation before exiting.
 
@@ -65,7 +77,7 @@ The [factory simulation](crates/solfall_sim/src/lib.rs) runs independently at 20
 
 The [operator panels](crates/solfall_console/src/lib.rs) expose inventory, machine controls, research, routes and the six-coil order as data and typed actions. Run `cargo test --locked --profile prototype -p solfall_console` to exercise them without starting Bevy. The [opening session](crates/solfall_console/tests/opening.rs) follows the actual buttons from an empty pack to the first completed study.
 
-The [Bevy station screen](src/console_view.rs) renders those panels. Test the bindings with `cargo test --locked --profile prototype -p solfall --lib console_view`. The valley host is responsible for opening the screen, checking reach and clearance, and applying each action. The screen is available to the host as a plugin. It is not yet bound to a key in the valley.
+The [Bevy station screen](src/console_view.rs) renders those panels. The [valley controls](src/shift/workshop/console.rs) apply actions after checking reach and clearance. Run `cargo test --locked --profile prototype -p solfall --lib console_view` for binding tests and `node tools/mcp/console.mjs` with the [development client](tools/mcp/README.md) for the in-game check.
 
 ## Design and art
 

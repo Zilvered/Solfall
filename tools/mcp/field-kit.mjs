@@ -12,7 +12,7 @@ const routes = [
   { Coal: [-7, -24], 'Iron ore': [6, -12], 'Tin ore': [-12, -18] },
 ];
 
-function controls({ step, state }) {
+export function controls({ step, state }) {
   async function press(key) {
     await step(1, [key]);
     return step(3);

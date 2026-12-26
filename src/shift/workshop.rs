@@ -7,6 +7,7 @@ use crate::{
 use bevy::prelude::*;
 use solfall_sim::{Id, Inventory, Item, LinkKind, Recipe, StationKind as Kind, Study};
 
+mod console;
 #[cfg(test)]
 mod tests;
 
@@ -79,6 +80,16 @@ fn point(player: &Player) -> Vec3 {
 }
 
 impl Workshop {
+    pub(super) fn objective(&self) -> Option<&'static str> {
+        if self.placing {
+            Some("Check clearance and material costs")
+        } else if self.source.is_some() {
+            Some("Aim at the receiving station")
+        } else {
+            None
+        }
+    }
+
     fn selected(&self) -> Kind {
         Kind::ALL[self.kind]
     }
@@ -109,7 +120,7 @@ impl Workshop {
         if let Some(id) = self.source {
             let name = works.factory.stations.get(&id)?.kind.name();
             return Some(format!(
-                "From {name}    /    {}\n[  ]   Service     E   Connect     Q   Remove line     Esc   Cancel",
+                "From {name}    /    {}\nF   Inspect     [  ]   Service     E   Connect     Q   Remove line     Esc   Cancel",
                 self.note
             ));
         }
@@ -118,7 +129,7 @@ impl Workshop {
         };
         let f = &works.factory;
         let s = f.stations.get(&id)?;
-        let name = s.kind.name();
+        let name = format!("{}   [F] Panel", s.kind.name());
         let state = f.status(id);
         let mut output = summary(&s.output);
         if !output.is_empty() {
@@ -191,8 +202,9 @@ impl Workshop {
                 } else {
                     ""
                 };
+                let power = if s.paused { "Resume" } else { "Pause" };
                 format!(
-                    "{name}{job}   ·   {state}{output}{load}\n{recipe}E   Feed    Z   Collect    U   Return    P   Pause    X   Line    Q   Remove"
+                    "{name}{job}   ·   {state}{output}{load}\n{recipe}E   Feed    Z   Collect    U   Return    P   {power}    X   Line    Q   Remove"
                 )
             }
         })
@@ -336,9 +348,12 @@ impl Field {
         } else {
             None
         };
-        let hint = if upgrade.is_some() {
+        let hint = if let Some(id) = upgrade {
             plant.preview(None);
-            format!("E   Retrofit hearth    /    {}", bill(kind.upgrade_cost()))
+            match solfall_console::station::retrofit_ready(&self.works.factory.stations[&id]) {
+                Ok(()) => format!("E   Retrofit hearth    /    {}", bill(kind.upgrade_cost())),
+                Err(reason) => reason,
+            }
         } else {
             check.err().unwrap_or_else(|| "Ready to place".to_owned())
         };
