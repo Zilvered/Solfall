@@ -13,7 +13,7 @@ Use Rust and Bevy for a local-first PC game. Separate authoritative production f
 | Industry | Recipes, inventories, energy, fluids, heat, machines and wear | Turning off a pump isolates the right fault. |
 | Transport | Belts, junctions, rails, containers, missions and transits | No loss on a merge, a full station or a reload. |
 | Research | Discoveries, project queue, computation and evidence | A completed batch proves its objective once. |
-| Places | Room checks, building ownership, districts and survival | A missing wall affects one bonus and no machine stock. |
+| Places | Room checks, building ownership, districts and industrial hazards | A missing wall affects one bonus and no machine stock. |
 | Campaign | Stability, messages, ship stages and finale state | A rehearsal can never complete the campaign. |
 | Presentation | Meshes, motion, audio, labels, maps and accessibility | A player can diagnose a jam with sound and color off. |
 
@@ -112,7 +112,7 @@ Propose private sessions for two to four players with a host-owned save. Share r
 
 #### What stays on screen
 
-A small reticle, tool strip, satiety arc, one pinned job and a context card at 85% of the default panel scale. Fade inactive elements. A station card shows name, recipe, last output, missing supply and time to stall. Expand it to a local graph. Retain the cursor location and selected machine when returning from a recipe.
+A small reticle, tool strip, one pinned job and a context card at 85% of the default panel scale. Fade inactive elements. A station card shows name, recipe, last output, missing supply and time to stall. Expand it to a local graph. Retain the cursor location and selected machine when returning from a recipe.
 
 | View | Question it answers | One useful action |
 | --- | --- | --- |

@@ -12,7 +12,7 @@ The [factory simulation milestone](../design/09-technology.md#factory-simulation
 | 001 | Standalone PC game in Bevy and Rust | First-person industrial construction. Engine version remains open. |
 | 002 | Low-poly industrial art | Direction D in the [workshop study](../art/direction/README.md) sets the visual baseline. |
 | 003 | Building comes first | Start empty. Multiple working buildings earn optional bonuses. One factory can finish every mandatory test. |
-| 004 | Survival without required combat | Keep food and farming. Every critical resource has an industrial or cultivated supply route. |
+| 004 | Original survival scope superseded by 022 | Keep the campaign playable without combat. |
 | 005 | Earn research through production | Begin with physical samples at a steam-age bench. Track actual outcomes and keep hints opt-in. |
 | 006 | Departure ends the campaign | The final objective is to cross the boundary of Sol. The emergency begins by player choice. |
 | 007 | Planning before implementation | Keep design work independent of the engine toolchain until development is requested. |
@@ -30,3 +30,4 @@ The [factory simulation milestone](../design/09-technology.md#factory-simulation
 | 019 | First Early Access finish at automated LV (Option C) | Build two working production lines feeding an automated assembly order. Keep the world open afterward. Petroleum and the first MV distillery follow in a later update. |
 | 020 | Low-end PC support is a core design requirement | Players on older hardware should be able to grow the same factories. Scale visual detail while preserving production, timing and readable controls. Test each milestone against the [performance targets](../design/09-technology.md#low-end-pc-support) before publishing hardware claims. |
 | 021 | Keep Solfall as the permanent internal name | The public title and artwork may change. Preserve repository, build and save identifiers so a rebrand leaves players' worlds and development tools intact. Follow the [branding plan](../design/09-technology.md#public-branding). |
+| 022 | [Primitive Industry](../design/01-life-on-earth.md#primitive-industry) replaces personal survival | Let players focus on construction and production without hunger, eating or upkeep penalties. Keep industrial hazards and require a farm-free path through departure. Reserve [industrial agriculture](../design/resource-atlas.md#optional-industrial-agriculture) for an optional later update. |

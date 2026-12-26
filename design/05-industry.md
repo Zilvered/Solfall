@@ -18,7 +18,7 @@ Trial a shallow copper reserve of 7,200 units feeding a 12/min drill for ten ope
 
 #### Hand tools and extraction
 
-Loose chips lead to a vein face. A hand lens shows the mineral, host rock, tool grade and direction of the richest sample. A held survey action highlights connected matching faces up to 64 units including the first. A release extracts only the amount the tool can afford. Charge wear and hunger for actual work. Never sweep up a machine, a pipe or a foundation.
+Loose chips lead to a vein face. A hand lens shows the mineral, host rock, tool grade and direction of the richest sample. A held survey action highlights connected matching faces up to 64 units including the first. A release extracts only the amount the tool can afford. Charge tool wear for actual work. Never sweep up a machine, a pipe or a foundation.
 
 #### Three mining economies
 
@@ -158,12 +158,12 @@ Moving a machine intact preserves the asset. Scrapping it destroys its identity.
 
 #### Design out mandatory combat
 
-Supply each engineering function through cultivation, extraction or manufacturing. The first batch must be affordable using existing equipment.
+Supply each engineering function through gathering, extraction or manufacturing. The first batch must be affordable using existing equipment.
 
 | Required function | Standalone function and first batch | Later route |
 | --- | --- | --- |
-| Cord, seals and vanes | Flax cord, laminated bark and spring grass vanes at the hand bench. | Weave fiber rolls and stamp reinforced seals. |
-| Fertilizer and adhesive | Mill phosphate rock for fertilizer. Heat tree resin for binder. | Mineral separation and polymer adhesive. |
+| Cord, seals and vanes | Wild fiber cord, laminated bark and spring grass vanes at the hand bench. | Weave fiber rolls and stamp reinforced seals. |
+| Adhesive | Heat tree resin for binder. | Mineral separation and polymer adhesive. |
 | Pressure and catalysis | Use a manufactured pressure cartridge or a sealed catalyst cassette. | Recover spent cases in a press. |
 | LV phase bead | Press two quartz blanks and one conductive coil into a phase bead using an LV press. | A crystal line grows batches with a reusable seed. |
 | MV focusing lens | Fire a ceramic sleeve in a steam kiln. Fit a phase bead, sleeve and etched glass in an MV assembler for a focusing lens. | Deposit tuned lenses on a wafer line. |
@@ -176,7 +176,7 @@ An HV magnetic press makes a stabilized core from four ferrite tiles and two wou
 
 #### Pass condition
 
-On a fresh save, use only farming, mining, machinery and observation. Build each first field generator and make its first dependent part. Disable random loot and trading in the test. A creature can improve a view, pollinate crops or add an archive entry. Required seeds also have a self-pollinating route.
+On a fresh save, use only gathering, mining, machinery and observation. Build each first field generator and make its first dependent part. Disable random loot and trading in the test. Disable agriculture too. Wildlife observations can add archive entries.
 
 ### Throughput without millions of objects
 

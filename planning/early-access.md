@@ -20,7 +20,7 @@ Use progress evidence and optional hints. Never block machine operation until a 
 
 | Target | What changes in the world | Completion evidence |
 | --- | --- | --- |
-| 0–15 min | Gather branches, stone and food. Choose a building site. Smelt copper, tin and iron in two hearths | Make 16 bronze and keep one raw copper |
+| 0–15 min | Gather branches, stone and fiber. Choose a building site. Smelt copper, tin and iron in two hearths | Make 16 bronze and keep one raw copper |
 | 15–30 min | Convert a hearth into a boiler and run the first steam crusher | Collect two copper ingots from the same ore |
 | 30–90 min | Automate water, study samples, forge steel, draw wire and insulate cable | Complete four Steam studies, produce steel and wire |
 | 90–150 min | Fit the turbine and bender. Preserve the first plate as a numbered sign if desired | One electrically formed steel plate. The demo can stop here |
@@ -37,8 +37,8 @@ Treat 6–8 hours as a hypothesis to test. If a good factory finishes in four ho
 | Platform | Windows PC, single-player, offline, first person, keyboard and mouse | Networking, consoles, account services |
 | World | One bounded river valley. Trial 1 × 1 km with a river bend, wooded ridge and exposed ore bluff. Start from one proven terrain layout. Offer three validated resource layouts through the seed menu | Full terrain generator, five selectable sizes, weather simulation, distant planets |
 | Ground | Walk, sprint, jump, clear brush, snap foundation supports over uneven ground, mine visible outcrops | Free terrain sculpting, deep drilling, giant animated quarries |
-| Survival | Hunger, berries and a replantable root crop. No combat, animal requirement, spoilage or death spiral. At zero satiety walking and gathering still work | Wildlife simulation, nutrition trees, automated agriculture |
-| Harvest | Wood, plant fiber, resin, stone, clay, sand, coal, copper, tin, iron, fresh water and the two foods. Basic pick, hammer and pail. Group mining up to 64 connected visible units with tool and hunger costs | Variable grade, rare earths, geological surveying, washing and tailings |
+| Primitive Industry | Hand tools, construction and metallurgy. No personal survival needs or mandatory combat | [Optional industrial agriculture](../design/resource-atlas.md#optional-industrial-agriculture) after Early Access |
+| Harvest | Wood, plant fiber, resin, stone, clay, sand, coal, copper, tin, iron and fresh water. Basic pick, hammer and pail. Group mining up to 64 connected visible units with tool wear | Variable grade, rare earths, geological surveying, washing and tailings |
 | Building | Twelve shapes listed below, snap placement, rotate, repeat, dismantle and recover materials. One building or several. No mandatory enclosure | Blueprint editor, district rating simulation, drone construction |
 | Machines | Twelve functional stations below. Place complete units and expose fixed labeled ports. One hearth conversion demonstrates a retrofit | Custom internals, experimental alloys, heat simulation, giant multiblocks |
 | Item routes | One 30-item/min belt with short inclines, crate, round-robin splitter and fair merger. Automatic insertion and extraction at compatible ports. Stop on full output | Filters, high-speed tiers, loaders, trains, trucks and digital stock systems |
@@ -69,7 +69,7 @@ Foundation with automatic supports, floor, solid wall, window wall, doorway with
 | 11. LV drill | Extract directly from a marked finite deposit and stop on full output |
 | 12. LV assembler | Combine belt-fed ingredients for repeatable kits, sample batches and instrument coils |
 
-The shore intake, crates, crop bed, belts, junctions, cable and pipe are additional placeable objects. The station count measures functional machine designs. Share a frame, panel, port conventions and interaction controls across machinery. Aim for readable moving parts on the crusher, hammer, wiremill and turbine first.
+The shore intake, crates, belts, junctions, cable and pipe are additional placeable objects. The station count measures functional machine designs. Share a frame, panel, port conventions and interaction controls across machinery. Aim for readable moving parts on the crusher, hammer, wiremill and turbine first.
 
 ## Research with no circular unlocks
 

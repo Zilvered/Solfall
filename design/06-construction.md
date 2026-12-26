@@ -142,7 +142,7 @@ A five-star HV shop receives 15%. Six independent buildings add four points. Rou
 
 #### One possible walk through the site
 
-From the west bank, a path passes a kitchen garden and the first boiler, then drops into the covered maintenance trench. Pipes run east under a bridge alongside the footpath. The next hatch opens inside the steelworks. The hot side faces the quarry. The quiet side faces the river and a loading shed. The train runs along the far bank with room for a turning loop.
+From the west bank, a path passes a tool shed and the first boiler, then drops into the covered maintenance trench. Pipes run east under a bridge alongside the footpath. The next hatch opens inside the steelworks. The hot side faces the quarry. The quiet side faces the river and a loading shed. The train runs along the far bank with room for a turning loop.
 
 North of the bridge, the chemistry hall shares a return line with the refinery. The electronics shop sits across a courtyard. A glazed gallery gives a view into its filtered room. A research building overlooks the first house. Preserve a clear strip to the ridge for a future elevator and surface freight terminal.
 

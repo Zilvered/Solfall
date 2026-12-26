@@ -62,13 +62,13 @@ A player can first meet a milestone with one queued service per origin. Expansio
 | Project | Tier | Stage gates and lasting effect |
 | --- | --- | --- |
 | I   Orbital elevator | ZPM | Ground terminal, orbital anchor, 128 tether segments, transport and commissioning. Link Earth and orbit for freight, power and passengers. |
-| II   Preservation Vault | UV | Register agriculture, plants, wildlife, scientific records and a representative machine set per age. Make rare wildlife optional and scans non-destructive. |
+| II   Preservation Vault | UV | Register wild plant surveys, wildlife, scientific records and a representative machine set per age. Make rare wildlife optional and scans non-destructive. |
 | III   Orbital Megafactory | UV | Backbone, energy, work modules, storage, construction systems, research, activation. Produce ship and satellite parts in bulk. |
 | IV   Dyson swarm | UHV | Survey, manufacture, deploy and receive. Reach 64 active collectors and find the remains of the old swarm. |
 | V   Interstellar telescope | UHV | Connect four outer planet stations, deep-space platform and analysis center. Separate historical evidence from current conditions. |
 | VI   Stellar energy network | UEV | Reach 256 collectors and distribute shared power through regional relays with reserve priorities. |
 | VII   Helios engine | UEV | Build an orbital test lab and certify stability, duration, energy, shielding and navigation. Fly MK1 on Pathfinder. |
-| VIII   Genesis Archive | UEV | Prepare transportable stores for agriculture, wildlife, industrial equipment, knowledge and personal records. Credit all prior deposits. |
+| VIII   Genesis Archive | UEV | Prepare transportable stores for botanical samples, wildlife, industrial equipment, knowledge and personal records. Credit all prior deposits. |
 
 #### Building in view
 
