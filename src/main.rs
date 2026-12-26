@@ -225,6 +225,8 @@ fn setup(mut commands: Commands, graphics: Res<Graphics>, valley: Option<Res<val
 #[derive(bevy::ecs::system::SystemParam)]
 struct PlayerInput<'w, 's> {
     console: Option<ResMut<'w, solfall::console_view::ConsoleView>>,
+    guide: Option<ResMut<'w, shift::guide::Guide>>,
+    saves: Option<Res<'w, shift::saves::Report>>,
     keys: Res<'w, ButtonInput<KeyCode>>,
     mouse: Res<'w, AccumulatedMouseMotion>,
     focus: EventReader<'w, 's, bevy::window::WindowFocused>,
@@ -253,13 +255,26 @@ fn controls(
     }
     let lost_focus = input.focus.read().any(|e| !e.focused);
     let in_console = input.console.as_ref().is_some_and(|view| view.is_open());
-    if window.visible && (!window.focused || lost_focus) {
+    let unfocused = window.visible && (!window.focused || lost_focus);
+    let guide_input = input.guide.as_mut().is_some_and(|guide| {
+        shift::guide::input(
+            guide,
+            keys,
+            input.field.as_deref(),
+            !unfocused
+                && !s.paused
+                && !s.pack
+                && !in_console
+                && input.saves.as_ref().is_none_or(|r| r.recovery == 0),
+        )
+    });
+    if unfocused {
         if let Some(view) = input.console.as_mut() {
             view.close();
         }
         s.pack = false;
         s.paused = true;
-    } else if !in_console {
+    } else if !in_console && !guide_input {
         let cancel_tool = !s.paused
             && !s.pack
             && keys.just_pressed(Escape)
@@ -297,7 +312,7 @@ fn controls(
         };
         s.reset = false;
     }
-    let menu = s.paused || s.pack || in_console;
+    let menu = s.paused || s.pack || in_console || input.guide.as_ref().is_some_and(|g| g.open);
     let mode = if menu {
         CursorGrabMode::None
     } else {

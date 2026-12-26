@@ -49,6 +49,12 @@ pub(super) fn install(app: &mut App) {
     let Some(port) = port.filter(|n| *n >= 1024 && token.len() >= 32) else {
         std::process::exit(2);
     };
+    // Test the minimum playable layout after Windows applies its startup DPI.
+    if std::env::var("SOLFALL_MCP_SMALL").as_deref() == Ok("1") {
+        app.add_systems(Startup, |mut window: Single<&mut Window>| {
+            window.resolution.set(800., 500.);
+        });
+    }
     app.insert_resource(Driver {
         token,
         last_contact: Instant::now(),
@@ -96,6 +102,7 @@ fn allow_only_test_method(app: &mut App) {
 #[derive(bevy::ecs::system::SystemParam)]
 struct View<'w, 's> {
     console: Option<Res<'w, solfall::console_view::ConsoleView>>,
+    guide: Option<Res<'w, shift::guide::Guide>>,
     field: Option<Res<'w, shift::Field>>,
     site: Option<Res<'w, site::Site>>,
     saves: Option<Res<'w, shift::saves::Report>>,
@@ -118,6 +125,9 @@ fn key(name: &str) -> BrpResult<KeyCode> {
     Ok(match name {
         "W" => KeyW,
         "Tab" => Tab,
+        "J" => KeyJ,
+        "Home" => Home,
+        "Backspace" => Backspace,
         "E" => KeyE,
         "G" => KeyG,
         "C" => KeyC,
@@ -226,6 +236,7 @@ fn request(
         .map(|node| node.position.xz().to_array());
     Ok(json!({
         "pack": s.pack,
+        "guide": view.guide.as_deref().map(shift::guide::Guide::report),
         "console":view.console.as_ref().map(|v|json!({"open":v.is_open(),"tab":v.tab().map(|t|format!("{t:?}")),"row":v.row(),"notice":v.notice(),"hint":v.hint(),"id":v.id()})),
         "field": view.field.as_deref().map(shift::Field::report),
         "site": view.site.as_deref().zip(view.field.as_deref()).map(|(site,field)|field.site_report(site)),

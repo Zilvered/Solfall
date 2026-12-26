@@ -1,0 +1,328 @@
+//! Optional guidance for the first workshop. All values come from the live valley.
+mod compass;
+mod navigation;
+mod panel;
+mod steps;
+#[cfg(test)]
+mod tests;
+
+use super::{Field, Gameplay, Player, Session, Target, Valley};
+use bevy::prelude::*;
+use solfall_sim::{Id, Item, StationKind};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Destination {
+    Resource(Item),
+    Station(StationKind),
+    Unit(Id),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Fix {
+    name: String,
+    position: Vec3,
+    meters: f32,
+    turn: f32,
+    bearing: &'static str,
+    pitch: f32,
+    target: Target,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Cost {
+    item: Item,
+    have: u32,
+    need: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Entry {
+    title: &'static str,
+    action: String,
+    detail: String,
+    costs: Vec<Cost>,
+    targets: Vec<Destination>,
+    done: bool,
+}
+
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Choice {
+    Select(usize),
+    Prev,
+    Next,
+    Goal,
+    Track,
+    Clear,
+    Close,
+}
+
+#[derive(Resource, Default)]
+pub(crate) struct Guide {
+    pub(crate) open: bool,
+    entries: Vec<Entry>,
+    selected: usize,
+    goal: usize,
+    focus: usize,
+    preview: Option<Fix>,
+    pin: Option<Destination>,
+    route: Option<Fix>,
+    show_compass: bool,
+    aimed: bool,
+    click: Option<Choice>,
+    opening: bool,
+    closing: bool,
+}
+
+pub(super) fn install(app: &mut App) {
+    app.init_resource::<Guide>();
+    panel::install(app);
+    compass::install(app);
+}
+
+impl Guide {
+    pub(super) fn owns_input(&self) -> bool {
+        self.open || self.closing
+    }
+
+    fn destination(&self) -> Option<Destination> {
+        self.entries
+            .get(self.selected)?
+            .targets
+            .get(self.focus)
+            .copied()
+    }
+
+    fn select(&mut self, index: usize) {
+        if index < self.entries.len() {
+            self.selected = index;
+            self.focus = 0;
+        }
+    }
+
+    fn close(&mut self) {
+        self.open = false;
+        self.opening = false;
+        self.closing = true;
+        self.click = None;
+        self.preview = None;
+    }
+
+    fn choose(&mut self, choice: Choice) {
+        match choice {
+            Choice::Select(index) => self.select(index),
+            Choice::Goal => self.select(self.goal),
+            Choice::Prev | Choice::Next => {
+                let Some(entry) = self.entries.get(self.selected) else {
+                    return;
+                };
+                let n = entry.targets.len().max(1);
+                let step = if choice == Choice::Next { 1 } else { n - 1 };
+                self.focus = (self.focus + step) % n;
+            }
+            Choice::Clear => {
+                self.pin = None;
+                self.route = None;
+            }
+            Choice::Track => {
+                if self.preview.is_some()
+                    && let Some(pin) = self.destination()
+                {
+                    self.pin = Some(pin);
+                    self.route = self.preview.take();
+                    self.close();
+                }
+            }
+            Choice::Close => self.close(),
+        }
+    }
+
+    fn keyboard(&self, keys: &ButtonInput<KeyCode>) -> Option<Choice> {
+        use KeyCode::*;
+        let count = self.entries.len().max(1);
+        if keys.any_just_pressed([KeyJ, Escape]) {
+            Some(Choice::Close)
+        } else if keys.just_pressed(Home) {
+            Some(Choice::Goal)
+        } else if keys.just_pressed(ArrowDown) {
+            Some(Choice::Select((self.selected + 1) % count))
+        } else if keys.just_pressed(ArrowUp) {
+            Some(Choice::Select((self.selected + count - 1) % count))
+        } else if keys.just_pressed(ArrowLeft) {
+            Some(Choice::Prev)
+        } else if keys.just_pressed(ArrowRight) {
+            Some(Choice::Next)
+        } else if keys.just_pressed(Backspace) {
+            Some(Choice::Clear)
+        } else if keys.any_just_pressed([Enter, NumpadEnter]) {
+            Some(Choice::Track)
+        } else {
+            None
+        }
+    }
+
+    fn rebuild(&mut self, field: &Field) {
+        let old_target = self.destination();
+        let entries = steps::entries(field);
+        self.goal = steps::goal(field, &entries);
+        self.entries = entries;
+        if self.opening || self.selected >= self.entries.len() {
+            self.select(self.goal);
+            self.opening = false;
+        } else if let Some(entry) = self.entries.get(self.selected) {
+            self.focus = entry
+                .targets
+                .iter()
+                .position(|d| Some(*d) == old_target)
+                .unwrap_or(0);
+        }
+    }
+}
+
+/// Runs inside the regular control pass so that mouse capture, movement, and
+/// menu keys all see the same owner. Consume the closing frame as well.
+pub(crate) fn input(
+    guide: &mut ResMut<Guide>,
+    keys: &ButtonInput<KeyCode>,
+    field: Option<&Field>,
+    allowed: bool,
+) -> bool {
+    use KeyCode::*;
+    if guide.closing {
+        guide.closing = false;
+    }
+    let checkpoint = keys.any_just_pressed([F6, F7, F9, F10]);
+    if guide.open {
+        if !allowed || checkpoint {
+            guide.close();
+        } else if let Some(choice) = guide.keyboard(keys).or(guide.click) {
+            guide.click = None;
+            guide.choose(choice);
+        }
+        return true;
+    }
+    if !allowed || checkpoint || !keys.just_pressed(KeyJ) {
+        return false;
+    }
+    let Some(field) = field else { return false };
+    if field.build.active() || field.workshop.objective().is_some() {
+        return false;
+    }
+    guide.open = true;
+    guide.opening = true;
+    guide.click = None;
+    true
+}
+
+#[derive(Default)]
+pub(super) struct Refresh {
+    restores: u64,
+    book_tick: u64,
+    route_tick: u64,
+    route_feet: Vec3,
+    last_pin: Option<Destination>,
+    preview: Option<Destination>,
+    revision: u64,
+}
+
+/// Run after saves and player actions. A loaded valley may reuse station and
+/// resource IDs from the old world. Neither pins nor clicks cross that boundary.
+pub(super) fn update(
+    mut guide: ResMut<Guide>,
+    mut last: Local<Refresh>,
+    session: Res<Session>,
+    player: Res<Player>,
+    (field, valley): (Res<Field>, Res<Valley>),
+    console: Res<solfall::console_view::ConsoleView>,
+    saves: Option<Res<super::saves::Report>>,
+) {
+    let recovered = saves.as_ref().is_some_and(|s| s.recovery != 0);
+    let restores = saves.as_ref().map_or(0, |s| s.restores);
+    if restores != last.restores {
+        *last = Refresh {
+            restores,
+            ..default()
+        };
+        *guide = Guide::default();
+        return;
+    }
+    let blocked = session.pack || session.paused || console.is_open() || recovered;
+    if blocked && guide.open {
+        guide.close();
+    }
+    let show = guide.pin.is_some()
+        && !session.debug
+        && !blocked
+        && !guide.open
+        && !field.build.active()
+        && field.workshop.objective().is_none();
+    if show != guide.show_compass {
+        guide.show_compass = show;
+    }
+    if !guide.open && !show {
+        return;
+    }
+    let tick = field.works.factory.ticks;
+    let changed = last.revision != field.revision;
+    last.revision = field.revision;
+    if guide.open {
+        let rebuild = guide.opening || changed || tick.saturating_sub(last.book_tick) >= 10;
+        if rebuild {
+            guide.rebuild(&field);
+            last.book_tick = tick;
+        }
+        let next = guide.destination();
+        if rebuild || next != last.preview {
+            guide.preview = next.and_then(|d| navigation::locate(d, &field, &valley, &player));
+            last.preview = next;
+        }
+    }
+    if let Some(pin) = guide.pin
+        && show
+    {
+        let moved = player.motion.feet.distance_squared(last.route_feet) > 0.01;
+        if last.last_pin != Some(pin)
+            || guide.closing
+            || changed
+            || tick.saturating_sub(last.route_tick) >= if moved { 5 } else { 20 }
+        {
+            guide.route = navigation::locate(pin, &field, &valley, &player);
+            last.last_pin = Some(pin);
+            last.route_tick = tick;
+            last.route_feet = player.motion.feet;
+        }
+        if let Some(fix) = guide.route.as_mut() {
+            navigation::orient(fix, &player);
+        }
+        guide.aimed = guide
+            .route
+            .as_ref()
+            .is_some_and(|fix| fix.target == field.target);
+    }
+}
+
+#[cfg(feature = "dev-mcp")]
+impl Guide {
+    pub(crate) fn report(&self) -> serde_json::Value {
+        use serde_json::json;
+        let mark = |f: &Fix| {
+            json!({
+                "name":f.name, "position":f.position.to_array(), "meters":f.meters,
+                "turn":f.turn, "pitch":f.pitch, "bearing":f.bearing
+            })
+        };
+        let entry = self.entries.get(self.selected);
+        let costs = entry
+            .into_iter()
+            .flat_map(|e| &e.costs)
+            .map(|c| json!({"item":c.item.name(), "have":c.have, "need":c.need}))
+            .collect::<Vec<_>>();
+        json!({
+            "open": self.open, "selected": self.selected, "goal": self.goal,
+            "focus": self.focus, "title": entry.map(|e| e.title),
+            "action": entry.map(|e| &e.action), "costs": costs,
+            "preview": self.preview.as_ref().map(mark), "route": self.route.as_ref().map(mark),
+            "tracked": self.pin.is_some(), "aimed": self.show_compass && self.aimed,
+            "visible": self.show_compass
+        })
+    }
+}

@@ -1,0 +1,903 @@
+//! Read the current workshop, including loaded stock, without advancing it.
+//! Only the simulation can certify that two collected ingots came from one ore.
+use super::*;
+use Destination::{Resource, Station, Unit};
+use solfall_sim::{
+    Bill, Factory, LinkKind, Recipe, Station as Machine,
+    StationKind::{Boiler, Crusher, Hearth, Workbench},
+    StationState,
+};
+
+fn bill(f: &Factory, items: Bill, batches: u32) -> Vec<Cost> {
+    items
+        .iter()
+        .map(|&(item, n)| Cost {
+            item,
+            have: f.inventory.get(item),
+            need: n * batches,
+        })
+        .collect()
+}
+
+fn missing(costs: &[Cost]) -> Option<(Item, u32)> {
+    costs
+        .iter()
+        .find(|c| c.have < c.need)
+        .map(|c| (c.item, c.need - c.have))
+}
+
+fn pick(field: &Field) -> Entry {
+    let f = &field.works.factory;
+    let mut costs = bill(f, Recipe::Pick.inputs(), 1);
+    costs.sort_by_key(|c| c.item != Item::Wood);
+    let done = f.inventory.get(Item::Pick) > 0;
+    let action = if done {
+        format!(
+            "Stone pick ready · {} uses left",
+            super::super::PICK_USES - field.wear
+        )
+    } else {
+        match missing(&costs) {
+            Some((Item::Wood, n)) => format!("Gather {n} more wood from fallen branches."),
+            Some((Item::Stone, n)) => format!("Gather {n} more stone from loose rocks."),
+            Some((_, n)) => format!("Gather {n} more fiber from tall grass."),
+            None => "Open the pack with Tab and press 1 to make a stone pick.".into(),
+        }
+    };
+    let mut targets = Vec::new();
+    for short in [true, false] {
+        targets.extend(
+            costs
+                .iter()
+                .filter(|c| (c.have < c.need) == short)
+                .map(|c| Resource(c.item)),
+        );
+    }
+    Entry {
+        title: "Stone pick",
+        action,
+        done,
+        costs,
+        targets,
+        detail: if field.can_sprint() {
+            "E gathers · G takes a batch · Tab opens the pack".into()
+        } else {
+            "E still gathers. Eat berries or roots with C before using G.".into()
+        },
+    }
+}
+
+fn needs_pick(item: Item) -> bool {
+    matches!(
+        item,
+        Item::RawCopper | Item::RawTin | Item::RawIron | Item::Coal
+    )
+}
+
+fn station(f: &Factory, kind: StationKind) -> Option<&Machine> {
+    f.stations.values().find(|s| s.kind == kind)
+}
+
+fn build(f: &Factory, kind: StationKind) -> Entry {
+    let existing = station(f, kind);
+    // Preserve a working hearth to smelt the two crushed halves.
+    let spare = if kind == Boiler
+        && f.stations
+            .values()
+            .filter(|s| s.kind == Hearth)
+            .nth(1)
+            .is_some()
+    {
+        f.stations
+            .values()
+            .filter(|s| s.kind == Hearth && s.fraction() == 0.)
+            .min_by_key(|s| (!s.input.is_empty(), !s.output.is_empty(), s.smelts_left()))
+    } else {
+        None
+    };
+    let costs = bill(
+        f,
+        if spare.is_some() {
+            kind.upgrade_cost()
+        } else {
+            kind.cost()
+        },
+        1,
+    );
+    let (detail, shortcut) = match kind {
+        Workbench => (
+            "Select recipes with [ ] at the bench. E makes one batch.",
+            1,
+        ),
+        Hearth => (
+            "Fuel it with coal, charcoal or wood. Keep a hearth for the copper trial.",
+            2,
+        ),
+        Boiler => (
+            "Keep a hearth for smelting. Build the boiler near a clear crusher site.",
+            3,
+        ),
+        Crusher => ("A short run to the boiler saves bronze pipe.", 4),
+        _ => unreachable!("only starter stations"),
+    };
+    let (action, targets) = if existing.is_some() {
+        (
+            format!(
+                "{} installed. Aim at it and press F to inspect.",
+                kind.name()
+            ),
+            vec![Station(kind)],
+        )
+    } else if let Some((item, n)) = missing(&costs) {
+        if let Some(stock) = collect(f, item) {
+            stock
+        } else if item == Item::Bronze {
+            (
+                format!("Cast {n} more bronze and collect it with Z."),
+                vec![Station(Hearth), Station(Workbench)],
+            )
+        } else {
+            (
+                format!(
+                    "Gather {n} more {} for the {}.",
+                    item.name().to_lowercase(),
+                    kind.name().to_lowercase()
+                ),
+                vec![Resource(item)],
+            )
+        }
+    } else if let Some(s) = spare {
+        (
+            "B then 3 · Aim at the spare hearth and press E to retrofit.".into(),
+            vec![Unit(s.id)],
+        )
+    } else {
+        (
+            format!("B then {shortcut} · Aim at clear ground and press E to place."),
+            vec![],
+        )
+    };
+    Entry {
+        title: kind.name(),
+        action,
+        detail: detail.into(),
+        costs,
+        targets,
+        done: existing.is_some(),
+    }
+}
+
+fn loaded(f: &Factory, item: Item) -> u32 {
+    f.stations
+        .values()
+        .filter(|s| s.kind == Hearth)
+        .fold(f.inventory.get(item), |n, s| {
+            n.saturating_add(s.input.get(item))
+        })
+}
+
+fn available(f: &Factory, item: Item) -> u32 {
+    f.stations.values().fold(f.inventory.get(item), |n, s| {
+        n.saturating_add(s.output.get(item))
+    })
+}
+
+fn collect(f: &Factory, item: Item) -> Option<(String, Vec<Destination>)> {
+    let s = f.stations.values().find(|s| s.output.get(item) > 0)?;
+    Some((
+        format!(
+            "Z · Collect {} {} from the {}.",
+            s.output.get(item),
+            item.name(),
+            s.kind.name().to_lowercase()
+        ),
+        vec![Unit(s.id)],
+    ))
+}
+
+fn stopped(s: &Machine) -> Option<&'static str> {
+    if s.paused {
+        Some("P · Resume this machine.")
+    } else if s.blocked_vent {
+        Some("Clear the space above the blocked vent.")
+    } else {
+        None
+    }
+}
+
+fn smelt(f: &Factory, title: &'static str, r: Recipe, goal: u32) -> Entry {
+    let (product, yield_count) = r.output();
+    let (item, qty) = r.inputs()[0];
+    let trial = r == Recipe::SmeltCrushed;
+    let pack = if trial { 0 } else { f.inventory.get(product) };
+    let ready = if trial { 0 } else { available(f, product) };
+    let need = goal.saturating_sub(ready).div_ceil(yield_count) * qty;
+    let have = loaded(f, item);
+    let hearth = f
+        .stations
+        .values()
+        .filter(|s| s.kind == Hearth)
+        .max_by_key(|s| {
+            (
+                s.input.get(item) > 0,
+                stopped(s).is_none(),
+                s.fraction() == 0.,
+                s.recipe == Some(r),
+            )
+        });
+    let mut entry = Entry {
+        title,
+        done: pack >= goal,
+        action: format!("{} supplied.", product.name()),
+        detail: format!(
+            "{} · {} s each · [ ] select · E feed · Z collect",
+            r.name(),
+            r.seconds()
+        ),
+        costs: vec![
+            Cost {
+                item: product,
+                have: pack,
+                need: goal,
+            },
+            Cost { item, have, need },
+        ],
+        targets: vec![Station(Hearth)],
+    };
+    if trial {
+        entry.costs.remove(0);
+    }
+    if entry.done {
+        return entry;
+    }
+    if !trial && let Some((action, targets)) = collect(f, product) {
+        entry.action = action;
+        entry.targets = targets;
+        return entry;
+    }
+    let Some(s) = hearth else {
+        entry.action = "B then 2 · Place a hearth on clear ground with E.".into();
+        entry.targets = vec![Resource(Item::Stone)];
+        if needs_pick(item) {
+            entry.targets.push(Resource(item))
+        }
+        return entry;
+    };
+    entry.targets = vec![Unit(s.id)];
+    let fuel = [Item::Coal, Item::Charcoal, Item::Wood];
+    let fueled = s.smelts_left() > 0 || fuel.iter().any(|&i| s.input.get(i) > 0);
+    let stocked = fuel.iter().any(|&i| f.inventory.get(i) > 0);
+    if have == 0 {
+        if let Some((action, targets)) = collect(f, item) {
+            entry.action = action;
+            entry.targets = targets;
+        } else if r == Recipe::Bronze {
+            entry.action = "At the workbench, select Blend bronze with [ ] and press E.".into();
+            entry.targets.insert(0, Station(Workbench));
+        } else if r == Recipe::SmeltCrushed {
+            entry.action = "Collect the crushed pair from the steam crusher with Z.".into();
+            entry.targets.insert(0, Station(Crusher));
+        } else {
+            entry.action = match item {
+                Item::RawCopper => format!(
+                    "Mine {need} copper ore from green seams. Save one extra for the crusher."
+                ),
+                Item::RawTin => format!("Mine {need} tin ore from the pale spikes on gray rock."),
+                _ => format!("Mine {need} iron ore from the rust-red seams."),
+            };
+            entry.targets.insert(0, Resource(item));
+        }
+    } else if let Some(reason) = stopped(s) {
+        entry.action = reason.into();
+    } else if s.recipe != Some(r) && s.fraction() > 0. {
+        entry.action =
+            "Finish the current batch or return its inputs with U before switching.".into();
+    } else if !fueled && !stocked {
+        entry.action = "Gather coal or wood for the hearth, then press E to feed it.".into();
+        entry.targets = vec![Resource(Item::Coal), Resource(Item::Wood), Unit(s.id)];
+        if f.inventory.get(Item::Pick) == 0 {
+            entry.targets.swap(0, 1)
+        }
+    } else if s.input.get(item) > 0 && fueled {
+        entry.action = format!(
+            "{} loaded · {}% through this batch · Collect with Z.",
+            s.input.get(item),
+            (s.fraction() * 100.) as u32
+        );
+    } else if s.recipe != Some(r) {
+        entry.action = format!("[ ] Select {} at the hearth, then press E.", r.name());
+    } else {
+        entry.action = "E feeds the hearth. Use F then 2 to load exact amounts.".into();
+    }
+    if needs_pick(item) && !entry.targets.contains(&Resource(item)) {
+        entry.targets.push(Resource(item));
+    }
+    entry
+}
+
+// The unfinished utility line determines how much bronze is still useful.
+// A built machine has already paid its bill. An unplaced route budgets one
+// batch of pipe until both station tiles give an exact route length.
+struct Steam<'a> {
+    boiler: Option<&'a Machine>,
+    crusher: Option<&'a Machine>,
+    sections: u32,
+}
+
+impl<'a> Steam<'a> {
+    fn read(f: &'a Factory) -> Self {
+        if let Some(link) = f
+            .links
+            .iter()
+            .find(|l| l.kind == LinkKind::Steam && f.stations[&l.to].kind == Crusher)
+        {
+            return Self {
+                boiler: f.stations.get(&link.from),
+                crusher: f.stations.get(&link.to),
+                sections: 0,
+            };
+        }
+        let boiler = station(f, Boiler);
+        let crusher = station(f, Crusher);
+        let sections = boiler
+            .zip(crusher)
+            .and_then(|(b, c)| f.link_cost(b.id, c.id, LinkKind::Steam).ok())
+            .map_or(1, |(_, n)| n);
+        Self {
+            boiler,
+            crusher,
+            sections,
+        }
+    }
+
+    fn pipe_batches(&self, f: &Factory) -> u32 {
+        self.sections
+            .saturating_sub(f.inventory.get(Item::Pipe))
+            .div_ceil(Recipe::Pipe.output().1)
+    }
+
+    fn bronze(&self, f: &Factory) -> u32 {
+        let count = |items: Bill| {
+            items
+                .iter()
+                .find(|(i, _)| *i == Item::Bronze)
+                .map_or(0, |&(_, n)| n)
+        };
+        let boiler = if self.boiler.is_none() {
+            count(Boiler.cost())
+        } else {
+            0
+        };
+        let crusher = if self.crusher.is_none() {
+            count(Crusher.cost())
+        } else {
+            0
+        };
+        boiler + crusher + self.pipe_batches(f) * count(Recipe::Pipe.inputs())
+    }
+
+    fn boiler_step(&self, f: &Factory) -> Entry {
+        let Some(s) = self.boiler else {
+            return build(f, Boiler);
+        };
+        let (state, status) = f.status_detail(s.id);
+        let mut e = Entry {
+            title: Boiler.name(),
+            action: status,
+            detail: "E loads water and fuel. Build the crusher while the boiler heats.".into(),
+            costs: vec![],
+            targets: vec![Unit(s.id)],
+            done: matches!(
+                state,
+                StationState::Running | StationState::Ready | StationState::Warming
+            ),
+        };
+        if let Some(reason) = stopped(s) {
+            e.action = reason.into();
+        } else if state == StationState::NeedsService {
+            let water = s.water_litres() <= 0.;
+            let item = if water { Item::Water } else { Item::Coal };
+            if water
+                || ![Item::Coal, Item::Charcoal, Item::Wood]
+                    .iter()
+                    .any(|&i| f.inventory.get(i) > 0)
+            {
+                e.costs.push(Cost {
+                    item,
+                    have: f.inventory.get(item),
+                    need: 1,
+                });
+                if f.inventory.get(item) == 0 {
+                    e.targets.insert(0, Resource(item));
+                    if !water && f.inventory.get(Item::Pick) == 0 {
+                        e.targets.insert(0, Resource(Item::Wood));
+                        e.costs.clear();
+                    }
+                }
+            }
+            e.detail = if water {
+                "Fill the pail at the river with E. Aim at the boiler and press E to pour."
+            } else {
+                "E loads coal, charcoal or wood. Keep enough fuel for the cold start."
+            }
+            .into();
+        }
+        e
+    }
+
+    fn pipe_step(&self, f: &Factory) -> Entry {
+        let batches = self.pipe_batches(f);
+        let mut e = Entry {
+            title: "Steam pipe",
+            action: "Place the boiler and crusher close together before routing steam.".into(),
+            detail: format!(
+                "Workbench · [ ] Bronze pipe · E makes {} sections.",
+                Recipe::Pipe.output().1
+            ),
+            costs: bill(f, Recipe::Pipe.inputs(), batches),
+            targets: vec![Station(Workbench)],
+            done: self.sections == 0,
+        };
+        let Some((b, c)) = self.boiler.zip(self.crusher) else {
+            return e;
+        };
+        if e.done {
+            e.action = "Steam connected. Aim at the crusher and press F to inspect.".into();
+            e.targets = vec![Unit(c.id), Unit(b.id)];
+        } else {
+            let n = f.inventory.get(Item::Pipe);
+            e.costs.insert(
+                0,
+                Cost {
+                    item: Item::Pipe,
+                    have: n,
+                    need: self.sections,
+                },
+            );
+            if let Some((_, need)) = missing(&e.costs[1..]) {
+                e.action = format!("Cast {need} more bronze at a hearth for the steam line.");
+                e.targets.insert(0, Station(Hearth));
+            } else if batches > 0 {
+                e.action = format!(
+                    "Make {} pipe sections at the workbench for this run.",
+                    batches * Recipe::Pipe.output().1
+                );
+            } else {
+                e.action = "X at the boiler · Aim at the crusher and press E to connect.".into();
+                e.detail = "Use [ ] to select Steam pipe if a different service is shown.".into();
+                e.targets = vec![Unit(b.id), Unit(c.id)];
+            }
+        }
+        e
+    }
+
+    fn trial(&self, f: &Factory) -> Entry {
+        let r = Recipe::CrushedCopper;
+        let (crushed, qty) = r.output();
+        let (ore, n) = r.inputs()[0];
+        let mut e = Entry {
+            title: "Double copper",
+            action: "Place a steam crusher with B then 4 and connect the boiler.".into(),
+            detail: format!(
+                "{n} ore gives {qty} crushed copper. Smelt both and collect both ingots."
+            ),
+            costs: bill(f, r.inputs(), 1),
+            targets: vec![Station(Crusher), Resource(ore)],
+            done: f.progress.copper_trial,
+        };
+        if e.done {
+            e.action = "Both ingots collected from one ore. Build a research bench next.".into();
+            e.detail = "B then 5 · Place the bench and open its research panel with F.".into();
+            return e;
+        }
+        if let Some(s) = trial_output(f) {
+            e.action = "Z · Collect the finished copper at the hearth.".into();
+            e.targets = vec![Unit(s.id)];
+            e.costs.clear();
+            return e;
+        }
+        let pieces = loaded(f, crushed);
+        if pieces > 0 {
+            return smelt(f, e.title, Recipe::SmeltCrushed, pieces.min(qty));
+        }
+        if let Some((action, targets)) = collect(f, crushed) {
+            e.costs.clear();
+            e.action = action;
+            e.targets = targets;
+            return e;
+        }
+        let Some(s) = self.crusher else { return e };
+        let input = s.input.get(ore);
+        e.costs[0].have = e.costs[0].have.saturating_add(input);
+        e.targets = vec![Unit(s.id), Resource(ore)];
+        if s.recipe != Some(r) && s.fraction() > 0. {
+            e.action =
+                "U · Return the current inputs or let the batch finish before switching.".into();
+        } else if let Some(reason) = stopped(s) {
+            e.action = reason.into();
+        } else if self.sections != 0 {
+            e.action = "Connect the boiler with a steam pipe before starting the crusher.".into();
+            e.targets.insert(0, Station(Boiler));
+        } else if f.station_state(s.id) == StationState::OutputFull {
+            e.action = "Z · Clear the crusher output tray.".into();
+        } else if e.costs[0].have < n {
+            if let Some((action, targets)) = collect(f, ore) {
+                e.action = action;
+                e.targets = targets;
+            } else if let Some(hearth) = f
+                .stations
+                .values()
+                .find(|m| m.kind == Hearth && m.input.get(ore) > 0)
+            {
+                e.action = "U · Return the copper ore loaded in this hearth to your pack.".into();
+                e.targets = vec![Unit(hearth.id), Unit(s.id)];
+            } else {
+                e.action = "Mine one fresh copper ore. Keep it out of the hearth.".into();
+                e.targets.swap(0, 1);
+            }
+        } else if s.recipe != Some(r) {
+            e.action = "[ ] Select Crush copper at the crusher, then feed it with E.".into();
+        } else if input == 0 {
+            e.action = "E · Feed copper ore into the crusher. Z collects both halves.".into();
+        } else {
+            e.action = f.status(s.id);
+            if let Some(b) = self.boiler
+                && matches!(f.station_state(s.id), StationState::NeedsService)
+            {
+                e.targets.insert(0, Unit(b.id));
+            }
+            e.detail = format!(
+                "Crush one ore in {} s at full steam. Z collects both halves.",
+                r.seconds()
+            );
+        }
+        e
+    }
+}
+
+fn pail(f: &Factory, steam: &Steam) -> Entry {
+    let filled =
+        f.inventory.get(Item::Water) > 0 || steam.boiler.is_some_and(|s| s.water_litres() > 0.);
+    let cost = Recipe::Pail.inputs();
+    let (iron, n) = cost[0];
+    let mut e = Entry {
+        title: "Water pail",
+        action: "At the workbench select Water pail with [ ] and press E.".into(),
+        detail: "Aim at fresh river water. E fills a pail, E at the boiler pours it.".into(),
+        costs: bill(f, cost, 1),
+        targets: vec![Station(Workbench), Resource(Item::Water)],
+        done: filled,
+    };
+    if filled || f.inventory.get(Item::Pail) > 0 {
+        e.action = if filled {
+            "Water ready for the boiler."
+        } else {
+            "Aim at the river and press E to fill your pail."
+        }
+        .into();
+        e.costs.clear();
+        e.targets = vec![Resource(Item::Water), Station(Boiler)];
+    } else if f.inventory.get(iron) < n {
+        e = smelt(f, e.title, Recipe::Iron, n);
+        e.detail = "Smelt iron at the hearth. Use the ingots for a pail at the workbench.".into();
+    }
+    e
+}
+
+fn trial_output(f: &Factory) -> Option<&Machine> {
+    // The player can change recipes without emptying the output tray.
+    let crushed = f
+        .stations
+        .values()
+        .any(|s| s.kind == Crusher && s.produced > 0);
+    f.stations.values().find(|s| {
+        s.kind == Hearth
+            && s.output.get(Item::Copper) > 0
+            && (s.recipe == Some(Recipe::SmeltCrushed) || crushed)
+    })
+}
+
+/// Signals from the workshop take priority over replacing a worn-out pick.
+/// In particular, cooling the boiler cannot undo work that already left it.
+pub(super) fn goal(field: &Field, list: &[Entry]) -> usize {
+    let f = &field.works.factory;
+    let trial = list.len().saturating_sub(1);
+    if f.progress.copper_trial
+        || trial_output(f).is_some()
+        || available(f, Item::CrushedCopper) > 0
+        || loaded(f, Item::CrushedCopper) > 0
+    {
+        return trial;
+    }
+    let first = list.iter().position(|e| !e.done).unwrap_or(trial);
+    if first == 0
+        && !f.stations.is_empty()
+        && let Some((i, e)) = list.iter().enumerate().skip(1).find(|(_, e)| !e.done)
+        && !matches!(e.targets.first(),Some(Resource(item)) if needs_pick(*item))
+    {
+        return i;
+    }
+    first
+}
+
+pub(super) fn entries(field: &Field) -> Vec<Entry> {
+    let f = &field.works.factory;
+    let steam = Steam::read(f);
+    let bronze = steam.bronze(f);
+    let uncast = bronze.saturating_sub(available(f, Item::Bronze));
+    let r = Recipe::BronzeBlend;
+    let (blend, qty) = r.output();
+    let batches = uncast.saturating_sub(loaded(f, blend)).div_ceil(qty);
+    let costs = bill(f, r.inputs(), batches);
+    let goal = |item| costs.iter().find(|c| c.item == item).map_or(0, |c| c.need);
+    let copper = smelt(f, "Smelt copper", Recipe::Copper, goal(Item::Copper));
+    let tin = smelt(f, "Smelt tin", Recipe::Tin, goal(Item::Tin));
+    let mut mix = Entry {
+        title: "Bronze blend",
+        action: format!("At the bench select Blend bronze with [ ] · E makes {qty}."),
+        detail: format!(
+            "Make {} blend for the line. Cast it at a hearth to make bronze.",
+            batches * qty
+        ),
+        costs,
+        targets: vec![Station(Workbench)],
+        done: batches == 0,
+    };
+    if mix.done {
+        mix.action = "Enough blend for the steam line.".into();
+        mix.detail = "Cast one blend at the hearth for each bronze ingot.".into();
+    } else if let Some((item, n)) = missing(&mix.costs) {
+        mix.action = format!(
+            "Collect {n} more {} from a hearth with Z.",
+            item.name().to_lowercase()
+        );
+        mix.targets.insert(0, Station(Hearth));
+    }
+    let mut list = vec![
+        pick(field),
+        build(f, Workbench),
+        build(f, Hearth),
+        copper,
+        tin,
+        mix,
+        smelt(f, "Cast bronze", Recipe::Bronze, bronze),
+        pail(f, &steam),
+        steam.boiler_step(f),
+        build(f, Crusher),
+        steam.pipe_step(f),
+        steam.trial(f),
+    ];
+    for e in &mut list {
+        // A completed production trial survives dismantling and spending the goods.
+        if f.progress.copper_trial && !e.done {
+            e.action = "Copper trial complete. Reuse these steps to expand the workshop.".into();
+            e.done = true;
+        }
+        e.costs.retain(|c| !e.done && c.need > 0);
+    }
+    list
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use solfall_sim::{HZ, Tile};
+
+    fn next(field: &Field) -> Entry {
+        let list = entries(field);
+        for page in &list {
+            assert!(page.title.chars().count() <= 20);
+            assert!(page.action.chars().count() <= 80, "{}", page.action);
+            assert!(page.detail.chars().count() <= 80, "{}", page.detail);
+            assert!(page.costs.len() <= 4);
+        }
+        list[goal(field, &list)].clone()
+    }
+
+    fn workshop() -> (Field, Id) {
+        let mut field = Field::default();
+        let f = &mut field.works.factory;
+        for (item, n) in [(Item::Wood, 6), (Item::Fiber, 1), (Item::Stone, 21)] {
+            f.inventory.add(item, n);
+        }
+        f.craft(Recipe::Pick, 1).unwrap();
+        f.place(Workbench, Tile::new(-4, 0, 0)).unwrap();
+        let id = f.place(Hearth, Tile::new(0, 0, 0)).unwrap();
+        (field, id)
+    }
+
+    fn tick(f: &mut Factory, seconds: u32) {
+        for _ in 0..seconds * HZ {
+            f.tick()
+        }
+    }
+
+    #[test]
+    fn first_pick_routes_to_missing_materials_in_order() {
+        let mut field = Field::default();
+        for (item, n) in [(Item::Wood, 2), (Item::Stone, 3), (Item::Fiber, 1)] {
+            let e = next(&field);
+            assert_eq!(e.title, "Stone pick");
+            assert_eq!(e.targets[0], Resource(item));
+            assert_eq!(missing(&e.costs), Some((item, n)));
+            field.works.factory.inventory.add(item, n);
+        }
+        assert!(next(&field).action.contains("Tab"));
+        field.works.factory.craft(Recipe::Pick, 1).unwrap();
+        assert_eq!(next(&field).title, "Workbench");
+        field.works.factory.inventory.add(Item::Wood, 4);
+        field
+            .works
+            .factory
+            .place(Workbench, Tile::default())
+            .unwrap();
+        assert_eq!(next(&field).title, "Hearth");
+    }
+
+    #[test]
+    fn loaded_ore_heat_credit_and_ready_ingots_are_distinct() {
+        let (mut field, id) = workshop();
+        let e = next(&field);
+        assert_eq!(e.title, "Smelt copper");
+        assert_eq!(e.targets[0], Resource(Item::RawCopper));
+        assert_eq!(e.costs[0].need, 12);
+        let f = &mut field.works.factory;
+        f.inventory.add(Item::RawCopper, 12);
+        f.insert(id, Item::RawCopper, 12).unwrap();
+        assert_eq!(next(&field).targets[0], Resource(Item::Coal));
+        let f = &mut field.works.factory;
+        f.inventory.add(Item::Coal, 1);
+        f.insert(id, Item::Coal, 1).unwrap();
+        tick(f, Recipe::Copper.seconds());
+        let e = next(&field);
+        assert!(e.action.contains("Z"));
+        assert_eq!(e.targets[0], Unit(id));
+        assert_eq!(e.costs[0].have, 0);
+        field.works.factory.collect(id).unwrap();
+        let e = next(&field);
+        assert_eq!(e.targets[0], Unit(id));
+        assert_eq!(
+            (e.costs[0].have, e.costs[1].have, e.costs[1].need),
+            (1, 11, 11)
+        );
+        field.works.factory.set_paused(id, true).unwrap();
+        assert!(next(&field).action.contains("Resume"));
+        field.works.factory.inventory.take(Item::Pick, 1);
+        assert_eq!(next(&field).title, "Smelt copper");
+        assert!(entries(&field)[1].costs.is_empty());
+    }
+
+    #[test]
+    fn distant_crusher_uses_actual_pipe_length_and_only_unpaid_batches() {
+        let (mut field, _) = workshop();
+        let f = &mut field.works.factory;
+        f.inventory.add(Item::Bronze, 16);
+        f.place(Boiler, Tile::new(3, 0, 0)).unwrap();
+        f.place(Crusher, Tile::new(12, 0, 0)).unwrap();
+        f.craft(Recipe::Pipe, 2).unwrap();
+        let e = Steam::read(f).pipe_step(f);
+        assert_eq!(
+            e.costs,
+            vec![
+                Cost {
+                    item: Item::Pipe,
+                    have: 8,
+                    need: 9
+                },
+                Cost {
+                    item: Item::Bronze,
+                    have: 0,
+                    need: 2
+                }
+            ]
+        );
+        assert_eq!(next(&field).costs[0].need, 3);
+    }
+
+    #[test]
+    fn recovery_points_to_the_actual_stock_and_an_unfinished_crusher_job() {
+        let (mut field, hearth) = workshop();
+        let f = &mut field.works.factory;
+        f.inventory.add(Item::Bronze, 16);
+        f.inventory.add(Item::Plank, 4);
+        let boiler = f.place(Boiler, Tile::new(3, 0, 0)).unwrap();
+        let crusher = f.place(Crusher, Tile::new(4, 0, 0)).unwrap();
+        let store = f.place(StationKind::Crate, Tile::new(5, 0, 0)).unwrap();
+        f.craft(Recipe::Pipe, 1).unwrap();
+        f.connect(boiler, crusher, LinkKind::Steam).unwrap();
+        f.inventory.add(Item::RawCopper, 1);
+        f.insert(hearth, Item::RawCopper, 1).unwrap();
+        let e = Steam::read(f).trial(f);
+        assert_eq!(e.targets[0], Unit(hearth));
+        assert!(e.action.starts_with('U'));
+        f.unload(hearth).unwrap();
+        f.insert(store, Item::RawCopper, 1).unwrap();
+        let e = Steam::read(f).trial(f);
+        assert_eq!(e.targets[0], Unit(store));
+        assert!(e.action.starts_with('Z'));
+        f.select(crusher, Recipe::CoalDust).unwrap();
+        f.inventory.add(Item::Coal, 2);
+        f.insert(crusher, Item::Coal, 1).unwrap();
+        f.insert(boiler, Item::Coal, 1).unwrap();
+        f.inventory.add(Item::Water, 4);
+        f.insert(boiler, Item::Water, 4).unwrap();
+        let seconds = f.stations[&boiler].seconds() + 1;
+        tick(f, seconds);
+        let e = Steam::read(f).trial(f);
+        assert_eq!(e.targets[0], Unit(crusher));
+        assert!(e.action.starts_with('U'));
+    }
+
+    #[test]
+    fn two_ingots_count_only_when_collected_from_the_same_crushed_ore() {
+        let (mut field, hearth) = workshop();
+        let f = &mut field.works.factory;
+        let spare = f.place(Hearth, Tile::new(2, 0, 0)).unwrap();
+        for (item, n) in [
+            (Item::RawCopper, 13),
+            (Item::RawTin, 4),
+            (Item::RawIron, 3),
+            (Item::Coal, 6),
+        ] {
+            f.inventory.add(item, n);
+        }
+        f.insert(hearth, Item::Coal, 5).unwrap();
+        for (r, n, goal) in [
+            (Recipe::Copper, 12, "Smelt tin"),
+            (Recipe::Tin, 4, "Bronze blend"),
+            (Recipe::Bronze, 16, "Water pail"),
+            (Recipe::Iron, 3, "Water pail"),
+        ] {
+            let f = &mut field.works.factory;
+            if r == Recipe::Bronze {
+                f.craft(Recipe::BronzeBlend, 4).unwrap();
+                assert_eq!(next(&field).title, "Cast bronze");
+            }
+            let f = &mut field.works.factory;
+            f.select(hearth, r).unwrap();
+            f.insert(hearth, r.inputs()[0].0, n).unwrap();
+            tick(f, r.seconds() * n);
+            f.collect(hearth).unwrap();
+            assert_eq!(next(&field).title, goal);
+        }
+        field.works.factory.craft(Recipe::Pail, 1).unwrap();
+        assert_eq!(next(&field).targets[0], Resource(Item::Water));
+        field.water().unwrap();
+        let boiler = next(&field);
+        assert_eq!(boiler.title, "Boiler");
+        assert_eq!(boiler.costs.len(), 1);
+        assert_eq!(boiler.costs[0].need, 6);
+        let f = &mut field.works.factory;
+        f.upgrade(spare, Boiler).unwrap();
+        f.auto_feed(spare).unwrap();
+        assert_eq!(next(&field).title, "Steam crusher");
+        let f = &mut field.works.factory;
+        let crusher = f.place(Crusher, Tile::new(3, 0, 0)).unwrap();
+        f.craft(Recipe::Pipe, 1).unwrap();
+        f.connect(spare, crusher, LinkKind::Steam).unwrap();
+        f.insert(crusher, Item::RawCopper, 1).unwrap();
+        let seconds = f.stations[&spare].seconds() + Recipe::CrushedCopper.seconds();
+        tick(f, seconds);
+        assert_eq!(next(&field).targets[0], Unit(crusher));
+        assert!(next(&field).costs.is_empty());
+        let f = &mut field.works.factory;
+        f.inventory.take(Item::Pick, 1);
+        f.set_paused(spare, true).unwrap();
+        assert_eq!(next(&field).title, "Double copper");
+        let f = &mut field.works.factory;
+        f.collect(crusher).unwrap();
+        f.select(hearth, Recipe::SmeltCrushed).unwrap();
+        f.insert(hearth, Item::CrushedCopper, 2).unwrap();
+        for n in 1..=2 {
+            tick(&mut field.works.factory, Recipe::SmeltCrushed.seconds());
+            if n == 2 {
+                field.works.factory.select(hearth, Recipe::Copper).unwrap();
+            }
+            assert_eq!(next(&field).title, "Double copper");
+            assert!(next(&field).action.starts_with('Z'));
+            field.works.factory.collect(hearth).unwrap();
+            assert_eq!(field.works.factory.progress.copper_trial, n == 2);
+        }
+        assert!(entries(&field).iter().all(|e| e.done));
+    }
+}

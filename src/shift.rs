@@ -1,6 +1,7 @@
 //! Valley actions use the same camera, keyboard and fixed clock in a real game and MCP.
 mod construction;
 pub(crate) mod feedback;
+pub(crate) mod guide;
 mod interface;
 mod markers;
 pub mod saves;
@@ -35,6 +36,7 @@ pub struct Gameplay;
 impl Plugin for ShiftPlugin {
     fn build(&self, app: &mut App) {
         markers::install(app);
+        guide::install(app);
         let mut plant = Plant::default();
         plant.placeholders(false);
         app.insert_resource(plant)
@@ -50,7 +52,7 @@ impl Plugin for ShiftPlugin {
             .add_systems(PostStartup, interface::setup)
             .add_systems(
                 Update,
-                (interface::clicks, play, interface::refresh)
+                (interface::clicks, play, guide::update, interface::refresh)
                     .chain()
                     .after(crate::controls)
                     .before(crate::camera)
@@ -334,7 +336,7 @@ fn aim(
 fn play(
     keys: Res<ButtonInput<KeyCode>>,
     player: Res<Player>,
-    session: Res<Session>,
+    (session, guide): (Res<Session>, Res<guide::Guide>),
     time: Res<Time<Real>>,
     mut field: ResMut<Field>,
     mut valley: ResMut<Valley>,
@@ -345,7 +347,7 @@ fn play(
         ResMut<solfall::console_view::ConsoleView>,
     ),
 ) {
-    if session.paused || session.pack || !keys.pressed(TAKE_KEY) {
+    if session.paused || session.pack || guide.owns_input() || !keys.pressed(TAKE_KEY) {
         field.next_take = None;
     }
     let f = &mut *field;
@@ -386,7 +388,7 @@ fn play(
             f.revision += 1;
         }
     }
-    let target = if session.pack {
+    let target = if session.pack || guide.open {
         Target::Air
     } else {
         aim(&player, &valley, &f.works, site.buildings())
@@ -399,6 +401,10 @@ fn play(
             None
         });
         f.revision += 1;
+    }
+    if guide.owns_input() {
+        f.action = None;
+        return;
     }
     use KeyCode::*;
     if !session.pack {

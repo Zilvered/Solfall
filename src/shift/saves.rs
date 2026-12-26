@@ -60,6 +60,7 @@ fn configure(app: &mut App, layout: u8, root: PathBuf) {
         Update,
         update
             .after(super::play)
+            .before(super::guide::update)
             .before(super::interface::refresh)
             .before(crate::camera)
             .in_set(Gameplay),

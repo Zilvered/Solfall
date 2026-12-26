@@ -32,13 +32,19 @@ The first build and switches between build modes may still take time. Use the fu
 
 The first run uses low graphics. For graphics changes, also run `node tools/bevy-mcp.mjs --default-graphics`. Use `SOLFALL_BEVY_MCP` to share an installed bridge between worktrees, and `SOLFALL_EXE` to point to an independently built development candidate. Supply absolute paths to the executables. Only use a freshly compiled Solfall dev build. The runner refuses binaries missing the token marker.
 
-Each run uses its own directory in `captures/mcp-*`. It saves `yard.json` with the executable SHA-256 and checkpoints, a PNG from Bevy, and `test.log`. A failed assertion exits nonzero. Keep these artifacts out of Git. The test checks hidden mode, anti-aliasing, the one-metre jump, sprint timing, reset, camera pan, raw mouse input, diagnostics, pause and held keys on resume. It checks game state with a fixed timestep, so it cannot measure display smoothness or frame rates.
+Each run uses its own directory in `captures/mcp-*`. The yard scenario saves `yard.json` with the executable SHA-256 and checkpoints, a PNG from Bevy, and `test.log`. A failed assertion exits nonzero. Keep these artifacts out of Git. The test checks hidden mode, anti-aliasing, the one-metre jump, sprint timing, reset, camera pan, raw mouse input, diagnostics, pause and held keys on resume. It checks game state with a fixed timestep, so it cannot measure display smoothness or frame rates.
 
 ## Valley traversal
 
 For a valley check, run `node tools/mcp/valley.mjs 0` and repeat with 1 and 2. Each run checks the nearest copper vein, crosses the mill site, jumps, resets, wades through the shallow ford and reaches the east bank. Compare the start, water and pause screenshots with the recorded positions in `valley.json`.
 
 ## First production and saves
+
+Run `node tools/mcp/guide.mjs` to start with an empty pack, follow the field guide to supplies, craft a pick and place a workbench. The scenario also checks panel focus, depleted nodes, station tracking and restoring a save. Compare the private captures listed in `guide.json` with their recorded costs and targets.
+
+Add `--small` to assert 800×500 PNG dimensions or `--default-graphics` to check the normal rendering preset. The small-window option sets `SOLFALL_MCP_SMALL=1` for the development client only.
+
+Inspect captures for clipped text, overlap and compass visibility. The `guide.visible` flag means the compass is eligible to draw. The renderer hides it during F3 diagnostics or if both positions would cover machine status plates.
 
 Run `node tools/mcp/copy.mjs` to gather one stone batch, rotate a hearth and set it to tin. The test copies the paused machine, checks a blocked attempt, places two paid copies with different orientations and reloads the row while a preview is open. Compare `copy.json` and its two screenshots.
 

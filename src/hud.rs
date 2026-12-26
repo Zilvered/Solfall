@@ -555,7 +555,7 @@ fn hud_scale(width: f32, height: f32) -> f32 {
 }
 
 pub fn refresh(
-    session: Res<Session>,
+    (session, guide): (Res<Session>, Option<Res<crate::shift::guide::Guide>>),
     mut layers: Query<(&Layer, &mut Node)>,
     mut readouts: Query<(&Readout, &mut Text)>,
     window: Single<&Window>,
@@ -569,10 +569,11 @@ pub fn refresh(
             scale.0 = target;
         }
     }
-    let debug = !session.paused && !session.pack && session.debug;
+    let visible = !session.paused && !session.pack && !guide.as_ref().is_some_and(|g| g.open);
+    let debug = visible && session.debug;
     for (layer, mut node) in &mut layers {
         let show = match layer {
-            Layer::Aim => !session.paused && !session.pack,
+            Layer::Aim => visible,
             Layer::Debug => debug,
             Layer::Menu => session.paused,
         };

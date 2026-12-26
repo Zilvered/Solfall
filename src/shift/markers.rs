@@ -111,6 +111,7 @@ fn pose(plant: &Plant, id: Id, camera: Option<&Transform>) -> Option<Transform> 
 fn refresh(
     mut commands: Commands,
     (field, plant, session, plates): (Res<Field>, Res<Plant>, Res<Session>, Res<Plates>),
+    guide: Option<Res<super::guide::Guide>>,
     camera: Query<&Transform, (With<Camera3d>, Without<Badge>)>,
     mut badges: Query<(
         Entity,
@@ -127,7 +128,12 @@ fn refresh(
         .ok()
         // The placement verdict must stay distinct from an installed machine
         // behind the ghost, especially when that machine is ready to work.
-        .filter(|_| !session.paused && !session.pack && !field.building());
+        .filter(|_| {
+            !session.paused
+                && !session.pack
+                && !field.building()
+                && !guide.as_ref().is_some_and(|g| g.open)
+        });
     cache.seen.clear();
     if camera.is_some() {
         cache.sample(f);
