@@ -1,0 +1,524 @@
+//! Pack and station transfers. Counts and available space are read again on click.
+use crate::{Button, Panel, Row, station_at};
+use solfall_sim::{Factory, Id, Item, Recipe, Station, StationKind};
+
+/// A retrofit can reuse an ID. An old command must still address the same port.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Port {
+    pub id: Id,
+    pub kind: StationKind,
+    pub recipe: Option<Recipe>,
+}
+
+impl From<&Station> for Port {
+    fn from(s: &Station) -> Self {
+        Self {
+            id: s.id,
+            kind: s.kind,
+            recipe: s.recipe,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Quantity {
+    One,
+    Half,
+    Max,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    Insert {
+        port: Port,
+        item: Item,
+        quantity: Quantity,
+    },
+    AutoFeed(Port),
+    CollectAll(Port),
+    ReturnInputs {
+        port: Port,
+        steps_running: u64,
+    },
+}
+
+/// State for one Shift-drag. Clear at release or when closing the panel.
+/// Rows can disappear or reorder when a carried stack reaches zero.
+#[derive(Default)]
+pub struct Sweep {
+    port: Option<Port>,
+    seen: Vec<Item>,
+}
+
+impl Sweep {
+    pub fn clear(&mut self) {
+        self.port = None;
+        self.seen.clear();
+    }
+
+    pub fn visit(&mut self, command: Command) -> Option<Command> {
+        let Command::Insert { port, item, .. } = command else {
+            return None;
+        };
+        if self.port != Some(port) {
+            self.seen.clear();
+            self.port = Some(port);
+        }
+        if self.seen.contains(&item) {
+            return None;
+        }
+        self.seen.push(item);
+        Some(Command::Insert {
+            port,
+            item,
+            quantity: Quantity::Max,
+        })
+    }
+}
+
+fn room(s: &Station, item: Item) -> Result<u32, String> {
+    // Factory::insert can switch an idle recipe. A pack gesture must not.
+    if !s.accepts(item) {
+        return Err(format!(
+            "{} has no inlet for {}",
+            s.kind.name(),
+            item.name()
+        ));
+    }
+    match s.space(item) {
+        0 if s.kind == StationKind::Boiler && item == Item::Water => {
+            Err("Less than 1 L free".into())
+        }
+        0 => Err(format!("{} storage full", item.name())),
+        n => Ok(n),
+    }
+}
+
+fn can_feed(f: &Factory, s: &Station) -> Result<(), String> {
+    // Auto-feed can select a different recipe if the current one has no stock.
+    let inputs = match s.recipe {
+        Some(r) => {
+            if !r
+                .inputs()
+                .iter()
+                .any(|&(i, _)| s.input.get(i) > 0 || f.inventory.get(i) > 0)
+            {
+                return Err(format!("No ingredients for {}", r.name()));
+            }
+            r.inputs()
+        }
+        None if s.kind == StationKind::Boiler => &[(Item::Water, 1)][..],
+        None => return Err("No automatic feed at this station".into()),
+    };
+    let carried = |&item: &Item| f.inventory.get(item) > 0;
+    let mut full = None;
+    for &(item, _) in inputs {
+        if carried(&item) {
+            if s.space(item) > 0 {
+                return Ok(());
+            }
+            full = Some(item);
+        }
+    }
+    // Factory::auto_feed tops up only the first carried fuel to eight.
+    // Wood for a charcoal batch was already counted as an ingredient.
+    if matches!(s.kind, StationKind::Hearth | StationKind::Boiler)
+        && let Some(fuel) = [Item::Coal, Item::Charcoal, Item::Wood]
+            .into_iter()
+            .find(|i| carried(i) && !inputs.iter().any(|(item, _)| item == i))
+    {
+        return if s.input.get(fuel) < 8 {
+            Ok(())
+        } else {
+            Err(format!("{} at automatic fill limit · 8", fuel.name()))
+        };
+    }
+    match full {
+        Some(item) => room(s, item).map(|_| ()),
+        None if s.kind == StationKind::Boiler => Err("Pack needs water or fuel".into()),
+        None => Err("Pack has no matching supplies".into()),
+    }
+}
+
+fn can_return(s: &Station) -> Result<(), String> {
+    if s.kind == StationKind::ResearchBench {
+        return Err("Research manages sample returns".into());
+    }
+    if s.input.is_empty() {
+        return Err("No inputs to return".into());
+    }
+    if s.recipe.is_some() && s.fraction() > 0. && !s.paused {
+        return Err("Pause before cancelling the current batch".into());
+    }
+    Ok(())
+}
+
+pub fn apply(factory: &mut Factory, command: Command) -> Result<(), String> {
+    let port = match command {
+        Command::Insert { port, .. }
+        | Command::AutoFeed(port)
+        | Command::CollectAll(port)
+        | Command::ReturnInputs { port, .. } => port,
+    };
+    let s = station_at(factory, port.id)?;
+    if Port::from(s) != port {
+        return Err("Station or recipe changed".into());
+    }
+    match command {
+        Command::Insert { item, quantity, .. } => {
+            let carried = factory.inventory.get(item);
+            if carried == 0 {
+                return Err(format!("No {} in pack", item.name()));
+            }
+            let requested = match quantity {
+                Quantity::One => 1,
+                Quantity::Half => carried.div_ceil(2),
+                Quantity::Max => carried,
+            };
+            let n = requested.min(room(s, item)?);
+            factory.insert(port.id, item, n)
+        }
+        Command::AutoFeed(_) => {
+            can_feed(factory, s)?;
+            factory.auto_feed(port.id)
+        }
+        Command::CollectAll(_) => factory.collect(port.id),
+        Command::ReturnInputs { steps_running, .. } => {
+            // Boiler activity advances during warm-up. Returning spare fuel
+            // there cannot cancel a recipe or drain the hot tank.
+            if s.recipe.is_some() && steps_running != s.steps_running {
+                return Err("Batch progress changed".into());
+            }
+            can_return(s)?;
+            factory.unload(port.id)
+        }
+    }
+}
+
+pub fn panel(factory: &Factory, target: Option<Id>) -> Result<Panel, String> {
+    let station = target.map(|id| station_at(factory, id)).transpose()?;
+    let mut panel = Panel::new("Inventory", station.map_or("Pack", |s| s.kind.name()));
+    if let Some(s) = station {
+        let port = Port::from(s);
+        if s.kind == StationKind::Boiler || s.recipe.is_some() {
+            let detail = s.recipe.map_or_else(
+                || format!("Water  {:.2} / 4 L", s.water_litres()),
+                |r| r.name().to_owned(),
+            );
+            panel.rows.push(
+                Row::new("Supply", detail)
+                    .button(Button::new(
+                        "Fill",
+                        Command::AutoFeed(port),
+                        can_feed(factory, s),
+                    ))
+                    .hint("Shift-drag across pack rows to transfer matching stacks."),
+            );
+        }
+        for (item, n) in s.input.iter() {
+            panel
+                .rows
+                .push(Row::new(item.name(), format!("Input  {n}")).item(item));
+        }
+        if !s.input.is_empty() && s.kind != StationKind::ResearchBench {
+            let detail = if s.recipe.is_some() && s.fraction() > 0. {
+                "Cancels the unfinished batch"
+            } else {
+                "Unspent stock"
+            };
+            panel
+                .rows
+                .push(Row::new("Inputs", detail).button(Button::new(
+                    "Return inputs",
+                    Command::ReturnInputs {
+                        port,
+                        steps_running: s.steps_running,
+                    },
+                    can_return(s),
+                )));
+        }
+        let label = if s.kind == StationKind::Crate {
+            "Stored"
+        } else {
+            "Output"
+        };
+        for (item, n) in s.output.iter() {
+            panel
+                .rows
+                .push(Row::new(item.name(), format!("{label}  {n}")).item(item));
+        }
+        if !s.output.is_empty() {
+            // Proofs are private to the simulation. A mixed crate may also
+            // contain ordinary, unmarked ore and coils.
+            let detail = match (
+                s.output.get(Item::Coil) > 0,
+                s.output.get(Item::RawCopper) > 0 || s.output.get(Item::RawIron) > 0,
+            ) {
+                (true, true) => "Ore and coil pickup can void delivery credit",
+                (true, false) => "Coil pickup can void delivery credit",
+                (false, true) => "Ore pickup can void delivery credit",
+                (false, false) => "Manual collection",
+            };
+            panel.rows.push(Row::new(label, detail).button(Button::new(
+                "Collect all",
+                Command::CollectAll(port),
+                Ok(()),
+            )));
+        }
+    }
+    if factory.inventory.is_empty() {
+        panel.rows.push(Row::new("Pack", "Empty"));
+    }
+    for (item, n) in factory.inventory.iter() {
+        let mut row = Row::new(item.name(), format!("Pack  {n}")).item(item);
+        if let Some(s) = station.filter(|s| s.accepts(item)) {
+            let space = room(s, item);
+            for (label, quantity) in [
+                ("One", Quantity::One),
+                ("Half", Quantity::Half),
+                ("Max", Quantity::Max),
+            ] {
+                row = row.button(Button::new(
+                    label,
+                    Command::Insert {
+                        port: s.into(),
+                        item,
+                        quantity,
+                    },
+                    space.clone().map(|_| ()),
+                ));
+            }
+        }
+        panel.rows.push(row);
+    }
+    Ok(panel)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use solfall_sim::{BUFFER, CRATE_CAPACITY, HZ, Item::*, StationKind::*, Study, Tile};
+
+    fn place(f: &mut Factory, kind: StationKind) -> Port {
+        for &(item, n) in kind.cost() {
+            f.inventory.add(item, n);
+        }
+        let id = f
+            .place(kind, Tile::new(f.stations.len() as i32, 0, 0))
+            .unwrap();
+        (&f.stations[&id]).into()
+    }
+
+    fn insert(port: Port, item: Item, quantity: Quantity) -> Command {
+        Command::Insert {
+            port,
+            item,
+            quantity,
+        }
+    }
+
+    #[test]
+    fn one_half_and_sweep_respect_capacity_and_item_identity() {
+        let mut f = Factory::default();
+        let port = place(&mut f, Hearth);
+        f.inventory.add(RawCopper, 126);
+        apply(&mut f, insert(port, RawCopper, Quantity::One)).unwrap();
+        apply(&mut f, insert(port, RawCopper, Quantity::Half)).unwrap();
+        assert_eq!(f.stations[&port.id].input.get(RawCopper), BUFFER);
+        assert_eq!(f.inventory.get(RawCopper), 62);
+        let view = panel(&f, Some(port.id)).unwrap();
+        assert!(view.rows.iter().any(|r| r.item == Some(RawCopper)
+            && !r.buttons.is_empty()
+            && r.buttons.iter().all(|b| b.disabled.is_some())));
+        let mut sweep = Sweep::default();
+        let transfer = insert(port, RawCopper, Quantity::One);
+        assert!(apply(&mut f, sweep.visit(transfer).unwrap()).is_err());
+        f.unload(port.id).unwrap();
+        assert!(sweep.visit(transfer).is_none());
+        sweep.clear();
+        apply(&mut f, sweep.visit(transfer).unwrap()).unwrap();
+        assert_eq!(f.stations[&port.id].input.get(RawCopper), BUFFER);
+        assert!(sweep.visit(Command::CollectAll(port)).is_none());
+    }
+
+    #[test]
+    fn fill_distinguishes_missing_stock_full_ports_and_fuel_limit() {
+        let mut f = Factory::default();
+        place(&mut f, Workbench);
+        let port = place(&mut f, Boiler);
+        let blocked = |f: &Factory| {
+            panel(f, Some(port.id)).unwrap().rows[0].buttons[0]
+                .disabled
+                .clone()
+        };
+        assert!(blocked(&f).unwrap().contains("needs water"));
+        f.inventory.add(Coal, 9);
+        apply(&mut f, Command::AutoFeed(port)).unwrap();
+        assert!(blocked(&f).unwrap().contains("limit"));
+        f.inventory.add(Water, 1);
+        assert_eq!(blocked(&f), None);
+        let h = place(&mut f, Hearth);
+        f.inventory.add(RawCopper, BUFFER + 1);
+        f.insert(h.id, RawCopper, BUFFER).unwrap();
+        f.insert(h.id, Coal, 1).unwrap();
+        assert!(
+            apply(&mut f, Command::AutoFeed(h))
+                .unwrap_err()
+                .contains("full")
+        );
+    }
+
+    #[test]
+    fn crate_handles_mixed_stacks_and_collects_exactly_once() {
+        let mut f = Factory::default();
+        let port = place(&mut f, Crate);
+        f.inventory.add(Clay, CRATE_CAPACITY + 1);
+        f.inventory.add(Stone, 3);
+        let before = f.inventory.clone();
+        for item in [Clay, Stone] {
+            apply(&mut f, insert(port, item, Quantity::Max)).unwrap();
+        }
+        assert_eq!(f.inventory.get(Clay), 1);
+        assert_eq!(f.stations[&port.id].output.get(Stone), 3);
+        apply(&mut f, Command::CollectAll(port)).unwrap();
+        assert!(apply(&mut f, Command::CollectAll(port)).is_err());
+        assert_eq!(f.inventory, before);
+    }
+
+    #[test]
+    fn transfers_never_change_recipes_or_cross_a_retrofit() {
+        let mut f = Factory::default();
+        place(&mut f, Workbench);
+        let port = place(&mut f, Hearth);
+        f.inventory.add(RawTin, 2);
+        f.inventory.add(Coal, 1);
+        let before = f.clone();
+        assert!(apply(&mut f, insert(port, RawTin, Quantity::Max)).is_err());
+        assert!(apply(&mut f, Command::AutoFeed(port)).is_err());
+        assert_eq!(f, before);
+        f.inventory.add(Bronze, 6);
+        f.upgrade(port.id, Boiler).unwrap();
+        assert!(apply(&mut f, insert(port, Coal, Quantity::One)).is_err());
+        let boiler = (&f.stations[&port.id]).into();
+        f.inventory.add(Water, 5);
+        apply(&mut f, insert(boiler, Water, Quantity::Max)).unwrap();
+        assert_eq!(f.inventory.get(Water), 1);
+        assert_eq!(f.stations[&port.id].water_litres(), 4.);
+        f.dismantle(port.id).unwrap();
+        assert!(panel(&f, Some(port.id)).is_err());
+        assert!(apply(&mut f, Command::CollectAll(boiler)).is_err());
+    }
+
+    #[test]
+    fn stale_returns_cannot_cancel_a_batch_and_spent_fuel_stays_spent() {
+        let mut f = Factory::default();
+        let port = place(&mut f, Hearth);
+        f.inventory.add(RawCopper, 3);
+        f.inventory.add(Coal, 1);
+        apply(&mut f, Command::AutoFeed(port)).unwrap();
+        f.tick();
+        let refund = |steps_running| Command::ReturnInputs {
+            port,
+            steps_running,
+        };
+        assert!(apply(&mut f, refund(1)).is_err());
+        f.set_paused(port.id, true).unwrap();
+        assert!(apply(&mut f, refund(0)).is_err());
+        apply(&mut f, refund(1)).unwrap();
+        assert_eq!(f.inventory.get(RawCopper), 3);
+        assert_eq!(f.inventory.get(Coal), 0);
+        assert!(f.stations[&port.id].input.is_empty());
+    }
+
+    #[test]
+    fn returning_spare_fuel_while_warming_keeps_heat_and_fuel_credit() {
+        let mut f = Factory::default();
+        place(&mut f, Workbench);
+        let port = place(&mut f, Boiler);
+        f.inventory.add(Water, 4);
+        f.inventory.add(Coal, 3);
+        apply(&mut f, Command::AutoFeed(port)).unwrap();
+        let refund = Command::ReturnInputs {
+            port,
+            steps_running: 0,
+        };
+        f.tick();
+        let s = &f.stations[&port.id];
+        let (heat, credit) = (s.fraction(), s.fuel_coal());
+        assert!(heat > 0. && credit > 0.);
+        apply(&mut f, refund).unwrap();
+        let s = &f.stations[&port.id];
+        assert_eq!(f.inventory.get(Coal), 2);
+        assert_eq!(s.water_litres(), 4.);
+        assert_eq!((s.fraction(), s.fuel_coal()), (heat, credit));
+        f.tick();
+        assert!(f.stations[&port.id].fraction() > heat);
+    }
+
+    #[test]
+    fn collecting_a_finished_batch_leaves_the_next_batch_intact() {
+        for paused in [false, true] {
+            let mut f = Factory::default();
+            let port = place(&mut f, Hearth);
+            f.inventory.add(Coal, 1);
+            f.inventory.add(RawCopper, 2);
+            apply(&mut f, Command::AutoFeed(port)).unwrap();
+            for _ in 0..=Recipe::Copper.seconds() * HZ {
+                f.tick();
+            }
+            f.set_paused(port.id, paused).unwrap();
+            let fraction = f.stations[&port.id].fraction();
+            assert!(fraction > 0.);
+            apply(&mut f, Command::CollectAll(port)).unwrap();
+            let s = &f.stations[&port.id];
+            assert_eq!(s.paused, paused);
+            assert_eq!(s.fraction(), fraction);
+            assert_eq!(s.input.get(RawCopper), 1);
+            assert_eq!(f.inventory.get(Copper), 1);
+        }
+    }
+
+    #[test]
+    fn mixed_crate_warns_only_for_items_that_can_carry_delivery_credit() {
+        let mut f = Factory::default();
+        let port = place(&mut f, Crate);
+        for (item, detail) in [
+            (Stone, "Manual collection"),
+            (Coil, "Coil pickup can void delivery credit"),
+            (RawIron, "Ore and coil pickup can void delivery credit"),
+        ] {
+            f.inventory.add(item, 1);
+            apply(&mut f, insert(port, item, Quantity::One)).unwrap();
+            let view = panel(&f, Some(port.id)).unwrap();
+            assert!(
+                view.rows
+                    .iter()
+                    .any(|r| r.detail == detail && !r.buttons.is_empty())
+            );
+        }
+    }
+
+    #[test]
+    fn research_cancellation_is_exclusive_to_the_research_panel() {
+        let mut f = Factory::default();
+        place(&mut f, Workbench);
+        let port = place(&mut f, ResearchBench);
+        f.progress.copper_trial = true;
+        f.inventory.add(RedSample, 2);
+        apply(&mut f, insert(port, RedSample, Quantity::Max)).unwrap();
+        f.study(port.id, Study::BasicMechanics).unwrap();
+        let before = f.clone();
+        assert!(
+            apply(
+                &mut f,
+                Command::ReturnInputs {
+                    port,
+                    steps_running: 0
+                }
+            )
+            .is_err()
+        );
+        assert!(apply(&mut f, Command::AutoFeed(port)).is_err());
+        assert_eq!(f, before);
+    }
+}

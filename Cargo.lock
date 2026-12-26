@@ -3543,6 +3543,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "solfall_console"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "solfall_sim",
+]
+
+[[package]]
 name = "solfall_sim"
 version = "0.1.0"
 dependencies = [

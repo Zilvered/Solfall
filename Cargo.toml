@@ -5,8 +5,8 @@ edition = "2024"
 publish = false
 
 [workspace]
-members = ["crates/solfall_sim"]
-default-members = [".", "crates/solfall_sim"]
+members = ["crates/solfall_sim", "crates/solfall_console"]
+default-members = [".", "crates/solfall_sim", "crates/solfall_console"]
 resolver = "3"
 
 [features]

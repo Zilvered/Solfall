@@ -38,6 +38,8 @@ Start with [src/main.rs](src/main.rs). The runtime and its tests live in [src](s
 
 The [factory simulation](crates/solfall_sim/src/lib.rs) runs independently at 20 steps per second. Run `cargo test --locked --profile prototype -p solfall_sim` to check recipes, utilities, transport and save recovery without loading a renderer. The [First Shift scenario](crates/solfall_sim/tests/first_shift.rs) exercises the production path from an empty inventory to the first solar reading. The playable integration is in progress.
 
+The [operator panels](crates/solfall_console/src/lib.rs) expose inventory, machine controls, research, routes and the six-coil order as data and typed actions. Run `cargo test --locked --profile prototype -p solfall_console` to exercise them without starting Bevy. The [opening session](crates/solfall_console/tests/opening.rs) follows the actual buttons from an empty pack to the first completed study. The game screens and input are a separate integration step.
+
 ## Design and art
 
 [Design decisions](planning/decisions.md) · [Art direction](art/direction/README.md) · [Illustrated design book](design/Solfall-Planning-01.pdf) · [First Early Access plan](planning/early-access.md) · [Solo scope](planning/solo-scope.md) · [Utilities](design/utilities.md)
