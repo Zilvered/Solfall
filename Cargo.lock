@@ -3538,6 +3538,7 @@ dependencies = [
  "bevy",
  "serde",
  "serde_json",
+ "solfall_console",
  "solfall_sim",
  "swash",
 ]
