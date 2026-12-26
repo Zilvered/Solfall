@@ -4,16 +4,18 @@ use bevy::prelude::*;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 const IRON: u32 = 0x313c45;
-const STEEL: u32 = 0x627079;
-const EDGE: u32 = 0x9da3a0;
+const STEEL: u32 = 0x6c7478;
+const EDGE: u32 = 0xa9ada9;
 const SHADE: u32 = 0x17242c;
-const TEAL: u32 = 0x20726b;
-const LIP: u32 = 0x4b9a85;
-const DEEP: u32 = 0x13474a;
-const COPPER: u32 = 0xd36a33;
-const OXIDE: u32 = 0x8b3923;
-const BRASS: u32 = 0xffb954;
-const RED: u32 = 0xe44828;
+const TEAL: u32 = 0x386c69;
+const LIP: u32 = 0x609088;
+const DEEP: u32 = 0x244648;
+const COPPER: u32 = 0xbb704d;
+const BAND: u32 = 0x965336;
+const OXIDE: u32 = 0x713e31;
+const BRASS: u32 = 0xc6a16a;
+const RED: u32 = 0xb0392d;
+const SAFETY: u32 = 0xffb954;
 
 pub fn machines(y: &mut Yard) {
     let boiler = Vec3::new(-2., 0., -2.);
@@ -116,12 +118,12 @@ fn steam_boiler(y: &mut Yard, base: Vec3) {
         (0.43, 0.80, 0.08, OXIDE),
         (1.38, 0.76, 1.90, COPPER),
         (1.02, 0.78, 0.18, OXIDE),
-        (1.03, 0.81, 0.13, 0xb95227),
+        (1.03, 0.81, 0.13, BAND),
         (2.28, 0.78, 0.20, OXIDE),
-        (2.30, 0.81, 0.14, 0xb95227),
+        (2.30, 0.81, 0.14, BAND),
         (2.39, 0.73, 0.07, COPPER),
         (2.46, 0.62, 0.08, COPPER),
-        (2.53, 0.49, 0.07, 0xf08b44),
+        (2.53, 0.49, 0.07, 0xcf8961),
         (2.59, 0.36, 0.07, OXIDE),
         (2.66, 0.29, 0.08, STEEL),
         (2.83, 0.22, 0.26, IRON),
@@ -169,8 +171,17 @@ fn steam_boiler(y: &mut Yard, base: Vec3) {
     y.box_at(
         tube + Vec3::new(0.071, -0.11, 0.),
         Vec3::new(0.012, 0.43, 0.061),
-        0x6fd4c1,
+        0x80beb8,
     );
+    // Graduations on the metal backing leave the sight glass unobscured.
+    for i in -3..=3 {
+        let width = if i % 2 == 0 { 0.034 } else { 0.018 };
+        y.box_at(
+            tube + Vec3::new(0.057, i as f32 * 0.087, -0.061),
+            Vec3::new(0.006, 0.008, width),
+            EDGE,
+        );
+    }
     for h in [1.22, 1.96] {
         y.cylinder(at(0.79, h, -0.39), 0.105, 0.09, Quat::IDENTITY, BRASS);
         y.cylinder(at(0.72, h, -0.39), 0.063, 0.21, outlet, STEEL);
@@ -209,7 +220,7 @@ fn jaw_crusher(y: &mut Yard, base: Vec3) {
     let axle = Quat::from_rotation_x(FRAC_PI_2);
     // Recessed output trough with conspicuous approach markings.
     y.box_at(at(-0.57, 0.30, 0.), Vec3::new(0.85, 0.08, 1.05), SHADE);
-    y.box_at(at(-0.964, 0.36, 0.), Vec3::new(0.065, 0.16, 1.07), BRASS);
+    y.box_at(at(-0.964, 0.36, 0.), Vec3::new(0.065, 0.16, 1.07), SAFETY);
     for i in -3..=3 {
         y.oriented(
             at(-0.997, 0.36, i as f32 * 0.145),
@@ -238,6 +249,16 @@ fn jaw_crusher(y: &mut Yard, base: Vec3) {
         }
         y.cylinder(at(-0.49, 0.90, side * 0.71), 0.145, 0.064, axle, IRON);
         y.cylinder(at(-0.49, 0.90, side * 0.75), 0.076, 0.057, axle, BRASS);
+        // Fasteners on the bearing cover, set just proud of the flange.
+        for (dx, dh) in [(0.11, 0.), (-0.11, 0.), (0., 0.11), (0., -0.11)] {
+            y.cylinder(
+                at(-0.49 + dx, 0.90 + dh, side * 0.746),
+                0.014,
+                0.014,
+                axle,
+                EDGE,
+            );
+        }
         y.box_at(
             at(-0.66, 0.401, side * 0.498),
             Vec3::new(0.65, 0.11, 0.05),
@@ -287,6 +308,17 @@ fn jaw_crusher(y: &mut Yard, base: Vec3) {
             at(-0.12, 1.957, side * 0.73),
             Vec3::new(1.30, 0.086, 0.11),
             LIP,
+        );
+        // A recessed seam under the rolled lip and exposed steel along the wear edge.
+        y.box_at(
+            at(-0.12, 1.904, side * 0.725),
+            Vec3::new(1.30, 0.022, 0.065),
+            DEEP,
+        );
+        y.box_at(
+            at(-0.12, 1.988, side * 0.784),
+            Vec3::new(1.30, 0.016, 0.011),
+            EDGE,
         );
     }
     y.cylinder(at(0.329, 0.88, 0.), 0.139, 1.80, axle, IRON);

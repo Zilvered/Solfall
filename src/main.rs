@@ -301,7 +301,7 @@ fn main() {
         }),
         ..default()
     }))
-    .insert_resource(ClearColor(Color::srgb_u8(139, 201, 228)))
+    .insert_resource(ClearColor(yard::SKY))
     .init_resource::<Player>()
     .init_resource::<Session>()
     .add_systems(Startup, (setup, yard::setup, hud::setup));

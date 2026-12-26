@@ -16,8 +16,10 @@ fn shadow_mask(y: &Yard) -> Vec<u8> {
         let p = Vec3::from_array(v);
         ((p - SUN * p.y).xz() + Vec2::new(12., 8.)) * RES as f32
     };
-    for tri in y.points.chunks_exact(3) {
-        let (a, b, c) = (project(tri[0]), project(tri[1]), project(tri[2]));
+    let (triangles, leftover) = y.points.as_chunks::<3>();
+    debug_assert!(leftover.is_empty());
+    for tri in triangles {
+        let [a, b, c] = tri.map(project);
         let lo = a.min(b).min(c).max(Vec2::ZERO);
         let hi = a.max(b).max(c).ceil().min(Vec2::new(W as f32, H as f32));
         let ab = b - a;
@@ -39,61 +41,101 @@ fn shadow_mask(y: &Yard) -> Vec<u8> {
     }
     map
 }
+// Smooth, seeded patches in texture space. The smallest patch is several
+// texels across so that scuffed paint stays quiet in motion at eye level.
+fn mottling(i: usize, j: usize, size: usize, seed: u32) -> f32 {
+    let value = |x: usize, z: usize| {
+        let mut n =
+            (x as u32).wrapping_mul(0x9e3779b9) ^ (z as u32).wrapping_mul(0x85ebca77) ^ seed;
+        n = (n ^ (n >> 16)).wrapping_mul(0x7feb352d);
+        n = (n ^ (n >> 15)).wrapping_mul(0x846ca68b);
+        (n >> 16) as f32 / 32768. - 1.
+    };
+    let smooth = |n: usize| {
+        let t = (n % size) as f32 / size as f32;
+        t * t * (3. - 2. * t)
+    };
+    let (x, z) = (i / size, j / size);
+    let u = smooth(i);
+    let row = |r| (1. - u) * value(x, r) + u * value(x + 1, r);
+    let v = smooth(j);
+    (1. - v) * row(z) + v * row(z + 1)
+}
+
 fn tile(i: usize, j: usize) -> [u8; 3] {
     let x = i as f32 / RES as f32 - 12.;
     let z = j as f32 / RES as f32 - 8.;
     let stripe = (z - 5.6).abs();
-    const GOLD: [u8; 3] = [252, 180, 57];
-    const WHITE: [u8; 3] = [240, 239, 210];
+    let wash = mottling(i, j, 74, 0x7ab7);
+    let fleck = mottling(i, j, 13, 0x222d);
+    let grit = mottling(i, j, 4, 0x13ca);
+    let texture = 5. * wash + 4. * fleck + 3. * grit;
+    let scratch = (fleck + 0.6 * grit - 0.65).max(0.);
+    let paint = |rgb: [u8; 3]| rgb.map(|v| (v as f32 + texture - 44. * scratch) as u8);
+    const GOLD: [u8; 3] = [213, 165, 82];
+    const WHITE: [u8; 3] = [225, 222, 202];
     if stripe <= 1.35 {
         if stripe > 1.29 {
-            return WHITE;
+            return paint(WHITE);
         }
         if (x + 6.).abs() < 0.08 || (x - 4.).abs() < 0.08 {
-            return GOLD;
+            return paint(GOLD);
         }
         if stripe < 0.035 && (x + 12.) % 1.5 < 0.68 {
-            return WHITE;
+            return paint(WHITE);
         }
         if stripe > 1.0 && i % RES < 3 {
-            return WHITE;
+            return paint(WHITE);
         }
         if (x + 7.25 + stripe).abs() < 0.105 && stripe < 0.72 {
-            return GOLD;
+            return paint(GOLD);
         }
-        if x >= -6. && x <= 4. {
-            return [57, 104, 109];
-        }
-        return [75, 104, 111];
+        // Foot traffic has worn two pale paths through the old blue-grey coating.
+        let track = (1. - (stripe - 0.32 + 0.07 * wash).abs() * 2.6).max(0.);
+        let wear = 0.05 + 0.18 * track + 0.27 * scratch;
+        let lane = if (-6.0..=4.0).contains(&x) {
+            [65., 85., 88.]
+        } else {
+            [79., 93., 95.]
+        };
+        return lane.map(|v| (v + texture + (151. - v) * wear) as u8);
     }
     // Painted safety markings around the plinths.
     let dx = (x.abs() - 2.).abs();
     let dz = (z + 2.).abs();
     if (1.10..1.21).contains(&dx.max(dz)) {
         if (x + z).rem_euclid(0.46) < 0.23 {
-            return GOLD;
+            return paint(GOLD);
         }
-        return [45, 55, 57];
+        return paint([49, 52, 51]);
     }
     if x.abs() > 11.55 || z.abs() > 7.55 {
-        return [84, 98, 99];
+        return paint([87, 91, 87]);
     }
     let u = i % (2 * RES);
     let v = j % (2 * RES);
     if u < 2 || v < 2 {
-        return [100, 114, 116];
+        return [100, 101, 98];
     }
     if u == 2 || v == 2 {
-        return [189, 198, 191];
+        return [184, 182, 173];
     }
     if (u == RES || v == RES) && (u + v) % 12 < 6 {
-        return [128, 142, 142];
+        return [125, 125, 119];
     }
     if (u.abs_diff(RES).abs_diff(RES - 7) < 2) && (v.abs_diff(RES).abs_diff(RES - 7) < 2) {
-        return [82, 94, 95];
+        return [84, 84, 79];
     }
-    let t = (((i / 128) * 17 + (j / 128) * 23) % 7) as u8;
-    [151 + t, 161 + t, 158 + t]
+    let bay = ((i / (2 * RES) * 17 + j / (2 * RES) * 23) % 7) as f32;
+    let seam = u.min(2 * RES - u).min(v.min(2 * RES - v)) as f32;
+    let grime = (1. - seam / 8.).max(0.) * (8. + 5. * fleck);
+    let patina = (1. - (dx.max(dz) - 1.) * 0.95 + 0.3 * wash).clamp(0., 1.);
+    let tone = bay + texture - grime - 4. * scratch;
+    [
+        (154. + tone - 9. * patina) as u8,
+        (153. + tone - 15. * patina) as u8,
+        (145. + tone - 19. * patina) as u8,
+    ]
 }
 pub fn pad(y: &Yard) -> (Mesh, Image) {
     let mask = shadow_mask(y);

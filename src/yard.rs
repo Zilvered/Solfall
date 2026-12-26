@@ -6,13 +6,14 @@ use bevy::{
 };
 use std::f32::consts::TAU;
 pub const SPAWN: Vec3 = Vec3::new(-10., 0., 5.6);
+pub const SKY: Color = Color::srgb(0.686, 0.780, 0.828);
 const INK: u32 = 0x22363e;
-const TEAL: u32 = 0x207271;
-const TRIM: u32 = 0x45a59c;
-const YELLOW: u32 = 0xffb735;
-const CREAM: u32 = 0xfff1ca;
+const TEAL: u32 = 0x365f5e;
+const TRIM: u32 = 0x688482;
+const YELLOW: u32 = 0xd1a251;
+const CREAM: u32 = 0xe7dfcb;
 const STEEL: u32 = 0x52626a;
-const CLAY: u32 = 0xcd532d;
+const CLAY: u32 = 0xa4553f;
 pub const SUN: Vec3 = Vec3::new(-0.53, 1.0, 0.42);
 
 #[derive(Resource)]
@@ -32,7 +33,7 @@ impl Yard {
         let light = if self.distant {
             0.84 + 0.19 * l
         } else {
-            0.60 + 0.13 * n.y + 0.43 * l
+            0.58 + 0.23 * n.y + 0.58 * l
         };
         let rgb = LinearRgba::from(Color::srgb_u8(
             (hex >> 16) as u8,
@@ -45,12 +46,24 @@ impl Yard {
                 * if self.distant {
                     1.
                 } else {
-                    0.78 + 0.22 * (v.y * 2.5).clamp(0., 1.)
+                    0.58 + 0.27 * (v.y * 2.5).clamp(0., 1.) + 0.22 * (v.y / 2.7).clamp(0., 1.)
                 };
-            self.colors.push([
+            let haze = if self.distant {
+                (v.length() / 620.).min(0.29)
+            } else {
+                0.
+            };
+            let sky = LinearRgba::from(SKY);
+            let base = [
                 rgb.red * f * (0.94 + 0.12 * l),
                 rgb.green * f,
                 rgb.blue * f * (1.07 - 0.12 * l),
+                1.,
+            ];
+            self.colors.push([
+                base[0] * (1. - haze) + sky.red * haze,
+                base[1] * (1. - haze) + sky.green * haze,
+                base[2] * (1. - haze) + sky.blue * haze,
                 1.,
             ]);
             self.points.push(v.to_array());
@@ -182,7 +195,7 @@ fn perimeter(y: &mut Yard) {
         y.box_at(
             Vec3::new(x, 2., -7.98),
             Vec3::new(1.95, 3.85, 0.05),
-            if i % 2 == 0 { 0x36545d } else { 0x3b5961 },
+            if i % 2 == 0 { 0x435056 } else { 0x48555a },
         );
         for j in -4..=4 {
             y.box_at(
@@ -371,19 +384,41 @@ pub fn setup(
 }
 
 #[cfg(test)]
+pub fn test_blocks() -> Vec<Block> {
+    let mut y = Yard::default();
+    obstacles(&mut y);
+    perimeter(&mut y);
+    y.blocks
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::motion::Motion;
 
     #[test]
+    fn walking_stops_at_the_hurdle_and_both_door_posts() {
+        let blocks = test_blocks();
+        for (x, front) in [(5., 2.5), (-0.72, 2.175), (0.72, 2.175)] {
+            let mut body = Motion::new(Vec3::new(x, 0., 5.6));
+            for _ in 0..60 {
+                body.step(1. / 60., Vec3::NEG_Z, false, false, &blocks);
+            }
+            let expected = front + crate::motion::RADIUS;
+            assert!(
+                (body.feet.z - expected).abs() < 0.001,
+                "missed obstacle at x={x}"
+            );
+        }
+    }
+
+    #[test]
     fn walk_actual_yard_and_check_boundaries() {
-        let mut yard = Yard::default();
-        obstacles(&mut yard);
-        perimeter(&mut yard);
+        let blocks = test_blocks();
         let run = |start: Vec3, dir: Vec3, seconds: u32| {
             let mut body = Motion::new(start);
             for _ in 0..60 * seconds {
-                body.step(1. / 60., dir, false, false, &yard.blocks);
+                body.step(1. / 60., dir, false, false, &blocks);
             }
             body.feet
         };
