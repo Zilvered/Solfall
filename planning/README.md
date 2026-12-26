@@ -22,6 +22,14 @@ The optional [field guide](../README.md#field-guide) follows live supplies and n
 
 [The Workshop Yard](prototype-0.0.1.md) remains the movement and rendering test scene. The [river valley](../README.md#run-the-game) has three resource layouts, an empty starting pack, food, hand tools and a working [first workshop](../README.md#first-workshop). Use [local saves](../README.md#saving-a-shift) to continue. The live opening test reaches copper production. [Workshop construction](../README.md#build-a-workshop) includes walkable decks, stairs, doors and support checks. Live tests cover dismantling, refunds and restoring a raised machine beside a stair. The full six-coil order still needs a complete in-game playthrough.
 
+## Primitive Industry opening
+
+**Planned for the UI overhaul.** The current prototype still includes food. Apply [decision 022](decisions.md) before the public benchmark so the HUD, inventory and performance tests all use the same rules.
+
+- [ ] Remove food drain, eating and its binding, food pickups, hunger warnings, pack icons and guide steps. Remove hunger checks from sprinting and batch gathering. Keep tool wear, resource limits and industrial water use.
+- [ ] Retire berry and root nodes without shifting saved resource IDs or blocking building sites. Migrate old saves on a copy. Ignore legacy hunger and retire food stacks with a clear notice. Preserve all other items, bindings, placements, depleted veins and machine progress.
+- [ ] Update controls, save tests and MCP replays with the implementation. Run all three valley layouts from an empty pack and reload a legacy save at zero food. Check sprinting, 64-unit gathering with a fresh pick, terrace placement and the first electric plate. Verify the guide, HUD and benchmark have no food prompts or penalties.
+
 ## Next milestone after the UI and inventory overhaul
 
 Build the [public factory benchmark](../design/09-technology.md#public-factory-benchmark) as the first free Windows release under decision 020. Add frame and simulation measurements, build repeatable factory scenes, then package the standalone run. Use volunteer results to fix bottlenecks and rerun the same scenes before the free playable demo and paid Steam Early Access. Implementation is pending.
@@ -40,20 +48,24 @@ Modular machinery is approved across all tiers. Apply the [construction principl
 
 Option E is approved. Review [the foundry proposal](../design/metallurgy.md) and choose fixed recipes, manual heats or a combination with saved automation.
 
+## Later optional industry
+
+After Early Access, evaluate [industrial agriculture](../design/resource-atlas.md#optional-industrial-agriculture) alongside established chemical routes. Keep the demo, benchmark and campaign completable without it.
+
 ## Terrain review
 
 Start with a river valley in the approved low-poly style. Compare a broad floodplain, a coastal shelf and an upland basin using the same workshop footprint. Show what each looks like at eye level and from a ridge.
 
 - Earth has five selectable sizes from 8 to 128 km per side, defaulting to 32 × 32 km. Hybrid biomes are approved. Hybrid ore generation and sustainable HV deep drilling are approved. Review the [resource atlas](../design/resource-atlas.md), especially which destinations need recurring freight.
 - Compare a hand-leveled terrace with a raised foundation on the same slope.
-- Check that water, food, lumber and the first ore deposits can be found on foot.
+- Check that water, stone, lumber and the first ore deposits can be found on foot.
 - Leave room for a house, separate workshops, a freight route and a future elevator.
 
 Record the preferred solution in [Life on Earth](../design/01-life-on-earth.md) and [the decision log](decisions.md).
 
 ## Later demo goal after the prototypes
 
-Start empty, build a shelter, double copper with steam, run the first research experiments and produce one electrically pressed plate. The [roadmap](../design/10-roadmap.md) contains the proposed acceptance tests. All timing and performance figures are targets.
+Start empty, set up a workshop, double copper with steam, run the first research experiments and produce one electrically pressed plate. The [roadmap](../design/10-roadmap.md) contains the proposed acceptance tests. All timing and performance figures are targets.
 
 ## Design review queue
 

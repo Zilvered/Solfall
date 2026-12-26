@@ -13,13 +13,13 @@ Target a 640 × 144 × 112 m vessel inside a 768 × 256 × 160 m orbital dock. T
 | 3   Energy | 4 receivers, 16 capacitors, 8 controllers, 2 emergency fusion modules. Sustain a simulated load. |
 | 4   Gantries | Each of 16 uses 8 Astralium beams, 16 reinforced frames, 2 motors, 2 arms, 2 conveyors, 4 cosmic circuits, 1 precision unit and 1 stabilizer. |
 | 5   Drones | 32 structural, 16 precision, 16 electrical, 48 transport, 8 repair and 8 inspection units. Total 128 fleet records, with eight physical drones at most across the world. |
-| 6   Departments | Certify structural, hull, engines, power, electrical, electronics, environment, agriculture, industry, preservation, navigation and logistics services. |
+| 6   Departments | Certify structural, hull, engines, power, electrical, electronics, environment, water recovery, industry, preservation, navigation and logistics services. |
 | 7   Control | Reconcile inventory, power and workforce. Show every unresolved shortage. |
 | 8   Test | Manufacture an experimental hull section while all systems operate. Install the controller. Place the first Eternium beam by hand. |
 
 #### Who builds what?
 
-A staged exterior grows from a hand-placed beam through ribs, bulkheads and pressure skin. The yard installs backbone services, lifts and engine mounts. Players plan the rooms, cables, storage, farms and machinery, choosing a fitted starter blueprint or a blank compartment. A confirmation view overlays the next hull layer and any conflicts.
+A staged exterior grows from a hand-placed beam through ribs, bulkheads and pressure skin. The yard installs backbone services, lifts and engine mounts. Players plan the rooms, cables, storage, tanks and machinery, choosing a fitted starter blueprint or a blank compartment. A confirmation view overlays the next hull layer and any conflicts.
 
 #### A horizontal city
 
@@ -31,7 +31,7 @@ A numbered spine tram runs from engineering to the bridge. Cross-ship routes use
 | --- | --- | --- |
 | 01 | Command | See Earth, IRIS, propulsion, navigation, cargo and departure. |
 | 02 | Habitation | Provide one livable cabin. A replica of the first home is optional. |
-| 03 | Agriculture | Automate food, water reuse, protected crops and tree stocks. |
+| 03 | Water recovery | Reclaim process water and supply a machine while isolated from external water. An optional greenhouse can use spare capacity. |
 | 04 | Genesis Archive | Read the onboard archive with no planetary connection. |
 | 05 | Logistics | Supply two other decks from local digital storage. |
 | 06 | Electronics | Autocraft a batch of every circuit from LV through UIV. |
@@ -62,7 +62,7 @@ A proposed tram follows the long axis from propulsion to command. Place two inde
 
 #### The last walk
 
-The route passes the machines that can reproduce the colony, the farm that will feed it and the cabin chosen by the player. The final journey can take seconds by tram or several minutes on foot. Prove the emergency path before starting the clock.
+The route passes the machines that can reproduce the colony, the water recovery plant and the cabin chosen by the player. The final journey can take seconds by tram or several minutes on foot. Prove the emergency path before starting the clock.
 
 ### Construction, refits and reserve fuel
 
@@ -102,7 +102,7 @@ Subtract earlier valid deposits from these totals. Separate physical reserves fr
 
 #### What the colony will inherit
 
-Preserve crop varieties, wildlife scans, climate and soil records, industrial plans, research, representative machinery, five probe records and the colony kit. Ask for a museum pick and one artifact from each age. Permit faithful replacements. Rare wildlife, decorative galleries and a replica home are optional.
+Preserve wild plant records, wildlife scans, climate and soil records, industrial plans, research, representative machinery, five probe records and the colony kit. Ask for a museum pick and one artifact from each age. Permit faithful replacements. Rare wildlife, decorative galleries and a replica home are optional.
 
 #### Sixteen calibrations
 

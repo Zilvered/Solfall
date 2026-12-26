@@ -8,7 +8,7 @@ You wake on a grassy riverbank with mud on your hands. Across the water, a pale 
 
 #### The promise
 
-A first-person factory, construction and survival game for PC. Choose where to live. Build a house board by board or draw a continuous wall. Step onto the factory floor, follow a belt through a covered trench, ride a freight lift into orbit and eventually leave a functioning industrial civilization behind. The player is the engineer, architect and witness.
+A first-person factory construction and automation game for PC. Choose where to live. Build a house board by board or draw a continuous wall. Step onto the factory floor, follow a belt through a covered trench, ride a freight lift into orbit and eventually leave a functioning industrial civilization behind. The player is the engineer, architect and witness.
 
 #### Four decisions the game keeps giving back
 
@@ -91,7 +91,7 @@ Treat rivers, lakes, waterfalls, estuaries, shallows, deep ocean, reefs, frozen 
 | Desert | Dune sea, gravel plain | Solar fields and silica where geology fits, import water or tap an aquifer |
 | Badlands | Red mesas, eroded canyons | Exposed strata and terraced mines, bridge gaps or follow a pass |
 | Alpine | High meadow, snowy ridge | Headwaters and reservoir sites, steep grades constrain rail |
-| Tundra | Moss flats, frozen coast | Cold storage and cooling, food benefits from greenhouses |
+| Tundra | Moss flats, frozen coast | Cold storage and cooling, insulate exposed equipment |
 | Volcanic | Basalt fields, hot spring basin | Geothermal supply and sulfur near vents, leave clear service routes |
 
 Treat streams, lakes, estuaries, islands and offshore shelves as features that cross regional boundaries. Keep mineral deposits tied to rock. Biomes suggest opportunities and never guarantee a vein. Let a rain shadow explain a wet forest and a dry basin on opposite sides of a ridge. Blend vegetation, soil and exposed rock along the approach.
@@ -106,7 +106,7 @@ On 8 and 16 km maps, prioritize coherent regions and allow missing families with
 
 3. Fill wetlands, meadows, upland woods, dry plateaus, volcanic belts and polar coasts with regional plants, wildlife and soil. Keep some clearings open. Reserve rail approaches and river access in candidate starting valleys.
 
-4. Validate a walkable starter catchment. Target water, food, stone and lumber within 80 m. Copper, tin, fuel, iron and clay within a 250 m walk. A resin tree within 350 m. Include two potential building sites at least 32 × 48 m. Reject impossible cliffs. Repair missing deposits with matching geology before spawn.
+4. Validate a walkable starter catchment. Target water, plant fiber, stone and lumber within 80 m. Copper, tin, fuel, iron and clay within a 250 m walk. A resin tree within 350 m. Include two potential building sites at least 32 × 48 m. Reject impossible cliffs. Repair missing deposits with matching geology before spawn.
 
 5. Place archaeological anchors beyond normal sight lines. Reserve a deep chamber near spawn and several possible access shafts. Reveal a safe entrance later without touching player foundations. Store the seed, generator revision and explored terrain changes.
 
@@ -118,30 +118,20 @@ A shovel levels small pads. A survey stake previews a filled terrace, retaining 
 
 #### An honest first impression
 
-Choose river valley, coast or upland from three terrain postcards, or take a blind seed. Geography changes the view and logistics. All starts pass the survival test. No requirement to search a thousand metres for the correct tree. The goal is to combine broad building land with a landscape worth working around.
+Choose river valley, coast or upland from three terrain postcards, or take a blind seed. Geography changes the view and logistics. All starts pass the starter resource checks. No requirement to search a thousand metres for the correct tree. The goal is to combine broad building land with a landscape worth working around.
 
-### Food, shelter and exploration
+### Industry and exploration
 
-#### Survival with room to build
+#### Primitive Industry
 
-Hunger matters in Survival. Wildlife is peaceful. Animals graze, pollinate, nest and migrate. The player can live entirely on plants. Food is an early automation problem and an enduring piece of home. Combat, animal products and random loot have no place in the critical path.
+Start empty. Gather branches, fiber and stone, make a pick, smelt ore and double copper with steam. A house is a building project players may choose. Water supplies boilers and industrial processes. There is no hunger, thirst, eating, sleeping requirement, survival preset or penalty for spending time planning a factory.
 
-| Stage | Supply | Practical payoff |
-| --- | --- | --- |
-| First day | Berries, wild roots and clean spring water | Eat immediately. Replant part of the harvest. |
-| Steam | Garden beds, grain mill, insulated cooking pot | Cook several meals with waste heat. |
-| LV to HV | Irrigation, grain silo, bakery, electric canner | Restock the lunchbox at a locker on the way to work. |
-| EV to IV | Greenhouse, nutrient return, cold store | Grow off-world and preserve named seed varieties. |
-| Ark | Closed farm, reclaim unit, emergency pantry | Supply the crew through an isolation trial. |
-
-#### Proposed tuning
-
-Start at 85 of 100 satiety. Drain one point per active minute plus up to one more for sustained heavy labor. A meal restores 45. Warn at 25. Under 10, slow sprint recovery and hand mining. At zero, walking, eating and using rescue equipment still work. Pause needs while alone in menus or building plans. Offer a relaxed survival preset. No spoiled stockpile after a break.
+Wildlife stays peaceful. Keep combat, animal products, random loot and cultivation out of required progression. Let players finish the campaign without a farm, including archive and ark checks. [Industrial agriculture](resource-atlas.md#optional-industrial-agriculture) offers alternative feedstocks later.
 
 #### Risk that teaches
 
-Steam vents hiss before discharge. Storms interrupt exposed sensors. Cold plateaus call for insulated clothing. Overloaded cables trip. A warning offers a safe response and identifies the cause. Default injuries recover at a shelter with a marked equipment cache and a retrieval service. No permanent loss of an irreplaceable component.
+Steam vents hiss before discharge. Storms interrupt exposed sensors. Cold plateaus call for insulated clothing. Overloaded cables trip. A warning offers a safe response and identifies the cause. Default injuries recover at a safe point with a marked equipment cache and a retrieval service. No permanent loss of an irreplaceable component.
 
 #### The replacement rule
 
-Mining, cultivation, fabrication or synthesis must produce every mandatory resource. Replace creature-derived binders with plant resin, bones with mineral phosphate, thread with flax, and blast reagents with a manufactured cartridge. Scan animals from a distance for the archive. The archive accepts field observations.
+Every mandatory resource must be available by gathering, mining, fabrication or synthesis without cultivation. Replace creature-derived binders with plant resin, bones with mineral phosphate, thread with gathered fiber, and blast reagents with a manufactured cartridge. Scan animals from a distance for the archive. The archive accepts field observations.

@@ -72,7 +72,7 @@ Use named product grades only when a recipe needs a different behavior. Keep ord
 
 | Workshop available | New work | Proof the player can automate |
 | --- | --- | --- |
-| Survival to Steam | Bronze, steam crushing | Two ingots from the one reserved raw copper |
+| Primitive Industry to Steam | Bronze, steam crushing | Two ingots from the one reserved raw copper |
 | Steam to LV | Firebrick steel, hammer, wiremill | Press one plate on the first powered bender |
 | LV to MV | Alumina and two-input electric furnace | Hold both power feeds through the first aluminium batch |
 | MV to HV | Iron, chromium, nickel and manganese through Kanthal heating and powered cooling | Deliver cold stainless to a hull assembler |

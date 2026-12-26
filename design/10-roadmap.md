@@ -21,7 +21,9 @@ This book defines an intended experience. It does not authorize a build. First s
 
 #### First playable slice
 
-A single valley with a seeded variation. A placeable house, a garden, a steam line and four required bench projects. Finish with a working turbine, a powered bender and a serialized electric plate. Include a save, restore, automatic journal evidence and separate optional hints. No train, galaxy map, online service or voice actor is needed for this test.
+A single valley with a seeded variation. An optional house, a hand bench, a steam line and four required bench projects. Finish with a working turbine, a powered bender and a serialized electric plate. Include a save, restore, automatic journal evidence and separate optional hints. No train, galaxy map, online service or voice actor is needed for this test.
+
+Apply the [opening migration checks](../planning/README.md#primitive-industry-opening) to the existing prototype during the UI overhaul.
 
 #### Before the public benchmark
 
@@ -43,7 +45,7 @@ Review the [solo development scope](../planning/solo-scope.md) before choosing a
 
 | Release | Scope | Exit test |
 | --- | --- | --- |
-| 0.1 | Survival and Steam | Start empty on three seeds. Double copper, research mechanics, make primitive steel and power the first bender. |
+| 0.1 | Primitive Industry and Steam | Start empty on three seeds. Double copper, research mechanics, make primitive steel and power the first bender. |
 | 0.2 | LV and research | Automate red and green packs. Research survives restarts and a missing reagent gives a useful error. |
 | 0.3 | MV and specialization | Test each basic check. Earn five stars with ordinary improvements, then swap in optional amenities. Verify district counts and stock terminal orders. |
 | 0.4 | HV and energy | Unlock EV with conventional fuel and with fission. Verify renewable deposit depletion floors. |
@@ -54,7 +56,7 @@ Review the [solo development scope](../planning/solo-scope.md) before choosing a
 | 0.9 | UV and preservation | Build the vault, count real discoveries and confirm early archive deposits survive upgrades. |
 | 0.10–0.12 | UHV, UEV and UIV | Recover the historic records, lock Caelus, commission the shipyard and place the first beam. |
 | 0.13–0.15 | UXV, OpV and MAX | Fit the ship, pass every certificate and exercise launch, retry and replay. |
-| 1.0 | Complete campaign | Finish survival-to-credits on a release candidate with tested save migration and recovery. |
+| 1.0 | Complete campaign | Play from the first tool to credits without agriculture on a release candidate with tested save migration and recovery. |
 
 #### Release numbers are scope labels
 
@@ -74,7 +76,7 @@ Public servers, scripting support, inhabited cities, combat systems, fully physi
 | --- | --- |
 | Time to crusher | 15–30 active minutes. Log separately any time spent building a home. Identify the specific slowest task on every seed. |
 | Seed outlier | If finding tin dominates, fix availability before changing recipes. |
-| Vein extraction | Verify the 64-unit limit on a vein of 65 pieces. Check tool wear and hunger. Compare time to first steam on matched seeds with group extraction on and off. |
+| Vein extraction | Verify the 64-unit limit on a vein of 65 pieces. Check tool wear and remaining ore. Compare time to first steam on matched seeds with group extraction on and off. |
 | Time to LV | 90–150 minutes. Review firebrick, rubber and first conductive graphite access separately. |
 | Research burden | Target 5–10 minutes added to Steam. Confirm the five batches fund all mandatory projects. |
 | Player mistakes | Deliberately stop water, fuel and output. Each state must show a recoverable action. |
@@ -82,7 +84,7 @@ Public servers, scripting support, inhabited cities, combat systems, fully physi
 
 #### Run three different starts
 
-One tester takes the nearest resources, another builds a home first, and a third starts beside the least convenient valid terrain. Record first tool, first food, first tin, first bronze, first pipe, double copper, first experiment and first electric plate. Ask for the precise moment each player stopped knowing what to do.
+One tester takes the nearest resources, another builds a home first, and a third starts beside the least convenient valid terrain. Record first tool, first copper ore, first tin, first bronze, first pipe, double copper, first experiment and first electric plate. Ask for the precise moment each player stopped knowing what to do.
 
 #### Deliberate mistakes
 
@@ -90,7 +92,7 @@ Spend the reserved copper. Place the boiler facing the wrong direction. Try a fu
 
 #### Opening acceptance
 
-Show a usable next action in every fault state. Reveal no solution until asked. Keep the first pump optional. Deliver a working electric plate in 90–150 active minutes. Replace one failed early tool with raw local materials. Finish on a crop diet without a kill, trade, random chest, specialized building or second player.
+Show a usable next action in every fault state. Reveal no solution until asked. Keep the first pump optional. Deliver a working electric plate in 90–150 active minutes. Replace one failed early tool with raw local materials. Finish without farming, a kill, trade, random chest, specialized building or second player.
 
 ### Playtest card • the district
 

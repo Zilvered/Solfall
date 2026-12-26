@@ -4,7 +4,7 @@
 
 | Chapter | Sun | What the player learns |
 | --- | --- | --- |
-| Steam / LV | 100% | Ordinary survival. A power meter occasionally records unexplained solar variation. |
+| Steam / LV | 100% | The first workshops come online. A power meter occasionally records unexplained solar variation. |
 | MV / HV | 99–98% | Temperature and radiation readings drift. Add small anomalies to working instruments. |
 | EV / IV | 96–92% | Lunar records and other planets corroborate the change. |
 | LuV | 87% | The quantum model predicts accelerating instability. The cause remains unknown. |
@@ -27,7 +27,7 @@ Keep earlier mysteries off the objective list. The first instrument anomaly can 
 
 #### Environmental direction
 
-Use the same fixed camera spot on Earth at every milestone for comparisons. Foliage shifts toward brass. Midday shadows sharpen. At the end, the sky seems too bright for the amount of daylight left on the ground. Never destroy a wall, dry out a crop, confiscate power or advance the story while someone is away.
+Use the same fixed camera spot on Earth at every milestone for comparisons. Foliage shifts toward brass. Midday shadows sharpen. At the end, the sky seems too bright for the amount of daylight left on the ground. Never destroy a wall, drain a tank, confiscate power or advance the story while someone is away.
 
 ### The five sites and the missing ship
 
@@ -49,7 +49,7 @@ The old recording asks the colony to keep transmitting in case anyone ever wakes
 
 #### ECA-147
 
-Drift through a black bridge, cabins and a silent food deck. Use the carrier battery to restore a local circuit. Greenhouse shutters open on empty beds. Navigation records show that passengers and crew transferred to Horizon. The captain requests that the next builder use what remains. Take the plaque, chair and engineering archive. The yard assigns 148 to your keel.
+Drift through a black bridge, cabins and a silent water recovery deck. Use the carrier battery to restore a local circuit. Inspection lights reveal empty tanks. Navigation records show that passengers and crew transferred to Horizon. The captain requests that the next builder use what remains. Take the plaque, chair and engineering archive. The yard assigns 148 to your keel.
 
 ### IRIS remembers where you started
 

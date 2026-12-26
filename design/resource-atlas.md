@@ -14,10 +14,10 @@ The grade indicates when a resource should first become useful. Seeing a late mi
 
 | First use | Field source | Recoverable products | Industrial reason to visit |
 | --- | --- | --- | --- |
-| Survival | Native copper, malachite, later chalcopyrite | Copper, later gold, silver, cobalt or molybdenum from associated ores | Bronze, cables, motors |
-| Survival | Cassiterite veins and stream gravel | Tin, later associated tantalum and tungsten | Bronze and solder |
-| Survival | Hematite, magnetite, bog iron | Iron, later vanadium from selected magnetite | Pail, steel, structural work |
-| Survival | Coal seams, lignite beds, peat | Solid fuel, later coke and coal byproducts from suitable coal | Hearths and steelworks |
+| Primitive Industry | Native copper, malachite, later chalcopyrite | Copper, later gold, silver, cobalt or molybdenum from associated ores | Bronze, cables, motors |
+| Primitive Industry | Cassiterite veins and stream gravel | Tin, later associated tantalum and tungsten | Bronze and solder |
+| Primitive Industry | Hematite, magnetite, bog iron | Iron, later vanadium from selected magnetite | Pail, steel, structural work |
+| Primitive Industry | Coal seams, lignite beds, peat | Solid fuel, later coke and coal byproducts from suitable coal | Hearths and steelworks |
 | Steam | Quartz sand, vein quartz | Silica, silicon | Glass, wafers and solar cells |
 | Steam | Limestone, chalk, dolomite | Lime, calcium and magnesium compounds | Flux, cement and refractories |
 | Steam | Native sulfur, pyrite | Sulfur and sulfur feedstock | Chemical plants and ore treatment |
@@ -53,11 +53,26 @@ Group light rare earths into magnet and catalyst products such as neodymium, pra
 | Loose rock, granite, slate, basalt, marble, sandstone and volcanic glass | Stone tools, aggregate, cut blocks, cladding and decorative finishes |
 | Soil, gravel, clay, kaolin, gypsum, feldspar and mica | Fill, roadbeds, brick, porcelain, plaster, glass and insulation |
 | Timber, branches, bark and plant fibers | Tools, boards, paper, rope, charcoal and biomass |
-| Resin trees, latex crops and oilseeds | Sealants, rubber, lubricants and chemical feed. Offer synthetic rubber |
-| Berries, roots, grain, legumes, orchard crops, vegetables and seeds | Meals, seed banks and automated agriculture |
-| Reeds, flax, algae, fungi and cultivated microbes | Cloth, filtration, industrial fermentation and nutrient recovery |
-| Plant remains, compost and recovered nutrients | Fertilizer and biogas. No mandatory hunting or animal drops |
+| Wild resin trees and reeds | Sealants, binders, cloth and filtration. Offer synthetic rubber and manufactured filters |
 | Wildlife observations and seed samples | Preservation records. Generate local equivalents on smaller worlds |
+
+## Optional industrial agriculture
+
+**Later update after Early Access.** Introduce renewable industrial feedstocks once players can compare them with working chemical supply chains. A remote workshop could trade scarce freight capacity for local land, water, fertilizer and electricity. Keep meals, hunger and personal upkeep out of this system.
+
+**First playable line.** Compare two ways of supplying the same plastic factory. One imports petrochemical feedstock. The other automates irrigation and harvesting, crushes sugarcane, ferments the juice and distills ethanol. Convert ethanol to ethylene and feed the existing polyethylene line. Both routes produce interchangeable stock for the same recipes.
+
+| Later feedstock | Candidate products |
+| --- | --- |
+| Corn and sugarcane | Starch from corn, ethanol and chemical feedstocks |
+| Managed trees | Timber, charcoal, cellulose, methanol and natural rubber from rubber trees |
+| Algae and oilseeds | Biofuel, biodiesel and industrial lubricants |
+| Cotton and flax | Textiles and filter media |
+| Plant residues | Biogas and recovered fertilizer |
+
+Use fields for inexpensive bulk production and automated greenhouses for compact, power-intensive sites. Show water and fertilizer demand, time to harvest, blocked storage and expected output. Schedule harvests by plot. A missing supply pauses that plot without damaging stored goods. Recycle residues with explicit losses so recovery cannot create unlimited inputs.
+
+**Acceptance checks.** Compare land, water, power, freight and output per minute for equal plastic demand. Stop irrigation, fill an output tank and reload mid-harvest. Check that no batch duplicates and that distant plots match observed ones. With the entire branch disabled, complete research, orders, the archive and ark departure using gathering and industrial routes. No required unlock, map spawn or benchmark may depend on crops.
 
 ## Earth · fluids, gases and energy
 

@@ -4,7 +4,7 @@
 
 | Ch. | Age | Main material | Exit milestone | Hours |
 | --- | --- | --- | --- | --- |
-| 1 | Survival | Copper, tin | Double the first copper | 0.5 |
+| 1 | Primitive Industry | Copper, tin | Double the first copper | 0.5 |
 | 2 | Steam | Bronze, steel | Power an LV bender | 2 |
 | 3 | LV | Steel | Operate an MV distillery | 10 |
 | 4 | MV | Aluminium | Complete an HV assembly | 26 |
@@ -170,7 +170,7 @@ Commission 512 collectors. Deliver the yard in eight stages and prove a closed h
 
 #### UXV • Building Tomorrow • 545–650 hours
 
-Bring IRIS online at the shipyard. Build ECA-148 from spine to pressure hull. Fit the cabins, farm, machine decks and bridge. Light the sixteen Helios III engine housings. Produce Aeternalis and universal circuits. Commission the OpV controller at 536,870,912. A view from the dock shows the whole ship illuminated. Structural completion opens the next phase.
+Bring IRIS online at the shipyard. Build ECA-148 from spine to pressure hull. Fit the cabins, water recovery plant, machine decks and bridge. Light the sixteen Helios III engine housings. Produce Aeternalis and universal circuits. Commission the OpV controller at 536,870,912. A view from the dock shows the whole ship illuminated. Structural completion opens the next phase.
 
 #### OpV • The Point of No Return • 650–760 hours
 
