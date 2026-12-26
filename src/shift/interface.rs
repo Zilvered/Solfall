@@ -1,0 +1,356 @@
+//! Sparse field HUD and the first hand-tool work surface.
+use super::*;
+use crate::hud::Fonts;
+use bevy::ui::Val::{Percent, Px};
+
+const AMBER: Color = Color::srgb_u8(248, 185, 105);
+const OFF_WHITE: Color = Color::srgb_u8(244, 242, 230);
+const MUTED: Color = Color::srgb_u8(178, 201, 197);
+const DARK: Color = Color::srgba_u8(14, 26, 30, 240);
+const PANEL: Color = Color::srgb_u8(34, 54, 57);
+
+#[derive(Component)]
+pub(super) struct Craft(Recipe);
+#[derive(Component, Clone, Copy)]
+pub(super) enum FieldText {
+    Step,
+    Status,
+    Prompt,
+    Activity,
+    Contents,
+    Supplies,
+    Notice,
+    Cost(Recipe),
+}
+#[derive(Component)]
+pub(super) enum Group {
+    Hud,
+    Pack,
+    Prompt,
+    Toast,
+}
+
+pub(super) fn setup(mut commands: Commands, fonts: Res<Fonts>) {
+    let row = |gap: f32| Node {
+        column_gap: Px(gap),
+        align_items: AlignItems::Center,
+        ..default()
+    };
+    let col = |gap: f32| Node {
+        flex_direction: FlexDirection::Column,
+        row_gap: Px(gap),
+        ..default()
+    };
+    let screen = Node {
+        position_type: PositionType::Absolute,
+        width: Percent(100.),
+        height: Percent(100.),
+        ..default()
+    };
+    let stripe = UiRect::left(Px(3.));
+    commands
+        .spawn((Group::Hud, screen.clone()))
+        .with_children(|frame| {
+            frame
+                .spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        right: Px(34.),
+                        top: Px(32.),
+                        padding: UiRect::axes(Px(21.), Px(14.)),
+                        border: stripe,
+                        ..col(6.)
+                    },
+                    BorderColor(AMBER),
+                    BackgroundColor(DARK),
+                ))
+                .with_children(|p| {
+                    p.spawn(fonts.label("THE FIRST SHIFT", 16., true, AMBER));
+                    p.spawn((FieldText::Step, fonts.label("", 22., true, OFF_WHITE)));
+                });
+            frame
+                .spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Px(34.),
+                        bottom: Px(32.),
+                        padding: UiRect::axes(Px(20.), Px(14.)),
+                        ..row(24.)
+                    },
+                    BackgroundColor(DARK),
+                ))
+                .with_children(|p| {
+                    p.spawn((FieldText::Status, fonts.label("", 20., true, OFF_WHITE)));
+                    p.spawn(fonts.label("C    Eat", 19., true, MUTED));
+                    p.spawn(fonts.label("Tab    Pack & tools", 19., true, AMBER));
+                });
+        });
+    let wide = Node {
+        position_type: PositionType::Absolute,
+        width: Percent(100.),
+        justify_content: JustifyContent::Center,
+        ..default()
+    };
+    for (layer, field, base, color) in [
+        (Group::Prompt, FieldText::Prompt, 32., OFF_WHITE),
+        (Group::Toast, FieldText::Activity, 16., AMBER),
+    ] {
+        commands
+            .spawn((
+                layer,
+                Node {
+                    bottom: Percent(base),
+                    display: Display::None,
+                    ..wide.clone()
+                },
+            ))
+            .with_children(|row| {
+                row.spawn((
+                    Node {
+                        padding: UiRect::axes(Px(20.), Px(11.)),
+                        ..default()
+                    },
+                    BackgroundColor(DARK),
+                ))
+                .with_child((
+                    field,
+                    TextLayout::new_with_justify(JustifyText::Center),
+                    fonts.label("", 21., true, color),
+                ));
+            });
+    }
+    commands
+        .spawn((
+            Group::Pack,
+            Node {
+                display: Display::None,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..screen
+            },
+            BackgroundColor(Color::srgba_u8(7, 16, 18, 125)),
+        ))
+        .with_children(|frame| {
+            frame
+                .spawn((
+                    Node {
+                        width: Px(866.),
+                        padding: UiRect::all(Px(34.)),
+                        border: UiRect::top(Px(4.)),
+                        ..col(22.)
+                    },
+                    BorderColor(AMBER),
+                    BackgroundColor(DARK),
+                ))
+                .with_children(|p| {
+                    p.spawn((Node {
+                        width: Percent(100.),
+                        justify_content: JustifyContent::SpaceBetween,
+                        ..row(0.)
+                    },))
+                        .with_children(|head| {
+                            head.spawn(fonts.label("Field pack", 36., true, OFF_WHITE));
+                            head.spawn(fonts.label("Tab    Close", 20., true, MUTED));
+                        });
+                    p.spawn(Node {
+                        column_gap: Px(32.),
+                        ..default()
+                    })
+                    .with_children(|body| {
+                        body.spawn(Node {
+                            width: Px(342.),
+                            ..col(14.)
+                        })
+                        .with_children(|left| {
+                            left.spawn(fonts.label("CARRIED", 17., true, AMBER));
+                            left.spawn((
+                                FieldText::Contents,
+                                fonts.label("", 21., false, OFF_WHITE),
+                            ));
+                        });
+                        body.spawn(Node {
+                            width: Px(416.),
+                            ..col(14.)
+                        })
+                        .with_children(|right| {
+                            right.spawn(fonts.label("HAND TOOLS", 17., true, AMBER));
+                            for (recipe, label) in [
+                                (Recipe::Pick, "1     Make stone pick"),
+                                (Recipe::Hammer, "2     Make wooden hammer"),
+                            ] {
+                                right
+                                    .spawn((
+                                        Button,
+                                        Craft(recipe),
+                                        Node {
+                                            width: Percent(100.),
+                                            padding: UiRect::all(Px(18.)),
+                                            ..col(6.)
+                                        },
+                                        BackgroundColor(PANEL),
+                                    ))
+                                    .with_children(|button| {
+                                        button.spawn(fonts.label(label, 23., true, OFF_WHITE));
+                                        button.spawn((
+                                            FieldText::Cost(recipe),
+                                            fonts.label("", 19., false, MUTED),
+                                        ));
+                                    });
+                            }
+                            right.spawn((FieldText::Supplies, fonts.label("", 20., false, MUTED)));
+                        });
+                    });
+                    p.spawn((FieldText::Notice, fonts.label("", 20., true, AMBER)));
+                });
+        });
+}
+
+pub(super) fn clicks(
+    session: Res<Session>,
+    mut field: ResMut<Field>,
+    mut buttons: Query<(&Craft, &Interaction, &mut BackgroundColor), Changed<Interaction>>,
+) {
+    if session.paused || !session.pack {
+        return;
+    }
+    for (craft, action, mut tint) in &mut buttons {
+        tint.0 = if *action == Interaction::None || field.factory.can_craft(craft.0, 1).is_err() {
+            PANEL
+        } else {
+            Color::srgb_u8(54, 87, 88)
+        };
+        if *action == Interaction::Pressed {
+            field.action = Some(craft.0);
+        }
+    }
+}
+
+fn prompt(field: &Field, v: &Valley) -> String {
+    match field.target {
+        Target::Air => String::new(),
+        Target::River => "Fresh water     /     E    Fill pail".into(),
+        Target::Resource(id) => {
+            let Some(n) = v.node(id) else {
+                return String::new();
+            };
+            let count = v.remaining(id);
+            if count == 0 {
+                return String::new();
+            }
+            let rock = n.kind.drillable() || (n.kind == ResourceKind::Stone && n.height > 0.5);
+            let verb = if rock
+                && n.kind == ResourceKind::Stone
+                && field.factory.inventory.get(Item::Pick) == 0
+            {
+                "E    Chip stone by hand"
+            } else if rock && field.factory.inventory.get(Item::Pick) == 0 {
+                "Pick needed    ·    Tab    Tools"
+            } else if rock {
+                "E    Mine     /     G    Mine batch"
+            } else {
+                "E    Gather     /     G    Take batch"
+            };
+            format!("{}     ·     {count} left\n{verb}", n.kind.item().name())
+        }
+    }
+}
+
+pub(super) fn refresh(
+    session: Res<Session>,
+    f: Res<Field>,
+    valley: Res<Valley>,
+    mut panels: Query<(&Group, &mut Node)>,
+    mut fields: Query<(&FieldText, &mut Text)>,
+    mut last: Local<Option<(u64, u32, bool, bool)>>,
+) {
+    let stamp = (
+        f.revision,
+        f.food.div_ceil(10),
+        session.pack,
+        session.paused,
+    );
+    if *last == Some(stamp) {
+        return;
+    }
+    *last = Some(stamp);
+    let prompt = prompt(&f, &valley);
+    for (kind, mut panel) in &mut panels {
+        let show = !session.paused
+            && match kind {
+                Group::Hud => !session.pack,
+                Group::Pack => session.pack,
+                Group::Prompt => !session.pack && !prompt.is_empty(),
+                Group::Toast => !session.pack && !f.message.is_empty(),
+            };
+        panel.display = if show { Display::Flex } else { Display::None };
+    }
+    let bag = &f.factory.inventory;
+    for (field, mut text) in &mut fields {
+        let value = match field {
+            FieldText::Cost(recipe) => {
+                let missing = recipe
+                    .inputs()
+                    .iter()
+                    .filter_map(|&(item, n)| {
+                        let left = n.saturating_sub(bag.get(item));
+                        (left > 0).then(|| format!("{} {}", left, item.name().to_lowercase()))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                if missing.is_empty() {
+                    let uses = recipe
+                        .inputs()
+                        .iter()
+                        .map(|&(item, n)| format!("{} {}", n, item.name().to_lowercase()))
+                        .collect::<Vec<_>>()
+                        .join("   /   ");
+                    format!("Ready     ·     {uses}")
+                } else {
+                    format!("Missing    {missing}")
+                }
+            }
+            FieldText::Status => format!("Food    {}%", f.food.div_ceil(10)),
+            FieldText::Step => if !f.can_sprint() {
+                "Berries restore sprinting"
+            } else if bag.get(Item::RawCopper) > 0 && bag.get(Item::Coal) == 0 {
+                "Coal outcrops lie beyond the copper"
+            } else if bag.get(Item::RawCopper) > 0 {
+                "Copper and fuel ready for smelting"
+            } else if bag.get(Item::Pick) > 0 {
+                "Copper lies in the green seams"
+            } else if bag.is_empty() {
+                "Look for fallen wood and loose stone"
+            } else if bag.get(Item::Fiber) == 0 {
+                "Tall grass yields fiber"
+            } else {
+                "A stone pick opens the ore seams"
+            }
+            .to_owned(),
+            FieldText::Activity => f.message.clone(),
+            FieldText::Prompt => prompt.clone(),
+            FieldText::Supplies => {
+                if bag.get(Item::Pick) > 0 {
+                    format!("Pick    {} / {PICK_USES} uses left", PICK_USES - f.wear)
+                } else {
+                    "A pick lasts for 192 units of ore or rock.".into()
+                }
+            }
+            FieldText::Notice => {
+                if f.message.is_empty() {
+                    "C    Eat berries or roots".into()
+                } else {
+                    f.message.clone()
+                }
+            }
+            FieldText::Contents if bag.is_empty() => "Empty".into(),
+            FieldText::Contents => bag
+                .iter()
+                .map(|(item, n)| format!("{n:>3}     {}", item.name()))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        };
+        if text.0 != value {
+            text.0 = value;
+        }
+    }
+}

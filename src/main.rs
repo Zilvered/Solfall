@@ -12,6 +12,7 @@ mod motion;
 mod occlusion;
 mod platform;
 mod playtest;
+mod shift;
 mod signs;
 mod surface;
 pub mod valley;
@@ -35,6 +36,7 @@ const STEP: f32 = 1. / 60.;
 #[derive(Resource)]
 pub struct Session {
     pub paused: bool,
+    pub pack: bool,
     pub debug: bool,
     pub reset: bool,
     pub sensitivity: f32,
@@ -52,6 +54,7 @@ impl Default for Session {
     fn default() -> Self {
         Self {
             paused: false,
+            pack: false,
             debug: false,
             reset: false,
             sensitivity: 0.12,
@@ -206,6 +209,7 @@ struct PlayerInput<'w, 's> {
     focus: EventReader<'w, 's, bevy::window::WindowFocused>,
     virtual_grab: Local<'s, CursorGrabMode>,
     valley: Option<Res<'w, valley::Valley>>,
+    field: Option<Res<'w, shift::Field>>,
     nearby: Local<'s, Vec<motion::Block>>,
 }
 
@@ -227,10 +231,15 @@ fn controls(
     }
     let lost_focus = input.focus.read().any(|e| !e.focused);
     if window.visible && (!window.focused || lost_focus) {
+        s.pack = false;
         s.paused = true;
     } else {
-        if keys.just_pressed(Escape) {
+        if s.pack && keys.just_pressed(Escape) {
+            s.pack = false;
+        } else if keys.just_pressed(Escape) {
             s.paused = !s.paused;
+        } else if !s.paused && input.field.is_some() && keys.just_pressed(Tab) {
+            s.pack = !s.pack;
         }
         if keys.just_pressed(F3) {
             s.debug = !s.debug;
@@ -240,7 +249,7 @@ fn controls(
             p.mouse_filter = default();
             s.samples = default();
         }
-        if keys.just_pressed(KeyR) {
+        if !s.pack && keys.just_pressed(KeyR) {
             s.reset = true;
         }
     }
@@ -252,7 +261,8 @@ fn controls(
         };
         s.reset = false;
     }
-    let mode = if s.paused {
+    let menu = s.paused || s.pack;
+    let mode = if menu {
         CursorGrabMode::None
     } else {
         CursorGrabMode::Confined
@@ -266,7 +276,7 @@ fn controls(
     if current != mode {
         if window.visible {
             window.cursor_options.grab_mode = mode;
-            window.cursor_options.visible = s.paused;
+            window.cursor_options.visible = menu;
         } else {
             *input.virtual_grab = mode;
         }
@@ -281,7 +291,7 @@ fn controls(
     }
     if p.ignore_mouse > 0 {
         p.ignore_mouse -= 1;
-    } else {
+    } else if !s.pack {
         s.samples.record(dt, input.mouse.delta.x);
         if keys.pressed(F5) && !p.waiting_for_release {
             // A constant pan bypasses both mouse sampling and the filter.
@@ -293,11 +303,13 @@ fn controls(
     }
     let movement = [KeyW, KeyS, KeyA, KeyD, Space, ShiftLeft, F5];
     p.waiting_for_release &= keys.any_pressed(movement);
-    let ready = !p.waiting_for_release;
+    let ready = !p.waiting_for_release && !s.pack;
     let down = |k| f32::from((ready && keys.pressed(k)) as u8);
     let dir = Quat::from_rotation_y(p.yaw)
         * Vec3::new(down(KeyD) - down(KeyA), 0., down(KeyS) - down(KeyW));
-    let sprint = ready && keys.pressed(ShiftLeft);
+    let sprint = ready
+        && keys.pressed(ShiftLeft)
+        && input.field.as_deref().is_none_or(shift::Field::can_sprint);
     let jump = ready && keys.just_pressed(Space);
     if let Some(region) = input.valley.as_deref() {
         input.nearby.clear();
@@ -392,6 +404,9 @@ fn main() -> AppExit {
             .insert_resource(valley::Valley::new(n))
             .insert_resource(Walls(vec![]))
             .insert_resource(Player::in_valley());
+        if !tour {
+            app.add_plugins(shift::ShiftPlugin);
+        }
     } else {
         app.add_systems(Startup, yard::setup);
     }

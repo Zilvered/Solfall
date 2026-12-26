@@ -44,13 +44,14 @@ pub enum Action {
     Sensitivity(f32),
 }
 
-#[derive(Default)]
-struct Type {
+/// Shared by the pause menu and gameplay panels built after Startup.
+#[derive(Resource, Default)]
+pub(crate) struct Fonts {
     regular: Handle<Font>,
     bold: Handle<Font>,
 }
 
-impl Type {
+impl Fonts {
     fn load(assets: Option<ResMut<Assets<Font>>>) -> Self {
         // Input tests intentionally build an ECS world without the renderer.
         let Some(mut assets) = assets else {
@@ -65,7 +66,13 @@ impl Type {
         }
     }
 
-    fn label(&self, value: &str, size: f32, bold: bool, color: Color) -> impl Bundle + use<> {
+    pub(crate) fn label(
+        &self,
+        value: &str,
+        size: f32,
+        bold: bool,
+        color: Color,
+    ) -> impl Bundle + use<> {
         (
             Text::new(value),
             TextFont {
@@ -235,7 +242,7 @@ impl Action {
 
 fn menu(
     panel: &mut ChildSpawnerCommands,
-    f: &Type,
+    f: &Fonts,
     images: &mut Option<ResMut<Assets<Image>>>,
     site: &'static str,
 ) {
@@ -374,7 +381,7 @@ pub fn setup(
     fonts: Option<ResMut<Assets<Font>>>,
     mut images: Option<ResMut<Assets<Image>>>,
 ) {
-    let f = Type::load(fonts);
+    let f = Fonts::load(fonts);
     let screen = Node {
         position_type: PositionType::Absolute,
         width: Percent(100.),
@@ -504,6 +511,7 @@ pub fn setup(
                 menu(panel, &f, &mut images, site);
             });
         });
+    commands.insert_resource(f);
 }
 
 pub fn buttons(
@@ -561,10 +569,10 @@ pub fn refresh(
             scale.0 = target;
         }
     }
-    let debug = !session.paused && session.debug;
+    let debug = !session.paused && !session.pack && session.debug;
     for (layer, mut node) in &mut layers {
         let show = match layer {
-            Layer::Aim => !session.paused,
+            Layer::Aim => !session.paused && !session.pack,
             Layer::Debug => debug,
             Layer::Menu => session.paused,
         };

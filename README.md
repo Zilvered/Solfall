@@ -16,7 +16,9 @@ cargo run --locked --profile prototype
 
 Use WASD to walk, Shift to sprint, Space to jump and the mouse to look around. R resets the route and Escape opens the pause menu. Press F3 for diagnostics, F4 to switch between smooth and raw mouse input, or hold F5 for a constant-speed turn independent of the mouse.
 
-Explore the first river valley with `cargo run --locked --profile prototype -- --valley=0`. Choose 0, 1 or 2 for different ore locations on the same 1 km² terrain. Walk west onto a level mill site or cross the shallow ford to the east. R returns to the terrace. This exploration build supports walking, collision and jumping. Harvesting and building are under development.
+Start empty-handed with `cargo run --locked --profile prototype -- --valley=0`. Choose 0, 1 or 2 for different ore locations on the same 1 km² terrain. Aim at a fallen branch, loose stone or tall grass. Use E to gather, hold it to repeat, or use G for a batch. Open the pack with Tab and select a hand tool by clicking it or pressing 1 or 2. A pick can mine 192 units. Eat berries or roots with C. R returns to the terrace with your inventory. The field trial currently lasts until you close the game.
+
+For the live opening check, run `node tools/mcp/gather.mjs` with the [development client](tools/mcp/README.md). The test drives a fresh player from an empty pack to a stone pick and a 64-unit copper batch.
 
 The 3D view uses 4× multisample anti-aliasing and two 2048-pixel sun shadow maps. Launch with `--low-graphics` to disable multisampling and use smaller 1024-pixel maps with simpler filtering. Hold F5 in each mode and compare the flywheel, railings and shadows on the floor.
 
