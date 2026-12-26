@@ -1,4 +1,5 @@
 //! Valley actions use the same camera, keyboard and fixed clock in a real game and MCP.
+mod construction;
 mod interface;
 mod markers;
 pub mod saves;
@@ -80,6 +81,7 @@ enum Method {
 #[derive(Resource)]
 pub struct Field {
     pub works: Installations,
+    build: construction::Construction,
     workshop: workshop::Workshop,
     page: usize,
     food: u32,
@@ -99,6 +101,7 @@ impl Default for Field {
     fn default() -> Self {
         Self {
             works: default(),
+            build: default(),
             workshop: default(),
             page: 0,
             food: FULL,
@@ -128,7 +131,13 @@ impl Field {
         self.revision += 1;
     }
 
-    fn tick(&mut self, valley: &mut Valley, feet: Vec3, sprinting: bool) {
+    fn tick(
+        &mut self,
+        valley: &mut Valley,
+        feet: Vec3,
+        sprinting: bool,
+        buildings: &crate::building::Buildings,
+    ) {
         self.works.tick(valley);
         let now = self.works.factory.ticks;
         if now.is_multiple_of(u64::from(HZ)) {
@@ -136,7 +145,9 @@ impl Field {
                 self.food = self.food.saturating_sub(1);
             }
             valley.regrow(now / u64::from(HZ), |p| {
-                feet.xz().distance_squared(p.xz()) < 2.25 || self.works.covers(p)
+                feet.xz().distance_squared(p.xz()) < 2.25
+                    || self.works.covers(p)
+                    || buildings.covers_growth(p)
             });
         }
         if now == self.message_until {
@@ -255,6 +266,12 @@ impl Field {
     }
 
     #[cfg(feature = "dev-mcp")]
+    pub fn site_report(&self, site: &crate::site::Site) -> serde_json::Value {
+        let buildings = site.buildings();
+        serde_json::json!({"count":buildings.iter().len(),"open":buildings.iter().filter(|(_,p)|p.open).count(),"instructions":self.build.instructions()})
+    }
+
+    #[cfg(feature = "dev-mcp")]
     pub fn report(&self) -> serde_json::Value {
         let items: std::collections::BTreeMap<_, _> = self
             .works
@@ -278,10 +295,18 @@ fn ray(player: &Player) -> (Vec3, Vec3) {
     (eye, forward)
 }
 
-fn aim(player: &Player, valley: &Valley, works: &Installations) -> Target {
+fn aim(
+    player: &Player,
+    valley: &Valley,
+    works: &Installations,
+    buildings: &crate::building::Buildings,
+) -> Target {
     let (eye, forward) = ray(player);
-    let station = works.pick(eye, forward, REACH);
-    if let Some(hit) = valley.pick(eye, forward, station.map_or(REACH, |(_, d)| d)) {
+    let reach = buildings
+        .raycast(eye, forward, REACH)
+        .map_or(REACH, |hit| hit.distance);
+    let station = works.pick(eye, forward, reach);
+    if let Some(hit) = valley.pick(eye, forward, station.map_or(reach, |(_, d)| d)) {
         return Target::Resource(hit.id);
     }
     if let Some((id, _)) = station {
@@ -290,7 +315,7 @@ fn aim(player: &Player, valley: &Valley, works: &Installations) -> Target {
     if forward.y < -0.001 {
         let dist = (valley::WATER_Y - eye.y) / forward.y;
         let p = eye + forward * dist;
-        if (0.0..=REACH).contains(&dist) && valley::water(p.x, p.z) {
+        if (0.0..=reach).contains(&dist) && valley::water(p.x, p.z) {
             return Target::River;
         }
     }
@@ -304,7 +329,12 @@ fn play(
     time: Res<Time<Real>>,
     mut field: ResMut<Field>,
     mut valley: ResMut<Valley>,
-    (mut plant, mut console): (ResMut<Plant>, ResMut<solfall::console_view::ConsoleView>),
+    (mut plant, mut site, mut ghost, mut console): (
+        ResMut<Plant>,
+        ResMut<crate::site::Site>,
+        ResMut<crate::site::Ghost>,
+        ResMut<solfall::console_view::ConsoleView>,
+    ),
 ) {
     if session.paused || session.pack || !keys.pressed(TAKE_KEY) {
         field.next_take = None;
@@ -317,6 +347,9 @@ fn play(
             f.revision += 1;
         }
         return;
+    }
+    if !f.build.active() || session.pack {
+        ghost.clear();
     }
     if f.message_in_pack != session.pack {
         f.message_in_pack = session.pack;
@@ -332,6 +365,7 @@ fn play(
             &mut valley,
             player.motion.feet,
             player.motion.velocity.xz().length() > 5.5,
+            site.buildings(),
         );
         f.remainder -= 1.;
     }
@@ -346,7 +380,7 @@ fn play(
     let target = if session.pack {
         Target::Air
     } else {
-        aim(&player, &valley, &f.works)
+        aim(&player, &valley, &f.works, site.buildings())
     };
     if f.target != target {
         f.target = target;
@@ -360,7 +394,14 @@ fn play(
     use KeyCode::*;
     if !session.pack {
         console.update_trace(time.delta_secs());
-        if f.operate_console(&mut console, &keys, &player, &valley, &mut plant) {
+        if f.operate_console(
+            &mut console,
+            &keys,
+            &player,
+            &valley,
+            &mut plant,
+            site.buildings(),
+        ) {
             f.next_take = None;
             return;
         }
@@ -388,9 +429,18 @@ fn play(
             f.revision += 1;
         }
     }
-    if !session.pack && f.handle_workshop(&keys, &player, &mut valley, &mut plant) {
-        f.next_take = None;
-        return;
+    if !session.pack {
+        if keys.just_pressed(KeyH) && !f.build.active() {
+            f.cancel_tool();
+            plant.preview(None);
+            plant.preview_link(None);
+        }
+        if construction::operate(&keys, &player, f, &valley, &mut site, &mut ghost)
+            || f.handle_workshop(&keys, &player, &mut valley, &mut plant, site.buildings())
+        {
+            f.next_take = None;
+            return;
+        }
     }
     let clicked = f.action.take();
     let outcome = if keys.just_pressed(KeyC) {

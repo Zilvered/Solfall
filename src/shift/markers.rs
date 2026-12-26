@@ -355,6 +355,7 @@ mod marker_checks {
                     &crate::Player::in_valley(),
                     &mut crate::valley::Valley::new(0),
                     &mut plant,
+                    &crate::building::Buildings::default(),
                 );
                 assert!(field.building());
             });

@@ -97,6 +97,7 @@ fn allow_only_test_method(app: &mut App) {
 struct View<'w, 's> {
     console: Option<Res<'w, solfall::console_view::ConsoleView>>,
     field: Option<Res<'w, shift::Field>>,
+    site: Option<Res<'w, site::Site>>,
     saves: Option<Res<'w, shift::saves::Report>>,
     valley: Option<Res<'w, valley::Valley>>,
     player: Res<'w, Player>,
@@ -163,6 +164,8 @@ fn key(name: &str) -> BrpResult<KeyCode> {
         "F7" => F7,
         "F9" => F9,
         "F10" => F10,
+        "T" => KeyT,
+        "0" => Digit0,
         _ => return Err(BrpError::internal("Unknown test key")),
     })
 }
@@ -225,6 +228,7 @@ fn request(
         "pack": s.pack,
         "console":view.console.as_ref().map(|v|json!({"open":v.is_open(),"tab":v.tab().map(|t|format!("{t:?}")),"row":v.row(),"notice":v.notice(),"hint":v.hint(),"id":v.id()})),
         "field": view.field.as_deref().map(shift::Field::report),
+        "site": view.site.as_deref().zip(view.field.as_deref()).map(|(site,field)|field.site_report(site)),
         "saves": view.saves.as_deref(),
         "copper": copper,
         "hidden": !window.visible && window.cursor_options.grab_mode == CursorGrabMode::None,

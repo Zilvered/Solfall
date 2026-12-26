@@ -26,7 +26,7 @@ pub struct Yard {
     normals: Vec<[f32; 3]>,
     finishes: Vec<[f32; 2]>,
     pub blocks: Vec<Block>,
-    signs: Vec<signs::Sign>,
+    signs: Vec<signs::Sign<'static>>,
 }
 impl Yard {
     pub fn tri(&mut self, a: Vec3, b: Vec3, c: Vec3, hex: u32) {

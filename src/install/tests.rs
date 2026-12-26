@@ -282,6 +282,44 @@ fn diagonal_belt_clearance_matches_wall_placement_and_reload() {
 }
 
 #[test]
+fn hearth_placement_and_save_validation_agree_on_ceiling_clearance() {
+    let mut valley = Valley::new(0);
+    let mut works = rig();
+    let base = p(-10., 0.);
+    let a = area(base + 3. * Vec3::Z);
+    let hearth = plant::hitbox(Hearth, base, 0);
+    let flush = Block {
+        min: hearth.min.with_y(hearth.max.y),
+        max: hearth.max + Vec3::Y * 0.18,
+    };
+    // One millimetre of penetration was hidden by the old 2 mm placement inset.
+    let low = Block {
+        min: flush.min - Vec3::Y * 0.001,
+        ..flush
+    };
+    let blocked = Area {
+        blocked: &|b| crate::building::overlaps(b, low),
+        ..a
+    };
+    let clear = Area {
+        blocked: &|b| crate::building::overlaps(b, flush),
+        ..a
+    };
+
+    let before = works.clone();
+    assert!(!works.preview(&valley, blocked, Hearth, base, 0).0.valid);
+    assert!(works.place(&mut valley, blocked, Hearth, base, 0).is_err());
+    assert_eq!(works, before);
+
+    assert!(works.preview(&valley, clear, Hearth, base, 0).0.valid);
+    works.place(&mut valley, clear, Hearth, base, 0).unwrap();
+    assert!(!works.blocked(flush));
+    assert!(works.blocked(low));
+    works.validate(&mut valley, clear).unwrap();
+    assert!(works.validate(&mut valley, blocked).is_err());
+}
+
+#[test]
 fn crossing_inclines_give_the_same_result_in_either_install_order() {
     let mut v = Valley::new(0);
     let mut i = rig();

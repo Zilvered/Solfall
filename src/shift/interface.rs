@@ -86,7 +86,7 @@ pub(super) fn setup(
                     p.spawn((FieldText::Status, fonts.label("", 20., true, OFF_WHITE)));
                     p.spawn(fonts.label("C    Eat", 19., true, MUTED));
                     p.spawn(fonts.label(
-                        "Tab    Pack & tools     /     B    Build",
+                        "Tab    Pack     /     B    Machines     /     H    Structures",
                         19.,
                         true,
                         AMBER,
@@ -249,7 +249,11 @@ pub(super) fn clicks(
 
 fn prompt(field: &Field, valley: &Valley, hint: &mut GatherHint) {
     let key = key_label(TAKE_KEY);
-    if let Some(text) = field.workshop.instructions(&field.works, field.target) {
+    if let Some(text) = field
+        .build
+        .instructions()
+        .or_else(|| field.workshop.instructions(&field.works, field.target))
+    {
         let (title, detail) = text.split_once('\n').unwrap_or((&text, ""));
         hint.describe(title, detail);
         return;

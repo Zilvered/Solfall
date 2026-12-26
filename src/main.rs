@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 //! Solfall • First Shift. The original movement yard remains available with --yard.
 mod backdrop;
+pub mod building;
 pub mod checkpoint;
 mod hud;
 #[cfg(test)]
@@ -17,6 +18,7 @@ mod platform;
 mod playtest;
 mod shift;
 mod signs;
+pub mod site;
 mod surface;
 pub mod valley;
 mod yard;
@@ -228,6 +230,7 @@ struct PlayerInput<'w, 's> {
     focus: EventReader<'w, 's, bevy::window::WindowFocused>,
     virtual_grab: Local<'s, CursorGrabMode>,
     valley: Option<Res<'w, valley::Valley>>,
+    site: Option<Res<'w, site::Site>>,
     field: Option<ResMut<'w, shift::Field>>,
     nearby: Local<'s, Vec<motion::Block>>,
 }
@@ -350,7 +353,14 @@ fn controls(
         if let Some(f) = input.field.as_deref() {
             f.works.nearby_blocks(p.motion.feet, &mut input.nearby);
         }
-        p.walk_valley(dt, dir, sprint, jump, &input.nearby);
+        p.walk_valley(
+            dt,
+            dir,
+            sprint,
+            jump,
+            &mut input.nearby,
+            input.site.as_deref().map(site::Site::buildings),
+        );
     } else {
         p.advance(dt, dir, sprint, jump, &walls.0);
     }
@@ -447,7 +457,7 @@ fn main() -> AppExit {
             .insert_resource(Walls(vec![]))
             .insert_resource(Player::in_valley());
         if !tour {
-            app.add_plugins(shift::ShiftPlugin);
+            app.add_plugins((site::SitePlugin, shift::ShiftPlugin));
             shift::saves::install(&mut app, n, test);
         }
     } else {
