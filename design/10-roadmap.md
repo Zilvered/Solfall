@@ -23,6 +23,10 @@ This book defines an intended experience. It does not authorize a build. First s
 
 A single valley with a seeded variation. A placeable house, a garden, a steam line and four required bench projects. Finish with a working turbine, a powered bender and a serialized electric plate. Include a save, restore, automatic journal evidence and separate optional hints. No train, galaxy map, online service or voice actor is needed for this test.
 
+#### Before the public benchmark
+
+Run two milestones in parallel. The UI and inventory overhaul delivers the controls and performance displays. The [factory simulation milestone](09-technology.md#factory-simulation-milestone) delivers repeatable workloads and verifies production with graphics disabled and enabled. Use the same factories for both. Release the public benchmark only after both milestones pass, including the [simulation release checks](09-technology.md#simulation-release-checks).
+
 #### Stop rule
 
 If walking, placement and the first ore cycle are frustrating, keep improving those before adding voltage grades. A bundle of recipes cannot rescue a factory floor that feels bad to use.

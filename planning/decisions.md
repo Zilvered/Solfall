@@ -1,6 +1,7 @@
 # Design decisions
 
 Record the reason for each accepted change. Keep proposals in their design volume until a choice has been made.
+The [factory simulation milestone](../design/09-technology.md#factory-simulation-milestone) applies decision 020 alongside the UI overhaul. Validate production accuracy and simulation speed separately from rendering before the public benchmark so a smooth frame rate cannot hide a slowing factory.
 
 **Decision 020 implementation.** Include [individual graphics controls](../design/09-technology.md#advanced-graphics) in the UI and inventory overhaul so players can tune older PCs and testers can isolate the cost of one setting before the public benchmark. Exact ranges remain subject to hardware tests.
 

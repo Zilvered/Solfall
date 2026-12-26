@@ -29,6 +29,33 @@ Keep editable titles and logos separate from gameplay footage and background art
 
 Accept and order player intentions. Apply valid edits and mark changed networks. Rebuild affected connections. Determine available power and fluid budgets. Resolve transport proposals, then machine reservations and outputs. Advance research, orders and milestones. Commit receipts. Publish a read-only view for frames between steps.
 
+#### Factory simulation milestone
+
+Run alongside the UI and inventory overhaul. Keep one authoritative clock at 20 steps per second in the Rust simulation. Start by measuring the current implementation without a camera. Preserve its observable results for comparison, using the [utility acceptance run](utilities.md#keep-the-model-small) to check correctness. Measure each change on the same workload before combining optimizations.
+
+| Order | Work | Behavior to preserve |
+| --- | --- | --- |
+| 1 | Index incoming and outgoing connections by station and port. Cache network membership and rebuild affected sections on edits or load. Reuse demand buffers. | A disconnected machine loses supply on the correct step. Shared boilers still allocate work fairly. |
+| 2 | Let idle machines sleep. Register wake conditions for ingredients, output space, power, steam, coolant, repairs, recipe selection and player controls as applicable. | A blocked machine resumes on the first eligible step. Removing a machine cancels pending work. |
+| 3 | Schedule completion for uninterrupted recipes. On interruption, settle delivered work and costs up to that step, invalidate the pending completion and resume from saved progress. | Keep step-by-step allocation for changing supply, heat or shared turns. Never grant work for unpaid energy or issue duplicate receipts. |
+| 4 | Keep belt arrival times. Queue the next due arrival and wake blocked transfers when space opens. Group uninterrupted runs using ordered items and gaps where useful. | Preserve travel time, capacity, item identity, backpressure and the existing splitter and merger turn order. |
+| 5 | Store frequently accessed machine state together, separate from recipes, labels and meshes. Profile memory traffic and allocations. | Stable IDs survive removal, rebuilding and save/load. |
+| 6 | Test parallel updates for independent groups only after profiling. Resolve shared transfers and wake events in a stable order. | Keep the simpler serial path wherever parallel work adds overhead. Compare results across thread counts. |
+
+**Utilities.** Cache the layout of each connected workshop. Recalculate supply and demand when operating conditions change. Continue accounting for actual consumption, storage, losses and overloads each affected step. As voltage tiers arrive, preserve transformer limits and allocation priorities.
+
+For fluids, model connected sections with a shared quantity, capacity, fluid identity and throughput limit. Separate sections at pumps, valves, filters and processing boundaries. Test splits, joins, full tanks and interrupted feeds for conservation. Reserve temperature, pressure, material compatibility and contamination for recipes that need them. Use the current water and steam systems for the first checks. Later chemistry content can follow the benchmark.
+
+**Rendering and distance.** Publish committed state for the UI and renderer. Batch repeated meshes with GPU instancing, cull hidden objects, simplify distant models and reduce animation updates independently. Keep production running when a factory leaves view. Only skip a stretch of simulation when all inputs and constraints remain predictable through the next event. Fall back to normal steps whenever that cannot be guaranteed.
+
+#### Simulation release checks
+
+1. Build a repeatable simulation-only test using real recipes, inventories, belts and shared utilities. Fix the starting state, input supply and player actions. Compare a busy factory with the same layout starved, blocked, restarted and interrupted by edits. Count machines actually doing work separately from installed machines.
+2. Measure the current and optimized versions at 1,000 and 5,000 active machines. Start smaller to locate regressions. Probe 10,000, then 25,000 and 50,000 as exploratory stress runs when capacity permits. Stop at resource limits and report the largest completed workload. Keep the [factory scaling targets](#factory-scaling-targets) as long-term goals.
+3. Record build, CPU, RAM, workload, completed steps per second, median and 95th-percentile step time, worst stall, peak memory and time spent on machines, transport and utilities. Run without frame pacing to measure capacity. Investigate steps approaching the 50 ms budget. Aim initially for under 10 ms of simulation work per step to leave room for the rest of the game.
+4. Compare the optimized and reference runs at identical step counts, including mid-cycle save/load, power cuts, simultaneous arrivals and leaving and returning to the factory. Check inventories, in-flight cargo, energy, fluids, partial progress, turn order and receipts. Resolve unexplained differences before release.
+5. Replay each proposed public stage in the game on both [hardware targets](#low-end-pc-support) at native resolution. Compare production with the simulation-only run. Measure frame times separately while walking through the busiest area, opening a machine and clearing a jam. Verify normal stages sustain 20 steps per second. Label overloads as stress results and report any slowdown. Community testing can begin while we work toward 30 FPS with 5,000 active machines.
+
 #### Engine choices to defer
 
 Decide the engine release, terrain library, collision library and asset tooling after a narrow compatibility study. Prefer a pinned release with working Windows packaging and measurable frame pacing. No version in an exploratory manifest commits the project. Keep the design and data independent of an engine revision.
