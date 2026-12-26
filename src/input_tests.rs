@@ -8,6 +8,7 @@ fn rig() -> (App, Entity) {
     let mut t = Time::<Real>::default();
     t.advance_by(std::time::Duration::from_millis(17));
     app.insert_resource(t)
+        .init_resource::<Graphics>()
         .init_resource::<Player>()
         .init_resource::<Session>()
         .init_resource::<ButtonInput<KeyCode>>()
@@ -45,6 +46,24 @@ fn click(app: &mut App, action: fn(&hud::Action) -> bool) {
     let (_, mut interaction) = buttons.iter_mut(w).find(|(a, _)| action(a)).unwrap();
     *interaction = Interaction::Pressed;
     app.update();
+}
+
+#[test]
+fn camera_uses_four_samples_unless_low_graphics_is_requested() {
+    for (graphics, expected) in [
+        (Graphics::default(), Msaa::Sample4),
+        (Graphics { low: true }, Msaa::Off),
+    ] {
+        let mut app = App::new();
+        app.insert_resource(graphics).add_systems(Startup, setup);
+        app.update();
+        let world = app.world_mut();
+        let samples = world
+            .query_filtered::<&Msaa, With<Camera3d>>()
+            .single(world)
+            .unwrap();
+        assert_eq!(*samples, expected);
+    }
 }
 
 #[test]
