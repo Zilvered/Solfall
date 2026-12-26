@@ -12,7 +12,7 @@ pub struct RouteKey {
 }
 
 impl RouteKey {
-    fn new(a: &Station, b: &Station, kind: LinkKind) -> Self {
+    pub fn new(a: &Station, b: &Station, kind: LinkKind) -> Self {
         Self {
             from: a.id,
             to: b.id,
@@ -80,7 +80,7 @@ fn arrivals(link: &Link) -> u64 {
     link.transfers.saturating_sub(link.cargo.len() as u64)
 }
 
-fn state(ticks: u64, link: &Link, a: &Station, b: &Station) -> &'static str {
+pub fn state(ticks: u64, link: &Link, a: &Station, b: &Station) -> &'static str {
     if b.paused {
         return "Inlet paused";
     }

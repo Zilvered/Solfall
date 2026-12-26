@@ -182,16 +182,18 @@ impl Installations {
                 ));
             }
         }
-        let belts: Vec<_> = self
-            .runs()
-            .filter(|&other| {
-                r.belt()
-                    && other.belt()
-                    && !other.ends_at(Some(from))
-                    && !other.ends_at(Some(to))
-                    && overlap(other.envelope(), r.envelope())
-            })
-            .collect();
+        let belts: Vec<_> = if r.belt() {
+            self.runs()
+                .filter(|&other| {
+                    other.belt()
+                        && !other.ends_at(Some(from))
+                        && !other.ends_at(Some(to))
+                        && overlap(other.envelope(), r.envelope())
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         for part in r.parts() {
             let p = (part.min + part.max) * 0.5;
             // Posts may sink into the slope. The actual line may not.
@@ -215,14 +217,14 @@ impl Installations {
 
     /// The first end is picked in reach, then the player may walk to the
     /// destination. Requiring both ends to remain close would limit line length.
-    pub fn can_connect(
+    pub fn quote_link(
         &self,
         valley: &Valley,
         area: Area,
         from: Id,
         to: Id,
         kind: LinkKind,
-    ) -> Result<(), String> {
+    ) -> Result<(solfall_sim::Item, u32), String> {
         let (item, n) = self.factory.link_cost(from, to, kind)?;
         if !self.reachable(area.feet, to) {
             return Err("Move closer to the destination".into());
@@ -232,7 +234,18 @@ impl Installations {
         if have < n {
             return Err(format!("Need {} more {}", n - have, item.name()));
         }
-        Ok(())
+        Ok((item, n))
+    }
+
+    pub fn can_connect(
+        &self,
+        valley: &Valley,
+        area: Area,
+        from: Id,
+        to: Id,
+        kind: LinkKind,
+    ) -> Result<(), String> {
+        self.quote_link(valley, area, from, to, kind).map(|_| ())
     }
 
     pub fn connect(
