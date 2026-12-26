@@ -14,7 +14,7 @@ Read [README.md](README.md) and [planning/README.md](planning/README.md) first. 
 The owner requires a dedicated reviewer for every change to game code, tests, build tools or recording scripts. Keep this role across milestones and sessions. Reuse the reviewer in the current session or start a fresh `solfall_reviewer` using [the project agent](.codex/agents/solfall_reviewer.toml). If a client lacks named agents, give an independent reviewer the instructions from that file. The reviewer never starts a second reviewer.
 
 1. The lead coordinates implementation and sends the reviewer the base revision, changes and intended behavior. Review the entire change including new files and unstaged edits. Never overlap edits to one file.
-2. The reviewer identifies issues and owns agreed cleanup. The lead inspects reviewer edits, resolves behavior issues and runs the relevant checks. Use hidden low-graphics runs with no desktop input for automated game tests. Treat timing on this PC as a local observation.
+2. The reviewer identifies issues and owns agreed cleanup. The lead inspects reviewer edits, resolves behavior issues and runs the relevant checks. Treat timing on this PC as a local observation.
 3. Return the final diff and evidence to the reviewer before handoff, commit or release. Resolve material issues and repeat affected tests. Report outstanding risks. If independent review is unavailable, keep the change marked as awaiting review and explain the gap.
 
 Run these checks for Rust changes.
@@ -25,6 +25,12 @@ cargo clippy --locked --profile prototype --all-targets --no-deps -- -D warnings
 cargo test --locked --profile prototype
 cargo build --locked --profile prototype
 ```
+
+## Game tests and visible demos
+
+- Keep routine automated runs hidden. Use low graphics by default and check other settings when they affect the result. Test gameplay in the running game through Bevy MCP with virtual input. Record the build, actions and observed results in the PR. Flag any missing coverage.
+- Tell the lead when a major playable feature, substantial visual change or important visible bug is ready to show. Include the build and how to reach the scene. Pass this guidance to new and returning agents.
+- The leads coordinate one brief, visible game window per milestone. Tell the owner what to watch for before opening it. Keep the mouse free and never send desktop input. If the game cannot show the scene that way, share a reviewed game-only capture and explain why.
 
 ## Keep documentation current
 
