@@ -131,6 +131,12 @@ For a reference run, limit the two drills to six ore each using a six-unit test 
 - Compare a shared boiler against a dedicated power house. Try a hilltop mine with long belts versus processing beside the deposit. Rename and hang the numbered plate.
 - Build a house, a riverside mill or a factory campus. Complete a single-room run or a second seed. Side records use existing counters. Avoid mandatory achievements and repeat grind.
 
+## Branding checkpoint
+
+Before submitting the Steam store page for review, confirm the public title with the owner. Recheck similar game names, trademarks, domains and social handles in the intended markets. Check the store listing, library title, localized names, artwork, trailer and public links against the chosen name.
+
+Once the [branding configuration](../design/09-technology.md#public-branding) exists, rehearse a rename in a private build. Save a running factory and change a setting in an isolated profile. Change only the public title and artwork, rebuild, then launch through the existing shortcut. Verify the new title appears, the setting survives, manual and automatic saves load from the same locations and production resumes. Check that the regular build and playtest tools still find the executable.
+
 ## Release gates and cut order
 
 1. **Prototype.** Empty hands to one working press. Deliberately waste the reserved copper, run dry, block an output, move a machine and reload mid-research. All recover without cheats.
