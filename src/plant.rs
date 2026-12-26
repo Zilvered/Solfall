@@ -2,6 +2,7 @@
 //! and optional routed paths. Factory remains the sole owner of every item.
 mod geometry;
 mod links;
+mod marker;
 mod models;
 mod scene;
 #[cfg(test)]
@@ -17,7 +18,8 @@ impl Plugin for PlantPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Plant>().add_systems(
             PostUpdate,
-            scene::draw.before(bevy::transform::TransformSystem::TransformPropagate),
+            (scene::draw, marker::draw)
+                .before(bevy::transform::TransformSystem::TransformPropagate),
         );
     }
 }

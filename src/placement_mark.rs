@@ -24,6 +24,70 @@ pub fn transform(position: Vec3, forward: Vec3, scale: f32) -> Transform {
     }
 }
 
+/// Resolve a separate marker on the player's side of the preview and any
+/// occupied world-space boxes between it and the eye. Pass (min, max) pairs
+/// from the piece footprint or station hitbox and nearby solid objects.
+///
+/// A virtual marker on the ground is pulled toward the eye and scaled by the
+/// same fraction. Its screen position, size and facing stay put as blockers
+/// enter or leave the sightline. Never use the result for a placement check.
+/// Hide the marker if the eye is inside a box or there is no room to draw it.
+pub fn viewer_side(
+    eye: Vec3,
+    anchor: Vec3,
+    forward: Vec3,
+    scale: f32,
+    preview: (Vec3, Vec3),
+    occupied: impl IntoIterator<Item = (Vec3, Vec3)>,
+) -> Option<Transform> {
+    let mut pose = transform(anchor, forward, scale);
+    let size = pose.scale.x;
+    // Keep a floor mark on its bay. For upright pieces, place it near the
+    // player-facing edge, below the reticle, regardless of quarter-turn.
+    if preview.1.y > anchor.y + 0.02 {
+        pose.translation += ((eye - anchor).with_y(0.) * 0.27).clamp_length_max(1.45 * size);
+    }
+    let ray = pose.translation - eye;
+    if !ray.is_finite() {
+        return None;
+    }
+    // Bound every yaw, including the arrow tip. The box grows from the eye
+    // to full size at t=1. Clip its six moving planes against each obstacle.
+    let low = ray - Vec3::new(0.69, 0., 0.69) * size;
+    let high = ray + Vec3::new(0.69, 0.56, 0.69) * size;
+    let mut fraction: f32 = 1.;
+    for (min, max) in std::iter::once(preview).chain(occupied) {
+        if !min.is_finite() || !max.is_finite() || min.cmpgt(max).any() {
+            return None;
+        }
+        let mut enter: f32 = 0.;
+        let mut leave = fraction;
+        let pad = Vec3::splat(0.025);
+        for (gap, speed) in [(min - eye - pad, high), (eye - max - pad, -low)] {
+            for i in 0..3 {
+                // Overlap requires t * speed >= gap on each plane.
+                if speed[i] > 0. {
+                    enter = enter.max(gap[i] / speed[i]);
+                } else if speed[i] < 0. {
+                    leave = leave.min(gap[i] / speed[i]);
+                } else if gap[i] > 0. {
+                    leave = -1.;
+                }
+            }
+        }
+        if enter <= leave {
+            fraction = enter;
+        }
+    }
+    // Leave a margin beyond the near plane even at a grazing angle.
+    if fraction * (ray.length() - 0.9 * size) < 0.07 {
+        return None;
+    }
+    pose.translation = eye + ray * fraction;
+    pose.scale *= fraction;
+    Some(pose)
+}
+
 /// Opaque ink and markings stay readable over a blended ghost.
 pub fn material() -> StandardMaterial {
     StandardMaterial {
@@ -161,6 +225,39 @@ pub fn mesh(allowed: bool) -> Mesh {
     faces.tri(l + above, r + above, tip + above, trim);
     faces.tri(l + below, tip + below, r + below, trim);
 
+    finish(faces)
+}
+
+/// A single, upright verdict. Keep this independent of bearing so that
+/// rotating the arrow never turns the rejection X into a plus sign.
+pub fn facing_verdict(allowed: bool) -> Mesh {
+    let mut faces = Faces::default();
+    let ink = tint(19, 31, 35);
+    let rim = |n: u8| {
+        let (s, c) = (f32::from(n) * std::f32::consts::TAU / 16.).sin_cos();
+        Vec3::new(c, s, 0.) * 0.144
+    };
+    for n in 0..16 {
+        faces.tri(Vec3::ZERO, rim(n), rim(n + 1), ink);
+    }
+    faces.stamp(Vec3::ZERO, Vec3::X * 0.80, Vec3::Y * 0.80, allowed);
+    finish(faces)
+}
+
+/// The tip points along local +Y. The entire face fits inside radius 0.28
+/// so it can share the existing swept bounds of the survey marker.
+pub fn facing_arrow() -> Mesh {
+    let mut faces = Faces::default();
+    let left = Vec3::new(-0.108, 0.149, 0.);
+    let right = Vec3::new(0.108, 0.149, 0.);
+    let tip = Vec3::new(0., 0.276, 0.);
+    faces.tri(left, right, tip, tint(19, 31, 35));
+    let inset = |p: Vec3| p.lerp(Vec3::Y * 0.191, 0.33) + Vec3::Z * 0.003;
+    faces.tri(inset(left), inset(right), inset(tip), tint(255, 238, 198));
+    finish(faces)
+}
+
+fn finish(faces: Faces) -> Mesh {
     Mesh::new(
         PrimitiveTopology::TriangleList,
         // Re-entering placement mode needs the mesh to calculate new entity bounds.
@@ -188,6 +285,64 @@ mod tests {
         let fallback = transform(anchor, Vec3::Y, 0.);
         assert_eq!(fallback.scale, Vec3::ONE);
         assert!((fallback.rotation * Vec3::NEG_Z).distance(Vec3::NEG_Z) < 1e-5);
+    }
+
+    #[test]
+    fn preview_and_occupied_boxes_keep_the_marker_on_the_eye_side() {
+        let eye = Vec3::new(0., 1.65, 1.79);
+        let boiler = (Vec3::new(-3., 0., -3.), Vec3::new(-1., 3., -1.));
+        let crusher = (Vec3::new(1., 0., -3.), Vec3::new(3., 2., -1.));
+        for yaw in [0_f32, 6., 16.5] {
+            let aim = Quat::from_rotation_y(yaw.to_radians()) * Vec3::NEG_Z;
+            let base = ((eye.with_y(0.) + aim * 5.3) * 2.).round() * 0.5;
+            let press = (
+                base - Vec3::new(0.8, 0., 0.8),
+                base + Vec3::new(0.8, 1.6, 0.8),
+            );
+            for dir in [Vec3::NEG_Z, Vec3::X, Vec3::Z, Vec3::NEG_X] {
+                let full = viewer_side(eye, base, dir, 1., press, []).unwrap();
+                let pose = viewer_side(eye, base, dir, 1., press, [boiler, crusher]).unwrap();
+                assert_eq!(
+                    pose,
+                    viewer_side(eye, base, dir, 1., press, [crusher, boiler]).unwrap()
+                );
+                assert!((pose.rotation * Vec3::NEG_Z).distance(dir) < 1e-5);
+                assert!(pose.scale.x > 0. && pose.scale.x <= full.scale.x);
+                if yaw > 10. {
+                    assert!(pose.scale.x < full.scale.x);
+                }
+                for allowed in [true, false] {
+                    let marker = mesh(allowed);
+                    let Some(VertexAttributeValues::Float32x3(vertices)) =
+                        marker.attribute(Mesh::ATTRIBUTE_POSITION)
+                    else {
+                        unreachable!()
+                    };
+                    for &point in vertices {
+                        let local = Vec3::from_array(point);
+                        let pos = pose.transform_point(local);
+                        assert!(pos.z > press.1.z);
+                        if yaw > 10. {
+                            assert!(pos.z > boiler.1.z);
+                        }
+                        let start = full.transform_point(local) - eye;
+                        assert!((pos - eye).normalize().distance(start.normalize()) < 1e-5);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn viewer_side_fails_closed_when_the_eye_is_blocked() {
+        let bounds = (Vec3::splat(-1.), Vec3::ONE);
+        let pose = |eye, blocks: [(Vec3, Vec3); 1]| {
+            viewer_side(eye, Vec3::ZERO, Vec3::NEG_Z, 1., bounds, blocks)
+        };
+        assert!(pose(Vec3::ZERO, [bounds]).is_none());
+        assert!(pose(Vec3::NAN, [bounds]).is_none());
+        assert!(pose(Vec3::Z * 4., [(Vec3::ONE, Vec3::NEG_ONE)]).is_none());
+        assert!(pose(Vec3::Z * 4., [(Vec3::Z * 3., Vec3::Z * 5.)]).is_none());
     }
 
     #[test]
