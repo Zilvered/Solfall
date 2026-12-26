@@ -17,6 +17,21 @@ pub(crate) const RED: u32 = 0x9d2f20;
 const SHADE: u32 = 0x17191d;
 const SAFETY: u32 = 0xf4a433;
 
+/// Per-face [roughness, highlight strength]. A high roughness spreads the
+/// reflected light. Strength controls how much of it reaches the eye.
+pub(crate) fn finish(color: u32) -> [f32; 2] {
+    match color {
+        STEEL | EDGE => [0.43, 0.78],
+        BRASS => [0.49, 0.95],
+        COPPER => [0.64, 0.88],
+        BAND => [0.70, 0.75],
+        OXIDE => [0.81, 0.27],
+        TEAL | LIP | DEEP | RED => [0.78, 0.10],
+        IRON | SHADE => [0.84, 0.19],
+        _ => [0.93, 0.0],
+    }
+}
+
 pub fn machines(y: &mut Yard) {
     let boiler = Vec3::new(-2., 0., -2.);
     let crusher = Vec3::new(2., 0., -2.);

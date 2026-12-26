@@ -18,3 +18,5 @@ This is an AI-generated concept study. It illustrates appearance only. The desig
 Use burnished copper, dark iron, matte teal enamel and small steel accents. Keep instruments legible from the aisle. Warm sun, cool shadows and layers of distant mountains should separate equipment from the horizon.
 
 Use smooth, scalable type and simple icons. The game renders the [pause panel](../../src/hud.rs) and [wall lettering](../../src/signs.rs) directly.
+
+Tune the [finish palette](../../src/machines.rs) at a fixed camera angle, then walk past the machines. The copper shell should catch a broad warm highlight. Keep the painted hopper matte and reserve tighter highlights for machined steel and brass. Check that the dial remains legible in shadow.

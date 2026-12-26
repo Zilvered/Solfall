@@ -49,16 +49,25 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0
     let fine = textureSample(grain,grain_sampler,uv*1.83).b - 0.5;
     let broad = textureSample(grain,grain_sampler,uv*0.19).b - 0.5;
     let base = in.color.rgb;
-    let metal = in.color.a;
+    // UV0 is constant across a face. Low-frequency wear subtly changes the
+    // lobe width without turning the grain into a field of bright specks.
+    let roughness = clamp(in.uv.x + broad*0.08, 0.2, 1.);
+    let strength = in.uv.y;
     let grain_amount = 1. + fine*0.22 + broad*0.072;
     let bounce = 0.58 + 0.42*smoothstep(0.,0.42,p.y);
     let sky = vec3(0.38,0.44,0.54)*(1. + 0.42*n.y);
     let warm = vec3(1.22,0.98,0.73);
-    let diffuse = base*(sky*ambient_visibility(p,n) + light*warm)*bounce;
-    // Restrict broad reflections to turned metal, leaving enamel and paint matte.
+    let ambient = ambient_visibility(p,n);
+    let diffuse = base*(sky*ambient + light*warm)*bounce;
     let h = normalize(l+v);
-    let ndh = max(0.,dot(n,h));
-    let highlight = pow(ndh, 18.+metal*14.)*light;
-    let reflection = mix(vec3(0.52),sqrt(base),0.80)*warm*highlight*metal*metal;
-    return vec4((diffuse + reflection)*grain_amount,1.);
+    let smoothness = 1. - roughness;
+    let lobe = pow(saturate(dot(n,h)), exp2(1. + 6.*smoothness));
+    let tint = mix(vec3(0.55),sqrt(base),strength);
+    let reflection = tint*warm*lobe*light*strength*(0.11 + 0.40*smoothness);
+    // A broad sky reflection breaks up the flat faces of turned metal.
+    // Let rough surfaces blur the horizon and keep painted surfaces quiet.
+    let sky_share = smoothstep(-roughness, roughness, reflect(-v,n).y);
+    let sky_tint = mix(vec3(0.06,0.04,0.03), vec3(0.20,0.24,0.30), sky_share);
+    let fill = tint*sky_tint*smoothness*strength*strength*ambient*bounce;
+    return vec4(diffuse*grain_amount + reflection + fill,1.);
 }
