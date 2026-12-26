@@ -397,6 +397,17 @@ mod tests {
     use crate::motion::Motion;
 
     #[test]
+    fn land_on_the_one_metre_block() {
+        let blocks = test_blocks();
+        let mut body = Motion::new(Vec3::new(-6., 0., 3.6));
+        for i in 0..35 {
+            let dir = if i < 23 { Vec3::NEG_Z } else { Vec3::ZERO };
+            body.step(crate::STEP, dir, false, i == 0, &blocks);
+        }
+        assert!(body.grounded && (body.feet.y - 1.).abs() < 0.001);
+    }
+
+    #[test]
     fn walking_stops_at_the_hurdle_and_both_door_posts() {
         let blocks = test_blocks();
         for (x, front) in [(5., 2.5), (-0.72, 2.175), (0.72, 2.175)] {

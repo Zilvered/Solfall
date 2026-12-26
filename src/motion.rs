@@ -7,7 +7,7 @@ pub const EYE_HEIGHT: f32 = 1.65;
 const WALK: f32 = 5.0;
 const SPRINT: f32 = 8.0;
 const GRAVITY: f32 = 24.0;
-const JUMP: f32 = 6.575; // About 0.90 m at unchanged gravity.
+const JUMP: f32 = 6.929412; // y = v*t - g*t²/2 reaches 1.00 m on tick 17 at 60 Hz.
 const CONTACT: f32 = 0.00001;
 
 #[derive(Debug, Clone, Copy)]
@@ -178,14 +178,14 @@ mod tests {
     }
 
     #[test]
-    fn jump_rises_once_to_ninety_cm_and_lands_in_33_ticks() {
+    fn jump_rises_once_to_one_metre_and_lands_in_35_ticks() {
         let mut body = Motion::new(Vec3::ZERO);
         for i in 1..=60 {
             body.step(DT, Vec3::ZERO, false, true, &[]);
-            if i == 16 {
-                near(body.feet.y, 0.90);
+            if i == 17 {
+                near(body.feet.y, 1.00);
             }
-            assert_eq!(body.grounded, i >= 33);
+            assert_eq!(body.grounded, i >= 35);
         }
         body.step(DT, Vec3::ZERO, false, false, &[]);
         body.step(DT, Vec3::ZERO, false, true, &[]);
@@ -233,8 +233,8 @@ mod tests {
     }
 
     #[test]
-    fn hurdle_passes_cube_blocks_and_landing_is_stable() {
-        for height in [0.5, 1.0] {
+    fn hurdle_and_one_metre_cube_clear_but_taller_obstacle_blocks() {
+        for height in [0.5, 1.0, 1.05] {
             let blocks = [Block::new(
                 Vec3::Y * (height * 0.5),
                 Vec3::new(1.0, height, 2.0),
@@ -243,7 +243,7 @@ mod tests {
             for i in 0..60 {
                 body.step(DT, Vec3::X, false, i == 0, &blocks);
             }
-            if height == 0.5 {
+            if height <= 1.0 {
                 assert!(body.feet.x > 2.0);
             } else {
                 near(body.feet.x, -0.5 - RADIUS);

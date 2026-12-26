@@ -20,7 +20,9 @@ use bevy::{
 };
 use motion::{EYE_HEIGHT, Motion};
 use yard::{SPAWN, Walls};
-const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "b");
+const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "c");
+const FONT_REGULAR: &[u8] = include_bytes!("../assets/fonts/Lato-Regular.ttf");
+const FONT_BOLD: &[u8] = include_bytes!("../assets/fonts/Lato-Bold.ttf");
 const STEP: f32 = 1. / 60.;
 
 #[derive(Resource)]
@@ -214,9 +216,15 @@ fn controls(
         p.ignore_mouse -= 1;
     } else {
         s.samples.record(dt, input.mouse.delta.x);
-        p.turn(input.mouse.delta, dt, s);
+        if keys.pressed(F5) && !p.waiting_for_release {
+            // A constant pan bypasses both mouse sampling and the filter.
+            p.mouse_filter = default();
+            p.yaw = (p.yaw + 45_f32.to_radians() * dt.min(0.1)).rem_euclid(std::f32::consts::TAU);
+        } else {
+            p.turn(input.mouse.delta, dt, s);
+        }
     }
-    let movement = [KeyW, KeyS, KeyA, KeyD, Space, ShiftLeft];
+    let movement = [KeyW, KeyS, KeyA, KeyD, Space, ShiftLeft, F5];
     if p.waiting_for_release && keys.any_pressed(movement) {
         p.advance(dt, Vec3::ZERO, false, false, &walls.0);
         return;
@@ -263,6 +271,7 @@ fn main() {
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
             title: format!("Solfall {VERSION}  |  Workshop Yard"),
+            present_mode: bevy::window::PresentMode::Fifo,
             visible: !test,
             focused: !test,
             skip_taskbar: test,
