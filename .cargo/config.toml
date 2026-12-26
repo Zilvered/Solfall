@@ -1,0 +1,3 @@
+[alias]
+# Keep this a string. Cargo concatenates arrays inherited by nested worktrees.
+mcp-win = "rustc --locked --profile prototype --features dev-mcp --bin solfall --target-dir target -- -C linker=rust-lld -C opt-level=0"
