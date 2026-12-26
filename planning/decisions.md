@@ -21,3 +21,4 @@ Record the reason for each accepted change. Keep proposals in their design volum
 | 015 | Modular machinery throughout Solfall | Design every machine family and supporting infrastructure for modular construction, expansion and upgrades from the first workshop through the Ark. |
 | 016 | Place complete machines | Craft parts for the bill. Place a working unit in one action. Upgrade in place, snap on optional assemblies or place a few complete sections for large plants. No mandatory internal assembly. |
 | 017 | Solo first-game scope | Aim for a finishable game in one to two years. Protect a small playable version and treat the broad design library as long-term scope. The exact release endpoint is open. |
+| 018 | Early Access release strategy (Option C) | Release a polished Earth-based factory game first. Expand progression in stages, keeping departure from Sol as the long-term ending. The first public tier cutoff is under review. |

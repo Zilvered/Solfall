@@ -8,15 +8,11 @@ One offline player in one low-poly valley. Start with empty hands, put a worksho
 
 Use the [utility proposal](../design/utilities.md). Give every machine one useful preset and a clear footprint. Only add an attachment when it changes what the player can do. Build a short, readable conveyor connection before trucks, trains or dispatch systems. Prefer a handful of complete, working recipes over a broad catalog with placeholder outputs.
 
-## Pick a finish line after the test
+## Staged Early Access · approved release strategy
 
-| Choice | What the player finishes | Production risk |
-| --- | --- | --- |
-| A · Workshop demo | Power a bender, hang the first plate and keep a workshop running through an unattended order | Smallest public test. Call it a demo. The escape campaign remains ahead |
-| B · One-valley escape | Supply a launch site from the player's factories, prove independent power and leave Sol in a brief authored departure | Recommended candidate for a complete first game. Compresses the campaign and requires a separate story decision |
-| C · Full industrial campaign | Build the fleet, orbital shipyard and walkable Ark across all sixteen chapters | Long-term vision. Unsuitable as a one-to-two-year solo commitment |
+The private first-plate test can become a demo. The public release should let a player operate an automated factory on Earth. [The First Shift](early-access.md) proposes a mid-LV finish. The cutoff, contents and playtime targets await review. Do not substitute a condensed escape story for the planned campaign.
 
-**Option B is unapproved.** Preserve the complete campaign in the ten volumes. A shorter adaptation could reveal an unfinished escape vessel at the facility. Let the player complete the power, hull and provisioning orders through one dock. Use the same containers, workshop recipes, saved research, switches and utility displays. A short trial disconnects the dock from shore power and tests its own supply. If it fails, name the missing service and allow a retry. Keep the final decision in the player's hands. A view of home, followed by a navigation trace crossing the boundary of Sol, gives a definite ending. Keep a pre-departure save. No flight controls or second world required.
+After Early Access, fix the biggest production and building problems before advancing tiers. A candidate first content update would complete LV with oil handling, aluminium and the first MV distillery. Decide on it from playtests and actual capacity. Do not promise a calendar for the broader campaign.
 
 ## Time budget to test against actual progress
 
@@ -26,8 +22,8 @@ These are suggested checkpoints, not estimates of measured velocity. Review prog
 | --- | --- | --- |
 | Months 1–3 | Place, rotate, connect, dismantle, save and restore a single production line in a small valley | Freeze the terrain, simplify shapes and remove decoration variants |
 | Months 4–6 | Empty hands through two copper ingots and the first LV plate. An unfamiliar player can recover from a dry boiler | Simplify recipes and the research screen. Keep the press, recovery and saves |
-| Months 7–9 | A short conveyor-fed factory, one unattended order and a rough ending if B is selected | Keep one generator type and a single map. Reuse the same machine art |
-| Months 10–12 | Fresh start to chosen endpoint with sound, readable feedback, settings, save recovery and a packaged playtest | If the ending is unproven, release a clearly labeled demo or keep testing |
+| Months 7–9 | Automated extraction, short conveyor lines and a rough first-shift order | Keep one generator type and a single map. Reuse the same machine art |
+| Months 10–12 | Fresh start to chosen endpoint with sound, readable feedback, settings, save recovery and a packaged playtest | If the two-line factory is unproven, release a clearly labeled demo or keep testing |
 | Months 13–24 if available | Fix playtest failures, finish the chosen endpoint, benchmark ordinary hardware and add polish | Add one feature at a time only after a complete run. Protect the last quarter for stabilization |
 
 ## Scope boundaries

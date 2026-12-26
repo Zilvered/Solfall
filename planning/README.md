@@ -2,9 +2,9 @@
 
 **Phase** — Planning. No playable build is tracked.
 
-## Next design session • First release and utilities
+## First Early Access release
 
-Choose a release endpoint from the [solo scope study](solo-scope.md). Review [power, steam and fluid transport](../design/utilities.md) as one playable workshop. Apply complete placement and optional snap-on upgrades to all machines. Keep the expanded campaign available for later decisions.
+Early Access is approved. Review [The First Shift](early-access.md) for the proposed mid-LV endpoint, exact machines, research, order and release checks. The [solo scope study](solo-scope.md) separates the internal prototype from the public build. Review [utility rules](../design/utilities.md) in the same workshop. Apply complete placement and optional snap-on upgrades to all machines. Keep the expanded campaign available for later decisions.
 
 ## Processing and metallurgy
 

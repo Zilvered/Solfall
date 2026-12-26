@@ -23,6 +23,10 @@ A single valley with a seeded variation. A placeable house, a garden, a steam li
 
 If walking, placement and the first ore cycle are frustrating, keep improving those before adding voltage grades. A bundle of recipes cannot rescue a factory floor that feels bad to use.
 
+#### First public release
+
+The release strategy is staged Early Access on Earth. [The First Shift](../planning/early-access.md) proposes an automated LV factory and an instrument order after the first-plate prototype. The public cutoff is open. Campaign chapter numbers below do not prescribe public version numbers.
+
 ### Long-term campaign ladder
 
 Review the [solo development scope](../planning/solo-scope.md) before choosing a release endpoint. These chapter labels describe the extended design. They do not set the minimum scope of a first release.

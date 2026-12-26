@@ -1,0 +1,144 @@
+# Solfall · First Early Access release
+
+**Decision made:** Release a playable Earth-based factory game through Early Access and expand it in stages. **Proposal for review:** Finish the first public build at automated low voltage (LV), before petroleum and medium voltage (MV). Working chapter title **The First Shift**. This is a product scope, separate from the long campaign's chapter numbering. All timings, quantities and performance thresholds are playtest targets.
+
+## What the player gets
+
+Start empty in a new low-poly river valley. Build a personal workshop, double your first copper, harness steam, press your first steel plate electrically and leave two lines running while you go outside. Your factory eventually makes the parts for an instrument that records something unusual about the Sun. The same save remains open for building, improving and exploring. This chapter has a conclusion. The escape from Sol stays at the end of the larger campaign.
+
+A player who likes optimization should be able to ask whether a second boiler, shorter belt or different site would help, make the change and measure the result. A player who likes architecture should be able to put a house and a mill on opposite banks, run a service bridge between them and hang the first plate above the door. Both can reach the same endpoint.
+
+| Stop after | Player has proved | Decision |
+| --- | --- | --- |
+| First electric plate | They can make power and one part, potentially by hand-feeding every station | Internal prototype and possible demo |
+| Two working LV lines | They can extract, route, transform, combine and deliver goods with no hand transfers | Recommended first Early Access finish |
+| First MV distillery | They can also run petroleum, chemical, aluminium, voltage conversion and liquid-product systems | Later update once the workshop is fun and robust |
+
+## Playable sequence
+
+Use progress evidence and optional hints. Never block machine operation until a player reads a journal entry. These are cumulative targets for a new player following the objectives. A fast player can finish earlier. There is no timer, forced waiting period or challenge tied to hours spent.
+
+| Target | What changes in the world | Completion evidence |
+| --- | --- | --- |
+| 0–15 min | Gather branches, stone and food. Choose a building site. Smelt copper, tin and iron in two hearths | Make 16 bronze and keep one raw copper |
+| 15–30 min | Convert a hearth into a boiler and run the first steam crusher | Collect two copper ingots from the same ore |
+| 30–90 min | Automate water, study samples, forge steel, draw wire and insulate cable | Complete four Steam studies, produce steel and wire |
+| 90–150 min | Fit the turbine and bender. Preserve the first plate as a numbered sign if desired | One electrically formed steel plate. The demo can stop here |
+| After the plate to 4 h | Feed machines using belts and crates. Install the first LV drill and deliver ore without carrying it | Observe a mined item entering a production machine by belt |
+| 4–6 h | Run copper and iron lines, make Electrical samples, improve power sharing and combine products in the assembler | Make the first instrument coil from two feed ports |
+| 6–8 h | Complete The First Shift and take the first solar reading | Six qualifying coils reach the bench and the player reads the trace |
+
+Treat 6–8 hours as a hypothesis to test. If a good factory finishes in four hours, preserve the fast route. Extend play through better building choices and useful side goals. Avoid increasing order sizes to fill time.
+
+## Shipping inventory
+
+| Area | First public build | Leave for a later update |
+| --- | --- | --- |
+| Platform | Windows PC, single-player, offline, first person, keyboard and mouse | Networking, consoles, account services |
+| World | One bounded river valley. Trial 1 × 1 km with a river bend, wooded ridge and exposed ore bluff. Start from one proven terrain layout. Offer three validated resource layouts through the seed menu | Full terrain generator, five selectable sizes, weather simulation, distant planets |
+| Ground | Walk, sprint, jump, clear brush, snap foundation supports over uneven ground, mine visible outcrops | Free terrain sculpting, deep drilling, giant animated quarries |
+| Survival | Hunger, berries and a replantable root crop. No combat, animal requirement, spoilage or death spiral. At zero satiety walking and gathering still work | Wildlife simulation, nutrition trees, automated agriculture |
+| Harvest | Wood, plant fiber, resin, stone, clay, sand, coal, copper, tin, iron, fresh water and the two foods. Basic pick, hammer and pail. Group mining up to 64 connected visible units with tool and hunger costs | Variable grade, rare earths, geological surveying, washing and tailings |
+| Building | Twelve shapes listed below, snap placement, rotate, repeat, dismantle and recover materials. One building or several. No mandatory enclosure | Blueprint editor, district rating simulation, drone construction |
+| Machines | Twelve functional stations below. Place complete units and expose fixed labeled ports. One hearth conversion demonstrates a retrofit | Custom internals, experimental alloys, heat simulation, giant multiblocks |
+| Item routes | One 30-item/min belt with short inclines, crate, round-robin splitter and fair merger. Automatic insertion and extraction at compatible ports. Stop on full output | Filters, high-speed tiers, loaders, trains, trucks and digital stock systems |
+| Utilities | Pail, direct shoreline intake, bronze pipe, one boiler per steam network, insulated cable, one turbine per lossless LV network. Several independent networks allowed | Batteries, line loss, transformers, higher voltages, additional fluids and generators |
+| Research | One bench, two physical sample colors, seven required studies, measured evidence, expandable hints and a searchable unlocked-recipe list | Multiple labs, research computing, public tech-tree spoilers |
+| Story | One first-plate keepsake, one bench instrument, a short field note and a persistent completion marker | Voice acting, cutscenes, star countdown, full Facility 32 reveal or a substitute escape ending |
+
+The valley is an Early Access test region. A full-size world migration cannot be promised. Keep the original region playable when adding terrain if practical. Communicate any save restrictions before distributing a build.
+
+### Twelve building pieces
+
+Foundation with automatic supports, floor, solid wall, window wall, doorway with door, flat roof, pitched roof, stair, railing, column, lamp and sign. Offer timber and metal finishes on the same shapes. Use repeated floors and rails for bridges. Keep openings broad enough to route pipes and belts. The first plate skin uses the sign. A simple lamp is cosmetic in this release.
+
+### Twelve functional stations
+
+| Station | Purpose and reuse |
+| --- | --- |
+| 1. Workbench | Hand tools, fittings, components, cable, glass cutting and build kits. Includes simple jig and hand press actions |
+| 2. Hearth | Smelt starter metals, bronze blend, glass, charcoal and firebricks. Reuse the same unit with belt connections later |
+| 3. Boiler | Convert one hearth. Feed water and fuel, supply 120 steam/min |
+| 4. Steam crusher | Double copper or crush coal for experiments |
+| 5. Research bench | Stackable sample slots, physical research and final instrument display with a delivery port |
+| 6. Steam forge hammer | Form plates and rods before electricity |
+| 7. Steam wiremill | Draw copper or tin into wire |
+| 8. Firebrick furnace | Turn iron and charcoal into steel at two ingots/min. Place the entire paid structure once |
+| 9. LV turbine | Turn steam into a 32/step local supply |
+| 10. LV bender | Press a steel ingot into a plate in ten seconds |
+| 11. LV drill | Extract directly from a marked finite deposit and stop on full output |
+| 12. LV assembler | Combine belt-fed ingredients for repeatable kits, sample batches and instrument coils |
+
+The shore intake, crates, crop bed, belts, junctions, cable and pipe are additional placeable objects. The station count measures functional machine designs. Share a frame, panel, port conventions and interaction controls across machinery. Aim for readable moving parts on the crusher, hammer, wiremill and turbine first.
+
+## Research with no circular unlocks
+
+Keep the larger [research tree](../design/03-research.md) as the campaign reference. The temporary LV branch below is specific to this proposed release. Each of the two wells holds a stack. Show the required count per color. Award each unlock once, including after a reload.
+
+| Study | Red | Green | Unlock |
+| --- | ---: | ---: | --- |
+| Basic Mechanics | 2 | 0 | Forge hammer and optional shore intake |
+| Metalworking | 4 | 0 | Wiremill and cutting recipes |
+| Primitive Metallurgy | 6 | 0 | Firebrick furnace, steel and rods |
+| Electrical Theory | 8 | 0 | Circuits, turbine, bender and the manual Electrical sample recipe |
+| Material Handling | 4 | 4 | Belt, splitter, merger and machine port automation |
+| Powered Extraction | 4 | 4 | LV drill and replacement head recipe |
+| Automated Assembly | 4 | 4 | LV assembler, instrument coil drawing and bench instrument |
+
+Material Handling requires the electric plate proof. The other two LV studies can then run in either order. Before a belt exists, hand-load all machines. Before an assembler exists, use the workbench. Make the first green samples from bench-built basic circuits, wiremill cable stock, a plate and hearth glass. The first plate may be hung up. Any fresh steel plate is valid in a science recipe.
+
+- One bronze, paper and coal dust make four red Mechanical samples. Five batches cover the opening. Three further batches cover LV. Total 32 red.
+- One basic circuit, insulated copper cable, steel plate and glass pane make four green Electrical samples. Three batches cover 12 green.
+- Give the player both manual recipes permanently. Optional repeat orders can use the assembler. The two sample types teach different production chains. Further sciences wait for new technology.
+
+### Recipe gaps to close in prototype testing
+
+Use the existing [early recipe bills](../design/02-progression.md) and [industrial bills](../design/05-industry.md) where specified. Trial these simple missing links. All starter operations use earlier equipment.
+
+- Hand-form the first hammer fittings at the bench. Trial the steam hammer at four bronze, two iron, two timber and one spare bronze pipe. Heat clay into firebrick one for one. Reuse a hearth plus 27 firebricks and four bronze for a complete furnace, including its controller. A replacement hearth costs eight stone.
+- Make four conductive graphite from a coal at the bench. Draw two wires per ingot. One resin wraps one tin or copper wire into a short cable. Use tin for generic starter cables. Smelt sand into glass and cut it at the bench. Let a hearth char wood before steel is unlocked.
+- Trial one belt kit of eight short sections for one steel plate, two timber and one resin. Let the bench build junctions from belt sections. Basic wooden crates require no research. Recover the kit cost proportionally on removal. Use nearby exposed copper and iron for a compact route.
+- A drill head takes two steel plates and two rods. Use the existing drill bill of eight steel plates, two basic circuits, two motors and a head. No wear or replacement timer for EA. Trial an assembler at one LV hull, two motors, one piston and two basic circuits.
+- Check starter supplies well beyond 13 raw copper, four tin, three iron and six coal. Those quantities pay for the copper trial only. Test ore budgets for two drills, an assembler, two turbines, all studies and two failed layouts. Include alternative reachable veins and replantable resin trees. If stock is exhausted, allow safe dismantling and full recovery of machine parts. Show low-reserve warnings and a bearing to the next seam. Test depletion before deciding whether a small salvage fallback is needed.
+
+## Final order · The First Shift
+
+The field note reads *“I need six matching coils. If I walk out of the workshop, will another one arrive?”* The first hint shows the two ingredients. The second reveals a sample layout.
+
+```text
+Copper drill → crusher → hearth → wiremill ─────────┐
+                                                    ├→ LV assembler → research bench
+Iron drill   → hearth  → firebrick furnace → bender ─┘
+```
+
+1. Select the coil order at the bench. Connect two belt inputs to the assembler and a delivery belt to the bench. The copper route uses one raw copper to make two ingots, then four wires. The iron route uses one raw iron to make one iron ingot, then one steel ingot and one pressed plate. Four wires and one pressed steel plate make a calibrated coil.
+2. **Minimum material bill for six coils:** six raw copper, six raw iron, six charcoal for steel, hearth and boiler fuel, water and power. Count 24 wire and six plates. The two hearths can be separate or the player can buffer output and reuse a machine. One building is enough. Feed fuel bins before the order. Raw input storage and previously automated production are valid.
+3. Require a recorded automatic copper ore delivery, an automatic iron ore delivery, a working shore intake and an electrically pressed plate in this world. Keep these proofs once earned. For each qualifying coil, both inputs must arrive by conveyor, the assembler must manufacture it and the bench must receive it by belt. Track a simple qualifying batch flag and one receipt per delivered output. A manually inserted coil cannot finish the order. No whole-world ancestry tracking or purity checks on existing stockpiles.
+4. Progress survives a backup, a move or a blackout. Never demand a perfect timed run. After a repair the next valid delivery counts. Accept only the first six, consume them once to fit the bench instrument, then stop requesting parts. The system does not need to detect whether the player literally left the room.
+5. On the first reading, a needle dips twice. The journal records *“The line held steady. The light outside didn't.”* Show **First Shift complete** and return control immediately. Keep the workshop running, unlock a dated sign finish and let the player repeat the reading. No disaster, timer or story advance while building.
+
+### Can it run on one utility line?
+
+Extend the [workshop rules](../design/utilities.md) to LV jobs. A drill uses 32/step for five seconds per ore. A coil assembler uses 32/step for ten seconds per coil. A wiremill trial uses eight steam and ten seconds per ingot. With mixed loads, alternate ten-second mechanical and electrical windows. Give up to two five-second jobs a turn in an electrical window. Rotate ready jobs, skip blocked outputs, retain progress and charge only actual use. Small capped buffers prevent one machine reserving all the work. No battery is required.
+
+For six coils with initially empty feeds, the two drills need 60 seconds of electrical time, the bender 60 and the assembler 60. The crusher needs 60 seconds of mechanical time and the wiremill 120. They can overlap at 72 + 48 steam/min. The steel furnace works independently for 180 seconds. At full dedicated service each, the electrical and steel stages each demand three minutes of work. These are capacity checks, not elapsed-time promises. One shared boiler with alternating windows takes longer. Let the player compare it with a separate turbine boiler. A 30/min belt carries the required wire stream even when the wiremill runs continuously at 12 wire/min.
+
+For a reference run, limit the two drills to six ore each using a six-unit test deposit. The electrical work costs 360 steam, the crusher 72 and the wiremill 96. Total 528 steam, equivalent to 4.4 L water and 2.2 coal worth of running fuel on a hot boiler. Budget one extra half coal per cold start and pay for the smelters separately. Extra inventory produced by continuous drills costs additional resources. No requirement to hit these values during normal play.
+
+## Why keep building after the reading?
+
+- Measure coils per minute by rerunning the assembler recipe into an ordinary storage crate. Offer a simple surplus use, such as a coil and timber for a decorative signal lamp.
+- Compare a shared boiler against a dedicated power house. Try a hilltop mine with long belts versus processing beside the deposit. Rename and hang the numbered plate.
+- Build a house, a riverside mill or a factory campus. Complete a single-room run or a second seed. Side records use existing counters. Avoid mandatory achievements and repeat grind.
+
+## Release gates and cut order
+
+1. **Prototype.** Empty hands to one working press. Deliberately waste the reserved copper, run dry, block an output, move a machine and reload mid-research. All recover without cheats.
+2. **Private alpha.** Build both lines, complete the order on one shared network and repeat with separate networks. Test one workshop, multiple buildings and every supported seed. Walk to the opposite end of the valley during production. No lost or duplicated items.
+3. **Outside test.** At least four of five fresh testers can reach steam and diagnose a stopped line using only in-game help. At least three complete the first shift across as many sessions as needed without developer rescue. Record confusion and idle waits. These are suggested checks, not statistical claims.
+4. **Public build.** Windows install, clean settings, remappable controls, pause, window and graphics options, volume, UI scaling, text and icon alternatives, inventory quick transfer, autosave, manual slots, rolling backup, version warning and confirmed load recovery. Test a two-hour session and one restart during coil delivery at 5/6. Reopen the same world after completion.
+5. **Ordinary PC check.** Start at 1080p low with extra effects off. Test the reference PC in [Volume 09](../design/09-technology.md) or a comparable machine. Aim for 60 FPS at the two-line factory and steady 20 simulation steps/s. Measure a larger 50-machine test as a stress case. Record frame times, memory and save/load stalls. The developer's PC cannot establish minimum requirements.
+
+If time slips, reduce resource layouts to one, drop cosmetic finishes and extra records, then simplify belt junction choices. Protect saving, a clear interface, automatic extraction, belt-fed manufacturing and the two-line finish. If those cannot be made reliable, offer the first plate as a demo and keep testing. Leave post-EA milestones unannounced until player feedback and development speed justify them.
+
+[Current plan](README.md) · [Solo scope](solo-scope.md) · [Long-term progression](../design/02-progression.md)
