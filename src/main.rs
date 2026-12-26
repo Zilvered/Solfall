@@ -427,6 +427,13 @@ fn main() -> AppExit {
         synchronous_pipeline_compilation: shadows,
         ..default()
     });
+    // Hidden tests and tours must never claim a sound device, even on startup.
+    let audible = layout.is_some() && !test && !tour && !std::env::args_os().any(|s| s == "--mute");
+    let plugins = if audible {
+        plugins
+    } else {
+        plugins.disable::<bevy::audio::AudioPlugin>()
+    };
     app.add_plugins(plugins.set(WindowPlugin {
         primary_window: Some(Window {
             title: format!("Solfall {VERSION}  |  {site}"),
@@ -459,6 +466,9 @@ fn main() -> AppExit {
         if !tour {
             app.add_plugins((site::SitePlugin, shift::ShiftPlugin));
             shift::saves::install(&mut app, n, test);
+            if audible {
+                shift::feedback::install(&mut app);
+            }
         }
     } else {
         app.add_systems(Startup, yard::setup);

@@ -16,6 +16,8 @@ cargo run --locked --profile prototype
 
 Use WASD to walk, Shift to sprint, Space to jump and the mouse to look around. R returns to the starting point with your equipment and Escape opens the pause menu. Press F3 for diagnostics, F4 to switch between smooth and raw mouse input, or hold F5 for a constant-speed turn independent of the mouse.
 
+The valley plays footsteps, gathering and construction sounds. Listen for a finished batch or study and the nearest working steam machine. Effects start at 50% master volume. Pass `--mute` to launch without opening an audio device. Automated checks and camera tours stay silent.
+
 The default is `--valley=0`. Use 1 or 2 for different ore locations on the same 1 km² terrain. Aim at a fallen branch, loose stone or tall grass. Use E to gather, hold it to repeat, or use G for a batch. Open the pack with Tab and select a hand tool by clicking it or pressing 1 or 2. A pick can mine 192 units. Eat berries or roots with C.
 
 ### First workshop

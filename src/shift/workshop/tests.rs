@@ -97,6 +97,7 @@ fn retrofit_confirmation_rechecks_a_hearth_that_just_started_smelting() {
         ));
     }
     assert_eq!(view.row(), 3);
+    assert_eq!(field.cue, Some(solfall::sound::Cue::Button));
     field.works.tick(&mut valley);
     let before = field.works.clone();
     assert!(before.factory.stations[&id].fraction() > 0.);
@@ -113,6 +114,7 @@ fn retrofit_confirmation_rechecks_a_hearth_that_just_started_smelting() {
         "{}",
         view.notice()
     );
+    assert_eq!(field.cue, Some(solfall::sound::Cue::Reject));
     assert_eq!(field.works, before);
 }
 

@@ -1,0 +1,290 @@
+//! Only installed for an interactive valley. Observe committed actions and
+//! station counters without writing audio state into the player's save.
+use super::{Field, saves::Report};
+use crate::{Player, Session};
+use bevy::{audio::Volume, prelude::*};
+use solfall::sound::{Cue, MAX_SHOTS, Sounds};
+use solfall_sim::{Id, StationKind};
+use std::collections::HashMap;
+
+pub fn install(app: &mut App) {
+    // Retire old players before Bevy attaches sinks after transform propagation.
+    app.add_systems(Startup, load).add_systems(
+        PostUpdate,
+        listen.before(bevy::transform::TransformSystem::TransformPropagate),
+    );
+}
+
+#[derive(Resource)]
+struct Output {
+    clips: HashMap<Cue, Handle<AudioSource>>,
+    mix: Sounds,
+    slots: [Option<Entity>; MAX_SHOTS],
+    steam: Entity,
+}
+
+fn load(mut commands: Commands, mut assets: ResMut<Assets<AudioSource>>) {
+    let clips: HashMap<_, _> = Cue::ALL
+        .into_iter()
+        .map(|cue| {
+            (
+                cue,
+                assets.add(AudioSource {
+                    bytes: cue.wav().into(),
+                }),
+            )
+        })
+        .collect();
+    let steam = commands
+        .spawn((
+            AudioPlayer::new(clips[&Cue::Steam].clone()),
+            PlaybackSettings::LOOP.with_volume(Volume::Linear(0.)),
+        ))
+        .id();
+    commands.insert_resource(Output {
+        clips,
+        mix: Sounds::new(true),
+        slots: [None; MAX_SHOTS],
+        steam,
+    });
+}
+
+impl Output {
+    fn play(&mut self, commands: &mut Commands, cue: Cue, distance: f32) {
+        if let Some(shot) = self.mix.play_at(cue, distance) {
+            // A missing output device leaves players pending. Bound that queue too.
+            if let Some(old) = self.slots[shot.slot]
+                && let Ok(mut player) = commands.get_entity(old)
+            {
+                player.try_despawn();
+            }
+            let entity = commands
+                .spawn((
+                    AudioPlayer::new(self.clips[&cue].clone()),
+                    PlaybackSettings::DESPAWN.with_volume(Volume::Linear(shot.gain)),
+                ))
+                .id();
+            self.slots[shot.slot] = Some(entity);
+        }
+    }
+}
+
+#[derive(Default)]
+struct Listener {
+    restores: u64,
+    feet: Option<Vec3>,
+    stride: f32,
+    pack: bool,
+    tick: Option<u64>,
+    produced: HashMap<Id, u64>,
+    nearest_steam: Option<Vec3>,
+}
+
+impl Listener {
+    fn walked(&mut self, feet: Vec3, grounded: bool) -> bool {
+        let last = self.feet.replace(feet).unwrap_or(feet);
+        let moved = feet.xz().distance(last.xz());
+        if !grounded || moved > 2. {
+            self.stride = 0.;
+            return false;
+        }
+        self.stride += moved;
+        if self.stride < 1.85 {
+            return false;
+        }
+        self.stride %= 1.85;
+        true
+    }
+
+    fn machines(&mut self, field: &Field, feet: Vec3) -> Option<(Cue, f32)> {
+        let factory = &field.works.factory;
+        if self.tick.replace(factory.ticks) == Some(factory.ticks) {
+            return None;
+        }
+        let mut nearest = None;
+        let mut best = 24.;
+        self.nearest_steam = None;
+        let mut steam = 24.;
+        self.produced
+            .retain(|id, _| factory.stations.contains_key(id));
+        for (&id, station) in &factory.stations {
+            let finished = self
+                .produced
+                .insert(id, station.produced)
+                .is_some_and(|old| old < station.produced);
+            let active = station.running
+                && matches!(
+                    station.kind,
+                    StationKind::Boiler | StationKind::Crusher | StationKind::Turbine
+                );
+            if !(active || finished) {
+                continue;
+            }
+            let Some((pos, _)) = field.works.pose(id) else {
+                continue;
+            };
+            let distance = feet.distance(pos);
+            if active && distance < steam {
+                steam = distance;
+                self.nearest_steam = Some(pos);
+            }
+            if finished && distance < best {
+                best = distance;
+                let cue = if station.kind == StationKind::ResearchBench {
+                    Cue::Research
+                } else {
+                    Cue::Production
+                };
+                nearest = Some((cue, distance));
+            }
+        }
+        nearest
+    }
+}
+
+fn listen(
+    mut commands: Commands,
+    mut output: ResMut<Output>,
+    mut listener: Local<Listener>,
+    mut sinks: Query<&mut AudioSink>,
+    (session, player): (Res<Session>, Res<Player>),
+    mut field: ResMut<Field>,
+    report: Res<Report>,
+) {
+    if report.restores != listener.restores {
+        *listener = Listener {
+            restores: report.restores,
+            ..default()
+        };
+    }
+    let feet = player.motion.feet;
+    if !session.paused {
+        if let Some(cue) = field.cue.take() {
+            output.play(&mut commands, cue, 0.);
+        }
+        if listener.pack != session.pack {
+            listener.pack = session.pack;
+            output.play(&mut commands, Cue::Button, 0.);
+        }
+        if listener.walked(feet, player.motion.grounded) {
+            output.play(&mut commands, Cue::StepDirt, 0.);
+        }
+        if let Some((cue, distance)) = listener.machines(&field, feet) {
+            output.play(&mut commands, cue, distance);
+        }
+    }
+    if let Ok(mut sink) = sinks.get_mut(output.steam) {
+        let gain = listener
+            .nearest_steam
+            .filter(|_| !session.paused)
+            .map_or(0., |p| output.mix.gain(Cue::Steam, feet.distance(p)));
+        sink.set_volume(Volume::Linear(gain));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expired_slot_replaces_a_still_pending_player_without_a_device() {
+        let mut app = App::new();
+        app.init_resource::<Assets<AudioSource>>()
+            .add_systems(Startup, load)
+            .add_systems(
+                Update,
+                |mut commands: Commands, mut output: ResMut<Output>| {
+                    // Simulate a stall longer than every shot, without sleeping.
+                    output.mix = Sounds::new(true);
+                    output.play(&mut commands, Cue::Button, 0.);
+                },
+            );
+        app.update();
+        let first = app.world().resource::<Output>().slots[0].unwrap();
+        app.update();
+        let world = app.world_mut();
+        assert!(world.get_entity(first).is_err());
+        assert_eq!(world.query::<&AudioPlayer>().iter(world).count(), 2);
+    }
+
+    #[test]
+    fn steps_use_ground_travel_and_skip_resets() {
+        let mut listener = Listener::default();
+        assert!(!listener.walked(Vec3::X, true));
+        assert!(!listener.walked(Vec3::X * 2., true));
+        assert!(listener.walked(Vec3::X * 3., true));
+        assert!(!listener.walked(Vec3::X * 5., false));
+        assert!(!listener.walked(Vec3::ZERO, true));
+        assert!(!listener.walked(Vec3::ZERO, true));
+    }
+
+    #[test]
+    fn failed_placement_never_plays_a_success_cue() {
+        let mut field = Field::default();
+        field.tell_as(Err("Too close".into()), Cue::Place);
+        assert_eq!(field.cue, Some(Cue::Reject));
+        field.tell_as(Ok("Built".into()), Cue::Place);
+        assert_eq!(field.cue, Some(Cue::Place));
+    }
+
+    #[test]
+    fn only_new_local_batches_chime_and_steam_follows_running_machines() {
+        use crate::{install::Area, valley::Valley};
+        use solfall_sim::Item;
+        let mut field = Field::default();
+        let mut valley = Valley::new(0);
+        let machine = Vec3::new(-12., 0., -2.);
+        let feet = machine + Vec3::Z * 3.;
+        let area = Area {
+            feet,
+            ground: &|_| 0.,
+            blocked: &|_| false,
+        };
+        for item in [Item::Stone, Item::Bronze, Item::Wood] {
+            field.works.factory.inventory.add(item, 20);
+        }
+        field
+            .works
+            .place(
+                &mut valley,
+                area,
+                StationKind::Workbench,
+                machine + Vec3::X * 4.,
+                2,
+            )
+            .unwrap();
+        let id = field
+            .works
+            .place(&mut valley, area, StationKind::Crusher, machine, 2)
+            .unwrap();
+        let mut listener = Listener::default();
+        for (i, (at, active, output)) in [
+            (feet, true, 8),
+            (feet, false, 10),
+            (feet, false, 10),
+            (feet + Vec3::Z * 30., true, 12),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let station = field.works.factory.stations.get_mut(&id).unwrap();
+            station.running = active;
+            station.produced = output;
+            field.works.factory.ticks += 1;
+            let cue = listener.machines(&field, at);
+            assert_eq!(cue, (i == 1).then_some((Cue::Production, 3.)));
+            assert_eq!(listener.nearest_steam, (i == 0).then_some(machine));
+            assert_eq!(listener.machines(&field, at), None);
+        }
+    }
+
+    #[test]
+    fn embedded_samples_decode_through_the_game_backend() {
+        for cue in Cue::ALL {
+            let source = AudioSource {
+                bytes: cue.wav().into(),
+            };
+            assert_eq!(source.decoder().count(), (cue.wav().len() - 44) / 2);
+        }
+    }
+}

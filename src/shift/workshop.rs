@@ -261,7 +261,7 @@ impl Field {
 
     fn tell_tool(&mut self, outcome: Result<String, String>) {
         let failed = outcome.is_err();
-        self.tell(outcome);
+        self.tell_as(outcome, super::Cue::Place);
         self.tool_error = failed;
     }
 
