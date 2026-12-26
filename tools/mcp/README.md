@@ -50,7 +50,15 @@ Run `node tools/mcp/copy.mjs` to gather one stone batch, rotate a hearth and set
 
 Run `node tools/mcp/console.mjs` on low graphics to build a workbench, open its panel, verify that movement and reset are blocked, and recover from a wood shortage. The replay checks the plank yield and dismantling refund. Inspect the three game captures for the missing cost, the completed craft and the return to the world.
 
-Run `node tools/mcp/gather.mjs` to check the empty pack, hand tools, movement, eating and a copper trip. Run `node tools/mcp/mill.mjs` to mine copper and coal, place a workbench, craft planks and paper, dismantle and replace the bench, then build and run a hearth. The test pauses a batch, saves to the private test slot, dismantles the machine and reloads before finishing and collecting an ingot. The private `mill.json` contains the executable hash, inventory, station and save checkpoints. Inspect the sibling PNGs to compare the placement preview, missing-input state, running rate and completed output.
+Run `node tools/mcp/gather.mjs 0` and repeat with 1 and 2. Each run starts with an empty pack, makes a pick, sprints to the local copper seam and mines 64 units. Check that C leaves the pack and mining feedback alone and that the screenshots have no hunger bar. Omitting the layout selects 0.
+
+Run `node tools/mcp/mill.mjs` to mine copper and coal, place a workbench, craft planks and paper, dismantle and replace the bench, then build and run a hearth. The test pauses a batch, saves to the private test slot, dismantles the machine and reloads before finishing and collecting an ingot. The private `mill.json` contains the executable hash, inventory, station and save checkpoints. Inspect the sibling PNGs to compare the placement preview, missing-input state, running rate and completed output.
+
+### Legacy workshop
+
+Run `node tools/mcp/legacy.mjs "<zero-food.sav>"` with a private 0.0.2a test checkpoint. Start with the layout 0 mill replay's paused hearth save in the old build. Leave the machines and tools alone, gather berries and roots by hand, sprint until hunger reaches zero, reset with R and save to a separate test slot. The replay expects the original mill inventory plus the old food stacks, pick wear 128 and the hearth paused at 31%.
+
+The replay copies that checkpoint into its own directory. Check for the removal notice, resumed smelting, placement on the old berry patch, a 10 m sprint, pick replacement and a fresh batch of copper. Keep the resulting `migrated.sav`, screenshots and `progress.json` private.
 
 ## Temporary workshop setup
 
@@ -83,6 +91,7 @@ Use [progress.mjs](progress.mjs) with the hidden low-graphics client. Each comma
 | `node tools/mcp/progress.mjs studies <opening.sav>` | Make and load mechanical samples. Complete the first four studies and save `electrical.sav`. |
 | `node tools/mcp/progress.mjs supplies <electrical.sav>` | Return to the workshop with furnace materials and save `supplies.sav`. |
 | `node tools/mcp/progress.mjs steel <supplies.sav>` | Run six hearths in parallel. Inspect the first ingot in `first-steel.sav`, three active furnaces in `furnaces.sav` and 32 collected steel in `steel.sav`. |
+| `node tools/mcp/progress.mjs plate <steel.sav>` | Connect river water, run the hammer and wiremill and save `components.sav`. Power an LV bender, collect the first electric plate and reload `electric.sav` after dismantling the bender. |
 | `node tools/mcp/progress.mjs water <electrical.sav>` | Take a separate branch from the same four-study checkpoint. Connect the shore intake to the boiler, check the flow and save `water.sav`. |
 
 Replace each placeholder with the quoted path printed by the preceding stage. Look in that run’s `captures/mcp-*` directory for screenshots and `progress.json` with the executable hash and final state. Long stages run thousands of frames. The game handles all gathering, production and research at the normal simulation rate.

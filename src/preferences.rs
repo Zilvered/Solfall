@@ -2,7 +2,7 @@
 use bevy::prelude::{ButtonInput, KeyCode, KeyCode::*};
 use serde::{
     Deserialize, Deserializer, Serialize, Serializer,
-    de::{Error, MapAccess, Visitor},
+    de::{Error, MapAccess, Visitor, value::StringDeserializer},
 };
 use std::{fmt, io};
 
@@ -24,7 +24,7 @@ actions! {
     Forward => KeyW, Left => KeyA, Backward => KeyS, Right => KeyD,
     Jump => Space, Sprint => ShiftLeft, Interact => KeyE, Inventory => Tab,
     Build => KeyB, Remove => KeyQ, Rotate => KeyF, Link => KeyX,
-    Journal => KeyJ, GatherGroup => KeyG, Scanner => KeyT, Eat => KeyC,
+    Journal => KeyJ, GatherGroup => KeyG, Scanner => KeyT,
     Recover => KeyR, Debug => F3, Smoothing => F4, TestPan => F5,
 }
 
@@ -266,21 +266,31 @@ fn load_bindings<'de, D: Deserializer<'de>>(
         fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
             let mut bindings = DEFAULT_KEYS;
             let mut seen = [false; Action::ALL.len()];
-            while let Some((action, label)) = map.next_entry::<Action, String>()? {
+            // Old settings can bind Eat to any key. Validate it with the other
+            // bindings, then omit it from the active controls and future saves.
+            let mut retired_key = None;
+            while let Some((name, label)) = map.next_entry::<String, String>()? {
+                let &(key, _) = MAPPABLE_KEYS
+                    .iter()
+                    .find(|(_, s)| *s == label)
+                    .ok_or_else(|| M::Error::custom(format!("unsupported key {label}")))?;
+                if name == "Eat" {
+                    if retired_key.replace(key).is_some() {
+                        return Err(M::Error::custom("duplicate action Eat"));
+                    }
+                    continue;
+                }
+                let action = Action::deserialize(StringDeserializer::<M::Error>::new(name))?;
                 let i = action as usize;
                 if seen[i] {
                     return Err(M::Error::custom(format!("duplicate action {action:?}")));
                 }
                 seen[i] = true;
-                let &(key, _) = MAPPABLE_KEYS
-                    .iter()
-                    .find(|(_, s)| *s == label)
-                    .ok_or_else(|| M::Error::custom(format!("unsupported key {label}")))?;
                 bindings[i] = key;
             }
             // Check the final assignment to allow valid swaps in a saved file.
             for (i, key) in bindings.iter().enumerate() {
-                if bindings[..i].contains(key) {
+                if bindings[..i].contains(key) || retired_key == Some(*key) {
                     return Err(M::Error::custom(format!(
                         "duplicate key {}",
                         key_label(*key)
@@ -372,6 +382,25 @@ mod tests {
     }
 
     #[test]
+    fn legacy_eat_binding_retires_without_moving_other_controls() {
+        let mut defaults = Settings::decode(br#"{"bindings":{"Eat":"C"}}"#).unwrap();
+        assert_eq!(defaults, Settings::default());
+        defaults.rebind(Interact, KeyC).unwrap();
+
+        let settings = Settings::decode(
+            br#"{"fov":81,"bindings":{"Eat":"R","Recover":"C","Debug":"F4","Smoothing":"F3"}}"#,
+        )
+        .unwrap();
+        assert_eq!(settings.fov, 81.);
+        assert_eq!(settings.key(Recover), KeyC);
+        assert_eq!(settings.key(Debug), F4);
+        assert_eq!(settings.key(Smoothing), F3);
+        let saved = settings.encode().unwrap();
+        assert!(!std::str::from_utf8(&saved).unwrap().contains("Eat"));
+        assert_eq!(Settings::decode(&saved).unwrap(), settings);
+    }
+
+    #[test]
     fn malformed_settings_cannot_take_over_controls() {
         for bad in [
             "{",
@@ -380,6 +409,9 @@ mod tests {
             r#"{"bindings":{"Jump":"Esc"}}"#,
             r#"{"bindings":{"Jump":"B"}}"#,
             r#"{"bindings":{"Jump":"U","Jump":"Y"}}"#,
+            r#"{"bindings":{"Eat":"Esc"}}"#,
+            r#"{"bindings":{"Eat":"C","Eat":"U"}}"#,
+            r#"{"bindings":{"Eat":"R"}}"#,
             r#"{"bindings":{"Wrong":"W"}}"#,
             r#"{"fov":null}"#,
             r#"{"vsync":false,"vsync":true}"#,

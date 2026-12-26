@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { run } from './progress/kit.mjs';
 import { opening } from './progress/opening.mjs';
 import { lockedOrder } from './progress/order.mjs';
+import { plate } from './progress/plate.mjs';
 import { steel } from './progress/steel.mjs';
 import { studies } from './progress/studies.mjs';
 import { supplies } from './progress/supplies.mjs';
@@ -14,6 +15,7 @@ const stages = new Map([
   ['studies', studies],
   ['supplies', supplies],
   ['steel', steel],
+  ['plate', plate],
   ['water', water],
 ]);
 const [name, source, ...extra] = process.argv.slice(2);

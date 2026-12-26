@@ -26,7 +26,6 @@ export async function water(game) {
   await craft('4 Bronze pipe');
   assert.equal(s.field.items['Bronze pipe'], 6);
 
-  if (s.field.food < 10) await press('C');
   await press('R');
   await game.step(90, ['Shift', 'D']);
   await aim(16, -0.47, 0);

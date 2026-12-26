@@ -399,41 +399,36 @@ fn long_service_branch_crosses_the_bank_and_stays_walk_through() {
 }
 
 #[test]
-fn terrace_starter_opens_after_the_nearby_berry_bush_is_harvested() {
-    let mut i = Installations::default();
-    let mut v = Valley::new(0);
-    for (item, n) in [
-        (Item::Wood, 4),
-        (Item::Stone, 8),
-        (Item::RawCopper, 1),
-        (Item::Coal, 1),
-    ] {
-        i.factory.inventory.add(item, n);
+fn terrace_starter_needs_no_clearing_in_any_layout() {
+    for layout in 0..=2 {
+        let mut i = Installations::default();
+        let mut v = Valley::new(layout);
+        let initial = v.state().clone();
+        for (item, n) in [
+            (Item::Wood, 4),
+            (Item::Stone, 8),
+            (Item::RawCopper, 1),
+            (Item::Coal, 1),
+        ] {
+            i.factory.inventory.add(item, n);
+        }
+        let a = area(Vec3::ZERO);
+        let workbench = i.place(&mut v, a, Workbench, p(-4., 0.), 1).unwrap();
+        assert!(i.preview(&v, a, Hearth, p(-4., 2.), 1).0.valid);
+        assert!(i.preview(&v, a, Hearth, p(-4., -2.), 1).0.valid);
+        let hearth = i.place(&mut v, a, Hearth, p(-4., -2.), 1).unwrap();
+        assert_eq!(i.turns[&workbench], 1);
+        assert_eq!(i.turns[&hearth], 1);
+        i.factory.auto_feed(hearth).unwrap();
+        for _ in 0..5 * HZ {
+            i.tick(&mut v);
+        }
+        i.factory.collect(hearth).unwrap();
+        assert_eq!(i.factory.inventory.get(Item::Copper), 1);
+        assert_eq!(v.state(), &initial);
+        let side = i.bounds(workbench).unwrap().max.x + crate::motion::RADIUS;
+        i.validate(&mut v, area(Vec3::X * side)).unwrap();
     }
-    let a = area(Vec3::ZERO);
-    let workbench = i.place(&mut v, a, Workbench, p(-4., 0.), 1).unwrap();
-    assert!(i.preview(&v, a, Hearth, p(-4., 2.), 1).0.valid);
-    assert!(
-        i.preview(&v, a, Hearth, p(-4., -2.), 1)
-            .1
-            .unwrap_err()
-            .contains("Berries")
-    );
-    let berry = *v.nearest(ResourceKind::Berries, Vec3::ZERO).unwrap();
-    v.harvest(berry.id, berry.capacity, 0);
-    let hearth = i.place(&mut v, a, Hearth, p(-4., -2.), 1).unwrap();
-    assert_eq!(i.turns[&workbench], 1);
-    assert_eq!(i.turns[&hearth], 1);
-    i.factory.auto_feed(hearth).unwrap();
-    for _ in 0..5 * HZ {
-        i.tick(&mut v);
-    }
-    i.factory.collect(hearth).unwrap();
-    assert_eq!(i.factory.inventory.get(Item::Copper), 1);
-    v.regrow(600, |pos| i.covers(pos));
-    assert_eq!(v.remaining(berry.id), 0);
-    let side = i.bounds(workbench).unwrap().max.x + crate::motion::RADIUS;
-    i.validate(&mut v, area(Vec3::X * side)).unwrap();
 }
 
 #[test]

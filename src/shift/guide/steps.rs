@@ -59,11 +59,7 @@ fn pick(field: &Field) -> Entry {
         done,
         costs,
         targets,
-        detail: if field.can_sprint() {
-            "E gathers · G takes a batch · Tab opens the pack".into()
-        } else {
-            "E still gathers. Eat berries or roots with C before using G.".into()
-        },
+        detail: "E gathers · G takes a batch · Tab opens the pack".into(),
     }
 }
 

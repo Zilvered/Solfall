@@ -1,6 +1,8 @@
 //! Checkpoint only committed simulation ticks. Keep the current world live
 //! until the entire candidate is valid and any backup has been confirmed.
-use super::{FULL, Field, Gameplay, HZ, PICK_USES, Player, Session};
+mod legacy;
+
+use super::{Field, Gameplay, HZ, PICK_USES, Player, Session};
 use crate::{
     building::{hits_player, overlaps},
     checkpoint::{self, Checkpoints, Event, Slot},
@@ -52,7 +54,7 @@ fn configure(app: &mut App, layout: u8, root: PathBuf) {
         recovery: 0,
     })
     .insert_resource(Files {
-        jobs: Checkpoints::new(root, VERSION, Snapshot::validate),
+        jobs: Checkpoints::new(root, VERSION, Snapshot::validate).with_decoder(Snapshot::decode),
         confirmation: None,
         next_auto: PERIOD,
     })
@@ -75,7 +77,9 @@ struct Snapshot {
     // Earlier version-one snapshots predate player-built structures.
     #[serde(default)]
     site: Site,
-    food: u32,
+    // A one-time load notice. The next save contains only the current inventory.
+    #[serde(skip)]
+    retired_goods: bool,
     wear: u32,
     remainder: f64,
     feet: [f32; 3],
@@ -96,7 +100,7 @@ impl Snapshot {
             harvest: valley.state().clone(),
             works: field.works.clone(),
             site: site.clone(),
-            food: field.food,
+            retired_goods: false,
             wear: field.wear,
             remainder: field.remainder,
             feet: player.motion.feet.to_array(),
@@ -109,12 +113,11 @@ impl Snapshot {
     }
 
     fn validate(&self) -> Result<(), String> {
-        if self.food > FULL
-            || self.wear >= PICK_USES
+        if self.wear >= PICK_USES
             || (self.wear != 0 && self.works.factory.inventory.get(Item::Pick) == 0)
             || !(0.0..1.0).contains(&self.remainder)
         {
-            return Err("Invalid hunger, pick wear or simulation time".into());
+            return Err("Invalid pick wear or simulation time".into());
         }
         let feet = Vec3::from_array(self.feet);
         let velocity = Vec3::from_array(self.velocity);
@@ -192,6 +195,12 @@ impl Live<'_> {
             .checked
             .into_inner()
             .ok_or("Save validation incomplete")?;
+        // Valley restoration also discards changes to retired food nodes.
+        let notice = if snapshot.retired_goods || region.state() != &snapshot.harvest {
+            "   ·   Food removed"
+        } else {
+            ""
+        };
         let feet = Vec3::from_array(snapshot.feet);
         let mut player = Player::in_valley();
         player.motion = Motion::new(feet);
@@ -212,7 +221,6 @@ impl Live<'_> {
         snapshot.works.sync(&mut self.plant);
         *self.field = Field {
             works: snapshot.works,
-            food: snapshot.food,
             wear: snapshot.wear,
             remainder: snapshot.remainder,
             revision: self.field.revision,
@@ -232,7 +240,7 @@ impl Live<'_> {
         report.restores += 1;
         report.recovery = 0;
         Ok(format!(
-            "Loaded {}   ·   Valley {}",
+            "Loaded {}   ·   Valley {}{notice}",
             label(report.slot),
             snapshot.layout + 1
         ))
@@ -401,6 +409,8 @@ fn update(
 
 #[cfg(test)]
 mod tests {
+    mod migration;
+
     use super::*;
     use bevy::input::keyboard::KeyCode::{F6, F7, F9, F10};
     use solfall_sim::{StationKind, Study};
@@ -495,7 +505,6 @@ mod tests {
             .unwrap();
         region.harvest(ore.id, 7, 0);
         let mut field = Field {
-            food: 431,
             wear: 7,
             remainder: 0.375,
             ..default()
@@ -561,7 +570,8 @@ mod tests {
             "{}",
             f.message
         );
-        assert_eq!((f.food, f.wear, f.remainder), (431, 7, 0.375));
+        assert_eq!((f.wear, f.remainder), (7, 0.375));
+        assert_eq!(f.message, "Loaded Slot 1   ·   Valley 3");
         assert_eq!(
             (p.motion.feet, p.yaw, p.pitch),
             (Vec3::new(-8., 0., 4.), 1.27, -0.19)
@@ -580,20 +590,20 @@ mod tests {
     #[test]
     fn a_pending_backup_requires_approval_and_cancellation_preserves_the_slot() {
         let (dir, mut app) = rig();
-        for food in [500, 700] {
-            app.world_mut().resource_mut::<Field>().food = food;
+        for remainder in [0.125, 0.5] {
+            app.world_mut().resource_mut::<Field>().remainder = remainder;
             tap(&mut app, F6);
         }
         let path = dir.0.join("manual-1.sav");
         fs::write(&path, b"broken").unwrap();
-        app.world_mut().resource_mut::<Field>().food = 900;
+        app.world_mut().resource_mut::<Field>().remainder = 0.75;
         tap(&mut app, F9);
         assert_eq!(app.world().resource::<Report>().recovery, 1);
         app.world_mut().resource_mut::<Field>().message.clear();
         app.world_mut().resource_mut::<Field>().works.factory.ticks = PERIOD;
         tap(&mut app, F6);
         let f = app.world().resource::<Field>();
-        assert_eq!(f.food, 900);
+        assert_eq!(f.remainder, 0.75);
         assert!(f.message.contains("F10") && f.message.contains("F7"));
         assert!(!dir.0.join("auto.sav").exists());
         tap(&mut app, F7);
@@ -604,7 +614,7 @@ mod tests {
         assert!(dir.0.join("auto.sav").exists());
         tap(&mut app, F9);
         tap(&mut app, F10);
-        assert_eq!(app.world().resource::<Field>().food, 500);
+        assert_eq!(app.world().resource::<Field>().remainder, 0.125);
         assert_eq!(app.world().resource::<Report>().restores, 1);
         assert_eq!(fs::read(path).unwrap(), b"broken");
     }
@@ -622,9 +632,9 @@ mod tests {
         app.update();
         settle(&mut app);
         assert_eq!(app.world().resource::<Report>().saved, 1);
-        app.world_mut().resource_mut::<Field>().food = 0;
+        app.world_mut().resource_mut::<Field>().works.factory.ticks = 0;
         tap(&mut app, F9);
-        assert_eq!(app.world().resource::<Field>().food, FULL);
+        assert_eq!(app.world().resource::<Field>().works.factory.ticks, PERIOD);
         app.update();
         assert!(!app.world().resource::<Report>().busy);
         tap(&mut app, F7);
@@ -646,9 +656,9 @@ mod tests {
         bad.wear = 1;
         assert!(bad.validate().is_err());
         bad.wear = 0;
-        bad.food = FULL + 1;
+        bad.remainder = 1.;
         assert!(bad.validate().is_err());
-        bad.food = FULL;
+        bad.remainder = 0.;
         bad.feet[0] = valley::LIMIT;
         solfall::storage::save(
             &dir.0,
@@ -658,9 +668,9 @@ mod tests {
             |_| Ok(()),
         )
         .unwrap();
-        app.world_mut().resource_mut::<Field>().food = 300;
+        app.world_mut().resource_mut::<Field>().remainder = 0.25;
         tap(&mut app, F9);
-        assert_eq!(app.world().resource::<Field>().food, 300);
+        assert_eq!(app.world().resource::<Field>().remainder, 0.25);
         assert_eq!(app.world().resource::<Report>().restores, 0);
         assert!(app.world().resource::<Field>().message.contains("position"));
     }

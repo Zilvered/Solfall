@@ -358,9 +358,7 @@ fn controls(
     let down = |k| f32::from((ready && keys.pressed(k)) as u8);
     let dir = Quat::from_rotation_y(p.yaw)
         * Vec3::new(down(KeyD) - down(KeyA), 0., down(KeyS) - down(KeyW));
-    let sprint = ready
-        && keys.pressed(ShiftLeft)
-        && input.field.as_deref().is_none_or(shift::Field::can_sprint);
+    let sprint = ready && keys.pressed(ShiftLeft);
     let jump = ready && keys.just_pressed(Space);
     if let Some(region) = input.valley.as_deref() {
         input.nearby.clear();

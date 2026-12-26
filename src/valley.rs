@@ -18,7 +18,7 @@ pub use render::{ValleyPlugin, fog};
 const ACROSS: usize = 10;
 const CHUNK: f32 = LIMIT * 2. / ACROSS as f32;
 const COUNT: usize = ACROSS * ACROSS;
-// Bump when changing positions, yields, node order or generation rules.
+// Bump for incompatible changes to live node IDs, positions or yields.
 const GENERATOR: u32 = 1;
 
 impl crate::Player {
@@ -91,8 +91,6 @@ pub enum ResourceKind {
     Tin,
     Iron,
     Water,
-    Berries,
-    Roots,
 }
 
 impl ResourceKind {
@@ -111,8 +109,6 @@ impl ResourceKind {
             Self::Tin => Item::RawTin,
             Self::Iron => Item::RawIron,
             Self::Water => Item::Water,
-            Self::Berries => Item::Berries,
-            Self::Roots => Item::Roots,
         }
     }
 
@@ -122,7 +118,6 @@ impl ResourceKind {
 
     fn renewal(self) -> Option<u64> {
         match self {
-            Self::Berries | Self::Roots => Some(180),
             Self::Fiber => Some(120),
             Self::Resin => Some(300),
             Self::Wood => Some(600),
@@ -187,7 +182,7 @@ struct Chunk {
 /// Default is inactive. Replace this resource to start, load or close a game.
 #[derive(Resource, Default)]
 pub struct Valley {
-    nodes: Vec<Node>,
+    resources: layout::Layout,
     chunks: Vec<Chunk>,
     drilled: Vec<bool>,
     selected: Option<u32>,
@@ -210,14 +205,14 @@ impl Valley {
         // Render cache key only. Saves never depend on the creation order.
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let layout = if layout < 3 { layout } else { 0 };
-        let nodes = layout::generate(layout);
+        let resources = layout::generate(layout);
         let mut chunks: Vec<_> = (0..COUNT).map(|_| Chunk::default()).collect();
-        for n in &nodes {
+        for n in &resources.nodes {
             chunks[index(n.position)].ids.push(n.id);
         }
         Self {
-            drilled: vec![false; nodes.len()],
-            nodes,
+            drilled: vec![false; resources.slots()],
+            resources,
             chunks,
             state: HarvestState {
                 generator: GENERATOR,
@@ -231,11 +226,13 @@ impl Valley {
 
     /// Validate all persisted deltas before replacing the live world.
     /// Reapply drill claims from saved machine associations after restore.
-    pub fn restore(layout: u8, state: HarvestState) -> Result<Self, &'static str> {
+    pub fn restore(layout: u8, mut state: HarvestState) -> Result<Self, &'static str> {
         if layout > 2 || state.layout != layout || state.generator != GENERATOR {
             return Err("Incompatible valley layout or generator");
         }
         let mut v = Self::new(layout);
+        // Remove only known retired IDs. Out-of-range IDs still fail validation.
+        state.changes.retain(|&id, _| !v.resources.retired(id));
         for (&id, change) in &state.changes {
             let n = v.node(id).ok_or("Unknown resource id")?;
             let renewable = change.remaining == 0 && n.kind.renewal().is_some();
@@ -251,24 +248,30 @@ impl Valley {
         &self.state
     }
 
-    /// Includes spent and drilled locations. Check remaining before planning a route.
+    /// Includes spent and drilled locations. Use node(id) for persistent IDs,
+    /// which can differ from the offsets in this slice.
     pub fn nodes(&self) -> &[Node] {
-        &self.nodes
+        &self.resources.nodes
     }
 
     pub fn node(&self, id: u32) -> Option<&Node> {
-        self.nodes.get(id as usize)
+        self.resources.get(id)
+    }
+
+    fn stock(&self, node: &Node) -> u32 {
+        self.state
+            .changes
+            .get(&node.id)
+            .map_or(node.capacity, |c| c.remaining)
     }
 
     pub fn remaining(&self, id: u32) -> u32 {
-        self.state
-            .changes
-            .get(&id)
-            .map_or_else(|| self.node(id).map_or(0, |n| n.capacity), |c| c.remaining)
+        self.node(id).map_or(0, |n| self.stock(n))
     }
 
-    fn exposed(&self, id: u32) -> bool {
-        self.remaining(id) > 0 && !self.drilled[id as usize]
+    fn exposed(&self, id: u32) -> Option<&Node> {
+        let n = self.node(id)?;
+        (!self.drilled[id as usize] && self.stock(n) > 0).then_some(n)
     }
 
     fn changed(&mut self, n: Node) {
@@ -283,7 +286,7 @@ impl Valley {
     /// unpaused whole seconds, preserved across save and load.
     pub fn harvest(&mut self, id: u32, quantity: u32, now: u64) -> u32 {
         let Some(&n) = self.node(id) else { return 0 };
-        let available = self.remaining(id);
+        let available = self.stock(&n);
         let take = quantity.min(available);
         if take == 0 {
             return 0;
@@ -311,7 +314,10 @@ impl Valley {
             if change.returns_at.is_none_or(|at| now < at) {
                 return true;
             }
-            let pos = self.nodes[id as usize].position;
+            let Some(node) = self.resources.get(id) else {
+                return false;
+            };
+            let pos = node.position;
             if blocked(pos) {
                 return true;
             }
@@ -350,9 +356,9 @@ impl Valley {
 
     /// Nearest available point by horizontal distance. Water uses water(x,z).
     pub fn nearest(&self, kind: ResourceKind, origin: Vec3) -> Option<&Node> {
-        self.nodes
+        self.nodes()
             .iter()
-            .filter(|n| n.kind == kind && self.exposed(n.id))
+            .filter(|n| n.kind == kind && self.exposed(n.id).is_some())
             .min_by(|a, b| {
                 a.position
                     .xz()
@@ -368,8 +374,7 @@ impl Valley {
             })
             .filter_map(|i| self.chunks.get(i))
             .flat_map(|c| c.ids.iter().copied())
-            .filter(|&id| self.exposed(id))
-            .map(|id| &self.nodes[id as usize])
+            .filter_map(|id| self.exposed(id))
     }
 
     /// Append local trunk and rock obstacles. The caller owns boundary
@@ -410,7 +415,7 @@ impl Valley {
 
     /// Select one exposed target. Passing None clears the marker.
     pub fn highlight(&mut self, id: Option<u32>) {
-        self.selected = id.filter(|&i| self.exposed(i));
+        self.selected = id.filter(|&i| self.exposed(i).is_some());
     }
 }
 

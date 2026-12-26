@@ -20,7 +20,7 @@ Use WASD to walk, Shift to sprint, Space to jump and the mouse to look around. R
 
 The valley plays footsteps, gathering and construction sounds. Listen for a finished batch or study and the nearest working steam machine. Effects start at 50% master volume. Pass `--mute` to launch without opening an audio device. Automated checks and camera tours stay silent.
 
-The default is `--valley=0`. Use 1 or 2 for different ore locations on the same 1 km² terrain. Aim at a fallen branch, loose stone or tall grass. Use E to gather, hold it to repeat, or use G for a batch. Open the pack with Tab and select a hand tool by clicking it or pressing 1 or 2. A pick can mine 192 units. Eat berries or roots with C.
+The default is `--valley=0`. Use 1 or 2 for different ore locations on the same 1 km² terrain. Aim at a fallen branch, loose stone or tall grass. Use E to gather, hold it to repeat, or use G for a batch. Open the pack with Tab and select a hand tool by clicking it or pressing 1 or 2. A fresh pick can mine 192 units, or three full batches of 64. Sprinting and gathering require no food. Water supplies industrial equipment.
 
 ### Field guide
 
@@ -78,7 +78,9 @@ F6 saves to the selected manual slot. F7 cycles through the three manual slots a
 
 If a damaged primary has a valid backup, F10 accepts that recovery and F7 cancels. Autosaves wait for this decision. Windows saves live in `%LOCALAPPDATA%\Solfall\saves`. Automated sessions use their own working directories.
 
-For the live opening check, run `node tools/mcp/gather.mjs` with the [development client](tools/mcp/README.md). The test drives a fresh player from an empty pack to a stone pick and a 64-unit copper batch.
+When you load an older world, the game removes berries and roots and ignores hunger. A message confirms when old food stacks or harvest records were removed. If the last item on a belt was food and no cargo remains, its transfer counter resets. Loading leaves the original file intact. To keep a separate copy, choose another manual slot with F7 before saving with F6.
+
+For the live opening check, run `node tools/mcp/gather.mjs 0` with the [development client](tools/mcp/README.md). Repeat with 1 and 2. Each run starts empty, crafts a stone pick and mines a 64-unit copper batch.
 
 The 3D view uses HDR tone mapping, 4× multisample anti-aliasing and two 2048-pixel sun shadow maps. Launch with `--low-graphics` to skip HDR and multisampling and use smaller 1024-pixel maps with simpler filtering. Hold F5 in each mode and compare the flywheel, railings and shadows on the floor.
 

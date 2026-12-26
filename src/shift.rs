@@ -22,7 +22,6 @@ use solfall::sound::Cue;
 use solfall_sim::{HZ, Id, Item, Recipe};
 
 const REACH: f32 = 6.;
-const FULL: u32 = 1000;
 const PICK_USES: u32 = 192;
 const TAKE_KEY: KeyCode = KeyCode::KeyE;
 const BATCH_KEY: KeyCode = KeyCode::KeyG;
@@ -88,7 +87,6 @@ pub struct Field {
     build: construction::Construction,
     workshop: workshop::Workshop,
     page: usize,
-    food: u32,
     wear: u32,
     remainder: f64,
     target: Target,
@@ -109,7 +107,6 @@ impl Default for Field {
             build: default(),
             workshop: default(),
             page: 0,
-            food: FULL,
             wear: 0,
             remainder: 0.,
             target: default(),
@@ -126,10 +123,6 @@ impl Default for Field {
 }
 
 impl Field {
-    pub fn can_sprint(&self) -> bool {
-        self.food > 0
-    }
-
     fn tell(&mut self, result: Result<String, String>) {
         self.tell_as(result, Cue::Resolve);
     }
@@ -142,19 +135,10 @@ impl Field {
         self.revision += 1;
     }
 
-    fn tick(
-        &mut self,
-        valley: &mut Valley,
-        feet: Vec3,
-        sprinting: bool,
-        buildings: &crate::building::Buildings,
-    ) {
+    fn tick(&mut self, valley: &mut Valley, feet: Vec3, buildings: &crate::building::Buildings) {
         self.works.tick(valley);
         let now = self.works.factory.ticks;
         if now.is_multiple_of(u64::from(HZ)) {
-            if sprinting || now.is_multiple_of(2 * u64::from(HZ)) {
-                self.food = self.food.saturating_sub(1);
-            }
             valley.regrow(now / u64::from(HZ), |p| {
                 feet.xz().distance_squared(p.xz()) < 2.25
                     || self.works.covers(p)
@@ -165,23 +149,6 @@ impl Field {
             self.message.clear();
             self.revision += 1;
         }
-    }
-
-    fn eat(&mut self) -> Result<String, String> {
-        if self.food == FULL {
-            return Err("Already full".into());
-        }
-        for (item, refill) in [(Item::Berries, 160), (Item::Roots, 260)] {
-            if self.works.factory.inventory.take(item, 1) {
-                self.food = (self.food + refill).min(FULL);
-                return Ok(format!(
-                    "Ate {}   ·   {}% full",
-                    item.name().to_lowercase(),
-                    self.food.div_ceil(10)
-                ));
-            }
-        }
-        Err("No food in pack. Look for berries or roots.".into())
     }
 
     fn craft(&mut self, recipe: Recipe) -> Result<String, String> {
@@ -236,9 +203,6 @@ impl Field {
         if method == Method::NeedsPick || (chip && group) {
             return Err("Make a stone pick in the field pack.".into());
         }
-        if group && self.food == 0 {
-            return Err("Eat before gathering a batch. Single gathers still work.".into());
-        }
         let limit = if group {
             64
         } else if rock {
@@ -257,9 +221,6 @@ impl Field {
         }
         let bag = &mut self.works.factory.inventory;
         bag.add(item, count);
-        self.food = self
-            .food
-            .saturating_sub(if rock { count } else { count.div_ceil(4) });
         let mut broken = "";
         if rock && !chip {
             self.wear += count;
@@ -291,7 +252,7 @@ impl Field {
             .iter()
             .map(|(k, v)| (k.name(), v))
             .collect();
-        serde_json::json!({"items":items,"food":self.food,"wear":self.wear,"ticks":self.works.factory.ticks,
+        serde_json::json!({"items":items,"wear":self.wear,"ticks":self.works.factory.ticks,
             "objective":interface::objective(self), "workshop":self.workshop.report(&self.works,self.target), "message":self.message,"target":match self.target {Target::Resource(id)=>Some(id),_=>None}})
     }
 }
@@ -372,12 +333,7 @@ fn play(
     let before = f.works.factory.ticks;
     f.remainder += time.delta_secs_f64().min(0.25) * f64::from(HZ);
     while f.remainder >= 1. {
-        f.tick(
-            &mut valley,
-            player.motion.feet,
-            player.motion.velocity.xz().length() > 5.5,
-            site.buildings(),
-        );
+        f.tick(&mut valley, player.motion.feet, site.buildings());
         f.remainder -= 1.;
     }
     if before != f.works.factory.ticks {
@@ -459,9 +415,7 @@ fn play(
     }
     let clicked = f.action.take();
     let mut cue = Cue::Resolve;
-    let outcome = if keys.just_pressed(KeyC) {
-        f.eat()
-    } else if session.pack {
+    let outcome = if session.pack {
         let craft = if keys.just_pressed(Digit1) {
             Some(Recipe::Pick)
         } else if keys.just_pressed(Digit2) {
@@ -545,7 +499,7 @@ mod tests {
     }
 
     #[test]
-    fn no_free_ore_and_no_hunger_dead_end() {
+    fn mining_batches_stop_at_the_last_pick_use() {
         let mut v = Valley::new(0);
         let copper = v.nearest(ResourceKind::Copper, Vec3::ZERO).unwrap().id;
         let mut f = Field {
@@ -560,18 +514,15 @@ mod tests {
         }
         f.craft(Recipe::Pick).unwrap();
         f.target = Target::Resource(copper);
-        for _ in 0..3 {
+        for mined in [64, 128, 192] {
             f.take(&mut v, true).unwrap();
+            assert_eq!(f.works.factory.inventory.get(Item::RawCopper), mined);
+            assert_eq!(f.wear, mined % PICK_USES);
         }
-        assert_eq!(f.works.factory.inventory.get(Item::RawCopper), 192);
         assert_eq!(v.remaining(copper), 7008);
         assert_eq!(f.works.factory.inventory.get(Item::Pick), 0);
-        f.food = 0;
-        f.target = Target::Resource(v.nearest(ResourceKind::Berries, Vec3::ZERO).unwrap().id);
-        assert!(!f.can_sprint() && f.take(&mut v, true).is_err());
-        f.take(&mut v, false).unwrap();
-        f.eat().unwrap();
-        assert!(f.can_sprint());
+        assert!(f.take(&mut v, true).is_err());
+        assert_eq!(v.remaining(copper), 7008);
         f.works.factory.validate().unwrap();
     }
 }

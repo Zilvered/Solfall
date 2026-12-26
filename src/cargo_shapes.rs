@@ -21,7 +21,6 @@ const WOOD: u32 = 0x8b5739;
 const CUT: u32 = 0xc18d56;
 const STRAW: u32 = 0xc6a366;
 const PAPER: u32 = 0xd1c3a5;
-const LEAF: u32 = 0x486444;
 const GLASS: u32 = 0x7ca49e;
 const GREEN: u32 = 0x39775a;
 const GRAPHITE: u32 = 0x344250;
@@ -547,40 +546,6 @@ pub fn cargo(item: Item, emit: impl FnMut(P, P, P, u32)) {
                 (14, 0, GRAPHITE),
             ],
         ),
-        Berries => {
-            for (x, z) in [(-16, -10), (16, -10), (0, 15)] {
-                m.turn(
-                    Y,
-                    [x, 0, z],
-                    7,
-                    &[
-                        (0, 0, 0x733439),
-                        (0, 8, 0x733439),
-                        (13, 16, 0x87383a),
-                        (26, 9, 0x87383a),
-                        (26, 0, 0x87383a),
-                    ],
-                )
-            }
-            m.rod(Y, [0, 21, 1], 39, 4, LEAF)
-        }
-        Roots => {
-            for (x, z) in [(-2, -12), (4, 12)] {
-                m.turn(
-                    X,
-                    [x, 12, z],
-                    8,
-                    &[
-                        (-38, 0, CUT),
-                        (-10, 11, CUT),
-                        (19, 12, CUT),
-                        (25, 5, CUT),
-                        (37, 7, LEAF),
-                        (37, 0, LEAF),
-                    ],
-                )
-            }
-        }
         Pick | Hammer => {
             let is_pick = item == Pick;
             m.rod(X, [-11, 11, 0], 65, 8, WOOD);

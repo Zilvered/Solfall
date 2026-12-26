@@ -19,17 +19,47 @@ impl Scatter {
     }
 }
 
+/// Saves and prop variation use the original generator's IDs. Keep the
+/// active nodes packed for placement scans, with holes only in the lookup.
 #[derive(Default)]
-struct Layout(Vec<Node>);
+pub(super) struct Layout {
+    pub nodes: Vec<Node>,
+    by_id: Vec<Option<u32>>,
+}
+
 impl Layout {
-    fn add(&mut self, kind: ResourceKind, x: f32, z: f32, size: f32) {
+    pub fn slots(&self) -> usize {
+        self.by_id.len()
+    }
+
+    pub fn get(&self, id: u32) -> Option<&Node> {
+        self.by_id
+            .get(id as usize)?
+            .map(|i| &self.nodes[i as usize])
+    }
+
+    pub fn retired(&self, id: u32) -> bool {
+        matches!(self.by_id.get(id as usize), Some(None))
+    }
+
+    fn authored(&mut self, kind: ResourceKind, x: f32, z: f32, size: f32) {
+        self.add(Some(kind), x, z, size);
+        // Five authored patches were removed from the terrace and east bank.
+        if matches!(self.slots(), 6 | 8 | 14 | 17 | 47) {
+            self.by_id.push(None);
+        }
+    }
+
+    fn add(&mut self, kind: Option<ResourceKind>, x: f32, z: f32, size: f32) {
+        let Some(kind) = kind else {
+            self.by_id.push(None);
+            return;
+        };
         let (capacity, radius, height) = match kind {
             Wood if size < 1. => (12, 0.57, 0.32),
             Wood => (24, 0.095 + size * 0.012, size),
             Resin => (12, 0.18, size),
             Fiber => (16, 0.42, 0.86),
-            Roots => (6, 0.43, 0.54),
-            Berries => (8, 0.58, 0.88),
             Stone if size < 0.5 => (32, 0.60, 0.37),
             Stone => (128, size * 0.86, size),
             Sand => (96, 0.86, 0.28),
@@ -39,8 +69,10 @@ impl Layout {
             Coal => (3600, 1.17, size),
             Water => unreachable!("water is sampled from the riverbed"),
         };
-        self.0.push(Node {
-            id: self.0.len() as u32,
+        let id = self.slots() as u32;
+        self.by_id.push(Some(self.nodes.len() as u32));
+        self.nodes.push(Node {
+            id,
             kind,
             position: Vec3::new(x, super::height(x, z), z),
             capacity,
@@ -50,7 +82,7 @@ impl Layout {
     }
 }
 
-pub(super) fn generate(layout: u8) -> Vec<Node> {
+pub(super) fn generate(layout: u8) -> Layout {
     let mut world = Layout::default();
     // Frame the northward view from the home terrace. Leave a straight
     // service aisle from both near veins to the mill and the shallow ford.
@@ -65,26 +97,22 @@ pub(super) fn generate(layout: u8) -> Vec<Node> {
         (Tin, tin, 1.18),
         (Coal, coal, 1.08),
     ] {
-        world.add(kind, x, z, size);
+        world.authored(kind, x, z, size);
     }
     let shift = (layout as f32 - 1.) * 0.48;
     for (kind, x, z, size) in [
         (Wood, 2.2, -3.3, 0.),
         (Stone, -0.68, -4.6, 0.),
-        (Berries, -3.41, -3.2, 0.),
         (Fiber, 3.6, -6.9, 0.),
-        (Roots, -2.7, -8.5, 0.),
         (Resin, -5.2, -6.8, 6.8),
         (Wood, 8.6, -7.8, 8.4),
         (Stone, -5.2, -10.4, 0.),
         (Clay, 13.2, -4.5, 0.),
         (Sand, 11.1, -14.8, 0.),
-        (Berries, 8., 4.4, 0.),
         (Fiber, 10.6, 7.4, 0.),
         (Wood, -3.7, 4.4, 0.),
-        (Roots, -3.1, 7.6, 0.),
     ] {
-        world.add(kind, x + shift, z, size);
+        world.authored(kind, x + shift, z, size);
     }
     for (kind, x, z, size) in [
         (Wood, -17., -14., 11.),
@@ -116,9 +144,8 @@ pub(super) fn generate(layout: u8) -> Vec<Node> {
         (Sand, 40., 8., 0.),
         (Clay, 38., 2., 0.),
         (Stone, 41., -3., 1.3),
-        (Berries, 42., 3., 0.),
     ] {
-        world.add(kind, x, z, size);
+        world.authored(kind, x, z, size);
     }
 
     let mut rng = Scatter(19751 + 10069 * layout as u32);
@@ -140,18 +167,20 @@ pub(super) fn generate(layout: u8) -> Vec<Node> {
                 + 0.28 * (x * 0.066 + z * 0.012).cos()
                 + 0.22 * (z * 0.10).sin();
             let (kind, size) = if d < 6. && v < 0.46 {
-                (if rng.signed() > 0. { Sand } else { Clay }, 0.)
+                (Some(if rng.signed() > 0. { Sand } else { Clay }), 0.)
             } else if v < 0.015 && d > 14. {
                 let ore = [Copper, Iron, Tin, Coal][(rng.unit() * 4.) as usize];
-                (ore, 1.1 + rng.unit() * 0.65)
+                (Some(ore), 1.1 + rng.unit() * 0.65)
             } else if v < 0.041 {
-                (Stone, 0.62 + 1.03 * rng.unit())
+                (Some(Stone), 0.62 + 1.03 * rng.unit())
             } else if v < 0.10 {
-                let crop = [Berries, Roots, Fiber, Wood][(rng.unit() * 4.) as usize];
-                (crop, 0.)
+                // Consume the same draw, even for a retired patch. Only sites
+                // passing the slope check below ever received a persistent ID.
+                let patch = [None, None, Some(Fiber), Some(Wood)][(rng.unit() * 4.) as usize];
+                (patch, 0.)
             } else if v < 0.43 + 0.50 * forest && d > 4. {
                 let kind = if rng.unit() < 0.11 { Resin } else { Wood };
-                (kind, 5.6 + rng.unit() * 8.6 + 2.6 * forest)
+                (Some(kind), 5.6 + rng.unit() * 8.6 + 2.6 * forest)
             } else {
                 continue;
             };
@@ -166,5 +195,5 @@ pub(super) fn generate(layout: u8) -> Vec<Node> {
             world.add(kind, x, z, size);
         }
     }
-    world.0
+    world
 }

@@ -154,8 +154,7 @@ fn vegetation(valley: &Valley, i: usize, detailed: bool) -> (Yard, Yard) {
     let mut geo = Yard::default();
     let mut shadows = Yard::default();
     for &id in &valley.chunks[i].ids {
-        if valley.exposed(id) {
-            let node = &valley.nodes[id as usize];
+        if let Some(node) = valley.exposed(id) {
             props::draw(&mut geo, node, detailed);
             if detailed {
                 props::shadow(&mut shadows, node);

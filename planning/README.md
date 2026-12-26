@@ -30,15 +30,16 @@ Include [Advanced Graphics](../design/09-technology.md#advanced-graphics) in thi
 
 The optional [field guide](../README.md#field-guide) follows live supplies and nearby resources from the first hand tool through steam crushing. A tracked destination adds a heading and distance to the valley HUD.
 
-[The Workshop Yard](prototype-0.0.1.md) remains the movement and rendering test scene. The [river valley](../README.md#run-the-game) has three resource layouts, an empty starting pack, food, hand tools and a working [first workshop](../README.md#first-workshop). Use [local saves](../README.md#saving-a-shift) to continue. The live opening test reaches copper production. [Workshop construction](../README.md#build-a-workshop) includes walkable decks, stairs, doors and support checks. Live tests cover dismantling, refunds and restoring a raised machine beside a stair. The full six-coil order still needs a complete in-game playthrough.
+[The Workshop Yard](prototype-0.0.1.md) remains the movement and rendering test scene. The [river valley](../README.md#run-the-game) has three resource layouts, an empty starting pack, hand tools and a working [first workshop](../README.md#first-workshop). Use [local saves](../README.md#saving-a-shift) to continue. The live opening test reaches steam crushing and research. The [electric plate replay](../tools/mcp/README.md#first-shift-progression) continues from a workshop with 32 steel. [Workshop construction](../README.md#build-a-workshop) includes walkable decks, stairs, doors and support checks. Live tests cover dismantling, refunds and restoring a raised machine beside a stair. The full six-coil order still needs a complete in-game playthrough.
 
 ## Primitive Industry opening
 
-**Planned for the UI overhaul.** The current prototype still includes food. Apply [decision 022](decisions.md) before the public benchmark so the HUD, inventory and performance tests all use the same rules.
+[Decision 022](decisions.md) applies from the first gathering trip. The player starts empty, makes tools and builds a workshop without personal upkeep. Water still feeds the boiler. See [controls and older saves](../README.md#saving-a-shift).
 
-- [ ] Remove food drain, eating and its binding, food pickups, hunger warnings, pack icons and guide steps. Remove hunger checks from sprinting and batch gathering. Keep tool wear, resource limits and industrial water use.
-- [ ] Retire berry and root nodes without shifting saved resource IDs or blocking building sites. Migrate old saves on a copy. Ignore legacy hunger and retire food stacks with a clear notice. Preserve all other items, bindings, placements, depleted veins and machine progress.
-- [ ] Update controls, save tests and MCP replays with the implementation. Run all three valley layouts from an empty pack and reload a legacy save at zero food. Check sprinting, 64-unit gathering with a fresh pick, terrace placement and the first electric plate. Verify the guide, HUD and benchmark have no food prompts or penalties.
+- [x] Remove eating, hunger penalties and food items from play. Keep tool wear and finite seams.
+- [x] Preserve resource IDs, placements, existing industrial progress and other bindings. Retire old harvest patches and food stacks during load with a notice. Check the [legacy workshop](../tools/mcp/README.md#legacy-workshop) on a private copy.
+- [x] Test all three layouts from an empty pack, with 64 ore per fresh pick batch. Load a zero-hunger save, sprint and build a hearth on a retired patch. Power a bender, collect one steel plate and restore the machine from a save.
+- [ ] Verify the same rules and HUD in the public benchmark when it is available.
 
 ## Next milestone after the UI and inventory overhaul
 

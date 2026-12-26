@@ -373,9 +373,6 @@ impl Field {
         let Target::Station(id) = self.target else {
             return false;
         };
-        if keys.just_pressed(KeyC) {
-            return false;
-        }
         if keys.just_pressed(KeyT) {
             self.copy_station(id);
             return true;

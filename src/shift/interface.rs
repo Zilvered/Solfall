@@ -15,7 +15,6 @@ pub(super) struct Craft(Recipe);
 #[derive(Component, Clone, Copy)]
 pub(super) enum FieldText {
     Step,
-    Status,
     Activity,
     Contents,
     Supplies,
@@ -83,8 +82,6 @@ pub(super) fn setup(
                     BackgroundColor(DARK),
                 ))
                 .with_children(|p| {
-                    p.spawn((FieldText::Status, fonts.label("", 20., true, OFF_WHITE)));
-                    p.spawn(fonts.label("C    Eat", 19., true, MUTED));
                     p.spawn(fonts.label(
                         "J    Field guide     /     Tab    Pack     /     B    Machines     /     H    Structures",
                         19.,
@@ -275,7 +272,7 @@ fn prompt(field: &Field, valley: &Valley, hint: &mut GatherHint) {
                 return;
             }
             let title = format!("{} · {count} left", node.kind.item().name());
-            let group = |label| (field.food > 0).then_some((key_label(BATCH_KEY), label));
+            let group = |label| Some((key_label(BATCH_KEY), label));
             match field.method(node) {
                 Method::Gather => hint.show(&title, key, "Gather", group("Take batch")),
                 Method::Chip => hint.show(&title, key, "Chip by hand", None),
@@ -327,9 +324,6 @@ pub(super) fn objective(field: &Field) -> String {
         }
         format!("B    Build a {name}")
     };
-    if !field.can_sprint() {
-        return "Berries restore sprinting".into();
-    }
     if f.progress.order_active {
         return f.progress.order_hint().into();
     }
@@ -434,11 +428,10 @@ pub(super) fn refresh(
     mut hint: ResMut<GatherHint>,
     mut panels: Query<(&Group, &mut Node)>,
     mut fields: Query<(&FieldText, &mut Text)>,
-    mut last: Local<Option<(u64, u32, bool, bool)>>,
+    mut last: Local<Option<(u64, bool, bool)>>,
 ) {
     let stamp = (
         f.revision,
-        f.food.div_ceil(10),
         session.pack,
         session.paused || console.is_open() || guide.open,
     );
@@ -500,7 +493,6 @@ pub(super) fn refresh(
                     format!("Missing    {missing}")
                 }
             }
-            FieldText::Status => format!("Food    {}%", f.food.div_ceil(10)),
             FieldText::Step => objective(&f),
             FieldText::Activity => f.message.clone(),
             FieldText::Supplies => {
@@ -512,7 +504,7 @@ pub(super) fn refresh(
             }
             FieldText::Notice => {
                 if f.message.is_empty() {
-                    "C    Eat     /     F6    Save     F7    Slot     F9    Load".into()
+                    "F6    Save     F7    Slot     F9    Load".into()
                 } else {
                     f.message.clone()
                 }

@@ -23,14 +23,10 @@ export async function supplies(game) {
     await take(item, (s.field.items[item] ?? 0) + count);
   }
 
-  // Clear the regrown berries beside the planned hearth before leaving.
-  await gather('Berries', 8, -3.89, 0.46, -3.2);
-
   // Three 64-unit mining batches wear out the first pick.
   await press('Tab');
   await take('Stone pick', 2, '1');
   await press('Escape');
-  await press('C');
   await walk(0, -7);
   await gather('Fiber', 16, 3.12, 0.42, -6.9);
   await gather('Resin', 12, -5.68, 1, -6.8);

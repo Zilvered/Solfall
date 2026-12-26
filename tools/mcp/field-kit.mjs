@@ -50,7 +50,7 @@ async function start(game, layout, batch) {
   const offset = (layout - 1) * 0.48;
   for (const [name, count, x, y, z] of [
     ['Wood', 12, 2.2, 0.16, -3.3], ['Stone', 32, -0.68, 0.18, -4.6],
-    ['Berries', 8, -3.41, 0.46, -3.2], ['Fiber', 16, 3.6, 0.42, -6.9],
+    ['Fiber', 16, 3.6, 0.42, -6.9],
   ]) {
     if (name === 'Fiber') {
       await press('R');
@@ -80,7 +80,7 @@ export async function stockWorkshop(game, layout) {
   }
   const s = await press('R');
   assert.deepEqual(s.field.items, {
-    Wood: 6, Stone: 26, Berries: 8, Fiber: 13, Hammer: 1, 'Stone pick': 1,
+    Wood: 6, Stone: 26, Fiber: 13, Hammer: 1, 'Stone pick': 1,
     'Copper ore': 64, Coal: 64, 'Iron ore': 64, 'Tin ore': 64,
   });
   assert.equal(s.field.wear, 64);
