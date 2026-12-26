@@ -195,3 +195,28 @@ Propose a steady working set below 8 GB and a peak below 10 GB on the reference 
 | MAX | Save the checkpoint, run all 15 minutes, retry once and launch early once. Verify the bronze message, boundary completion and replay. |
 
 Warm up for five minutes and measure ten on the same route. Record median and slowest 1% frame behavior, 95th-percentile simulation time, memory, save size, streaming stalls and machine utilization. Stay below 50 ms per step with headroom. Report what changed. Lower effect density, scan frequency and live detail before raising the minimum PC.
+
+#### Public factory benchmark
+
+After the UI and inventory overhaul, publish a free standalone Windows build on GitHub Releases. Use the shipping renderer, normal game clock and real production systems. Run offline without an account or a player save. Keep the longer [internal benchmark](#benchmark-procedure) for sustained load checks.
+
+**Proposed route.** Fix the world seed, starting stocks, camera path and production layout for each stage. Time loading and warm-up separately. The full route takes 3 minutes 30 seconds of measured time.
+
+| Scene | Duration | Workload |
+| --- | ---: | --- |
+| Valley | 30 s | Travel through forest and open mountain views |
+| First workshop | 30 s | Follow ore through working steam machines |
+| Small factory | 30 s | 50 active machines |
+| Growing factory | 45 s | 250 active machines |
+| Large factory | 45 s | 1,000 active machines |
+| Optional extreme load | 30 s | 5,000 active machines |
+
+Add stages as the simulation supports them. Verify machine activity and output throughout each run. Allow a stop between stages or during a run. Set a timeout for each stage, keep completed results and label skipped, stalled or incomplete stages. Version the route whenever workloads change.
+
+**Local results.** Show average FPS, 1% low FPS, worst frame time, peak memory and actual simulation steps per second against the 20-step target for each stage. Explain when production slowed even if motion looked smooth. Suggest settings and offer a rerun, a shareable summary and a JSON export. Include build and route versions, resolution, preset, VSync, frame cap, OS, CPU, GPU, driver, RAM and available VRAM details.
+
+**Optional submission.** Show the exact report, purpose, access and retention period before the tester chooses to send each run. Keep names, paths, serial numbers, device identifiers, saves and logs out of reports. Do not retain IP addresses. Keep results local on cancellation or failure and let the tester retry manually.
+
+**Developer review.** In a private dashboard, group results by hardware, resolution, preset, stage and version. Show sample counts and compare matching runs across builds. Investigate frame stalls and simulation slowdowns separately. Reproduce findings on the [target PCs](#low-end-pc-support) before changing published requirements.
+
+**Release check.** Repeat the route on both hardware targets and verify production counts, stage timings and saved results. Test an interrupted run. Confirm offline use and declining submission send nothing, then verify that one approved report appears once in the dashboard with only the previewed fields.

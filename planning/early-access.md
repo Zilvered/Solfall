@@ -1,6 +1,6 @@
 # Solfall · First Early Access release
 
-**Approved endpoint.** Finish the first public Earth-based build at automated low voltage (LV), before petroleum and medium voltage (MV). The detailed content below remains a proposal. Working chapter title **The First Shift**. This is a product scope, separate from the long campaign's chapter numbering. All timings, quantities and performance thresholds are playtest targets.
+**Approved endpoint.** Finish the first paid Early Access build on Earth at automated low voltage (LV), before petroleum and medium voltage (MV). The detailed content below remains a proposal. Working chapter title **The First Shift**. This is a product scope, separate from the long campaign's chapter numbering. All timings, quantities and performance thresholds are playtest targets.
 
 ## What the player gets
 

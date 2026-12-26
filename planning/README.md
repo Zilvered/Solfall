@@ -16,6 +16,10 @@ The optional [field guide](../README.md#field-guide) follows live supplies and n
 
 [The Workshop Yard](prototype-0.0.1.md) remains the movement and rendering test scene. The [river valley](../README.md#run-the-game) has three resource layouts, an empty starting pack, food, hand tools and a working [first workshop](../README.md#first-workshop). Use [local saves](../README.md#saving-a-shift) to continue. The live opening test reaches copper production. [Workshop construction](../README.md#build-a-workshop) includes walkable decks, stairs, doors and support checks. Live tests cover dismantling, refunds and restoring a raised machine beside a stair. The full six-coil order still needs a complete in-game playthrough.
 
+## Next milestone after the UI and inventory overhaul
+
+Build the [public factory benchmark](../design/09-technology.md#public-factory-benchmark) as the first free Windows release under decision 020. Add frame and simulation measurements, build repeatable factory scenes, then package the standalone run. Use volunteer results to fix bottlenecks and rerun the same scenes before the free playable demo and paid Steam Early Access. Implementation is pending.
+
 ## First Early Access release
 
 Early Access is approved. Review [The First Shift](early-access.md) for the approved mid-LV endpoint and proposed machines, research, order and release checks. The [solo scope study](solo-scope.md) separates the internal prototype from the public build. Review [utility rules](../design/utilities.md) in the same workshop. Apply complete placement and optional snap-on upgrades to all machines. Keep the expanded campaign available for later decisions.
