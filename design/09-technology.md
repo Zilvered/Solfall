@@ -155,7 +155,6 @@ Each entry below is an independent control. The ranges and quality levels are st
 | --- | --- |
 | Resolution | Supported display resolutions |
 | Display mode | Windowed, borderless, fullscreen |
-| Render scale | 50–150% independently of UI scale |
 | Frame limit | 30–240 FPS or unlimited |
 | VSync | Off, on |
 | Vertical field of view | 60–120° |
@@ -208,8 +207,14 @@ Rendering distance, animation rate and effect density must leave simulation timi
 
 1. Provide a live FPS counter, frame-time graph and estimated graphics memory use where available. Label estimates and indicate missing measurements. Verify keyboard navigation and readability at 720p.
 2. On both [target PCs](#low-end-pc-support), exercise every control in a scene that shows its effect. Check extremes, unsupported combinations, display rollback, reset and persistence after restart. Record any unverified controls.
-3. Use the same settings in the game and benchmark. Save a versioned snapshot of every requested and effective value in each local report and optional submission, including disabled effects, hardware fallbacks and overrides. Capture the actual internal and output resolutions. Keep settings fixed during each measured run.
+3. Use the same settings in the game and benchmark. Save a versioned snapshot of every requested and effective value in each local report and optional submission, including disabled effects, hardware fallbacks and overrides. Keep settings fixed during each measured run.
 4. Repeat the same route with only shadow distance changed, then repeat for object distance. Show the differences in settings and frame times. Reload the original settings and reproduce the baseline. Compare production counts at equal simulation ticks and report any slowdown separately. Verify that custom runs with different effective settings remain distinguishable even if both started from the same preset.
+
+#### Native rendering targets
+
+Render the 3D scene at 100% of the selected output resolution. Keep resolution selection and independent UI scaling available. Exclude DLSS, other upscalers, dynamic resolution and frame generation from the benchmark and Early Access plan.
+
+Record internal and output dimensions for each run. Verify they match throughout the route before counting a result toward a target. Report rendered FPS, frame times and simulation steps per second separately. When a scene misses its target, profile CPU and GPU time on the same route and repeat after each optimization.
 
 #### Factory scaling targets
 

@@ -4,6 +4,8 @@ Record the reason for each accepted change. Keep proposals in their design volum
 
 **Decision 020 implementation.** Include [individual graphics controls](../design/09-technology.md#advanced-graphics) in the UI and inventory overhaul so players can tune older PCs and testers can isolate the cost of one setting before the public benchmark. Exact ranges remain subject to hardware tests.
 
+**Native rendering.** Optimize the game at the selected output resolution through the public benchmark and Early Access. Keep DLSS, other upscalers, dynamic resolution and frame generation out of scope so performance claims reflect frames the game renders on the target hardware.
+
 | ID | Decision | What it means |
 | --- | --- | --- |
 | 001 | Standalone PC game in Bevy and Rust | First-person industrial construction. Engine version remains open. |
