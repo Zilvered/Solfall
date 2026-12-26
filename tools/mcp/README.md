@@ -10,8 +10,25 @@ From the same checkout, build and run both commands after changing game code. Bu
 
 ```powershell
 cargo build --locked --profile prototype --features dev-mcp
+if ($LASTEXITCODE) { throw "Build failed" }
 node tools/bevy-mcp.mjs
 ```
+
+### Faster edit and test cycle on Windows
+
+From the worktree root on Windows x64 with Rust MSVC, use [the optional Cargo alias](../../.cargo/config.toml) for repeated gameplay checks.
+
+```powershell
+cargo mcp-win
+if ($LASTEXITCODE) { throw "Build failed" }
+node tools/bevy-mcp.mjs
+```
+
+This uses Rust’s bundled LLD linker and skips optimization of the Solfall executable. Bevy keeps its normal prototype settings. Each worktree writes to its own `target` directory, even if `CARGO_TARGET_DIR` points elsewhere. Keep `SOLFALL_EXE` unset for this workflow so the runner checks the local executable. Reusing a final target across checkouts risks testing stale code.
+
+The first build and switches between build modes may still take time. Use the full development build above for final gameplay verification or if your toolchain lacks LLD. Use a normal prototype build for timing and distribution. All three commands write `target/prototype/solfall.exe` with the default Cargo settings.
+
+## Results and artifacts
 
 The first run uses low graphics. For graphics changes, also run `node tools/bevy-mcp.mjs --default-graphics`. Use `SOLFALL_BEVY_MCP` to share an installed bridge between worktrees, and `SOLFALL_EXE` to point to an independently built development candidate. Supply absolute paths to the executables. Only use a freshly compiled Solfall dev build. The runner refuses binaries missing the token marker.
 
