@@ -16,6 +16,8 @@ cargo run --locked --profile prototype
 
 Use WASD to walk, Shift to sprint, Space to jump and the mouse to look around. R resets the route and Escape opens the pause menu. Press F3 for diagnostics, F4 to switch between smooth and raw mouse input, or hold F5 for a constant-speed turn independent of the mouse.
 
+The 3D view uses 4× multisample anti-aliasing to smooth silhouettes. Launch with `--low-graphics` to turn it off on slower hardware. Hold F5 in each mode and compare the edges of the flywheel, railings and trees.
+
 The executable embeds the artwork and fonts. Include both license notices from [assets/fonts](assets/fonts) when distributing a build.
 
 ## Review a build

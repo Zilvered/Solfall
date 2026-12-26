@@ -136,11 +136,21 @@ impl Player {
         }
     }
 }
-fn setup(mut commands: Commands) {
+
+#[derive(Resource, Default)]
+struct Graphics {
+    low: bool,
+}
+
+fn setup(mut commands: Commands, graphics: Res<Graphics>) {
     commands.spawn((
         Camera3d::default(),
         Tonemapping::None,
-        Msaa::Off,
+        if graphics.low {
+            Msaa::Off
+        } else {
+            Msaa::Sample4
+        },
         Projection::Perspective(PerspectiveProjection {
             fov: 70_f32.to_radians(),
             near: 0.035,
@@ -288,6 +298,9 @@ fn main() {
         ..default()
     }))
     .insert_resource(ClearColor(yard::SKY))
+    .insert_resource(Graphics {
+        low: std::env::args_os().any(|arg| arg == "--low-graphics"),
+    })
     .init_resource::<Player>()
     .init_resource::<Session>()
     .add_systems(Startup, (setup, yard::setup, hud::setup));
