@@ -16,7 +16,7 @@ After Early Access, fix the biggest production and building problems before adva
 
 ## Time budget to test against actual progress
 
-These are suggested checkpoints, not estimates of measured velocity. Review progress using working builds and fresh-player tests.
+These are suggested checkpoints, not estimates of measured velocity. Review progress using working builds and fresh-player tests. Start [low-end PC checks](README.md#low-end-pc-support) with the first working line and repeat as the factory grows. Budget time for fixes at each checkpoint.
 
 | Elapsed development | Evidence to look for | Cut if behind |
 | --- | --- | --- |
