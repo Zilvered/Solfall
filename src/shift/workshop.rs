@@ -1,0 +1,519 @@
+//! Interaction with installed equipment. A preview never consumes materials.
+use super::{Field, Installations, Plant, Player, Target, Valley, ray};
+use crate::{
+    install::{Area, blocks_spawn},
+    valley,
+};
+use bevy::prelude::*;
+use solfall_sim::{Id, Inventory, Item, LinkKind, Recipe, StationKind as Kind, Study};
+
+#[cfg(test)]
+mod tests;
+
+#[derive(Default)]
+pub(super) struct Workshop {
+    placing: bool,
+    kind: usize,
+    turns: u8,
+    source: Option<Id>,
+    service: Option<LinkKind>,
+    bench: usize,
+    study: usize,
+    stock: usize,
+    note: String,
+}
+
+fn cycle(i: usize, count: usize, backwards: bool) -> usize {
+    if backwards {
+        (i + count - 1) % count
+    } else {
+        (i + 1) % count
+    }
+}
+
+fn bill(items: &[(Item, u32)]) -> String {
+    items
+        .iter()
+        .map(|(i, n)| format!("{n} {}", i.name()))
+        .collect::<Vec<_>>()
+        .join("   ·   ")
+}
+
+fn summary(bag: &Inventory) -> String {
+    let mut items = bag.iter();
+    let mut line = items
+        .by_ref()
+        .take(3)
+        .map(|(i, n)| format!("{n} {}", i.name()))
+        .collect::<Vec<_>>()
+        .join("   /   ");
+    if items.next().is_some() {
+        line.push_str(" …");
+    }
+    line
+}
+
+fn storable(bag: &Inventory) -> impl Iterator<Item = (Item, u32)> {
+    bag.iter()
+        .filter(|(i, _)| !matches!(i, Item::Water | Item::Pick | Item::Pail))
+}
+
+fn order_ready(f: &solfall_sim::Factory) -> bool {
+    // Both end studies have the same prerequisite. Neither order may strand the other.
+    Study::ALL.iter().all(|&s| f.progress.researched(s))
+}
+
+fn ground(p: Vec3) -> f32 {
+    valley::height(p.x, p.z)
+}
+
+fn point(player: &Player) -> Vec3 {
+    let (eye, dir) = ray(player);
+    for i in 1..=60 {
+        let p = eye + 0.1 * i as f32 * dir;
+        if p.y <= ground(p) {
+            return p;
+        }
+    }
+    eye + 4. * dir.with_y(0.).normalize_or_zero()
+}
+
+impl Workshop {
+    fn selected(&self) -> Kind {
+        Kind::ALL[self.kind]
+    }
+    fn bench_job(&self) -> Recipe {
+        Kind::Workbench.recipes()[self.bench]
+    }
+
+    fn cargo(&self, bag: &Inventory) -> Option<(Item, u32)> {
+        let mut items = storable(bag);
+        let first = items.next()?;
+        Some(if self.stock == 0 {
+            first
+        } else {
+            items.nth(self.stock - 1).unwrap_or(first)
+        })
+    }
+
+    pub(super) fn instructions(&self, works: &Installations, target: Target) -> Option<String> {
+        if self.placing {
+            let k = self.selected();
+            return Some(format!(
+                "{}    /    {}\n{}\n[  ]   Change     F   Rotate     E   Place     Esc   Cancel",
+                k.name(),
+                bill(k.cost()),
+                self.note
+            ));
+        }
+        if let Some(id) = self.source {
+            let name = works.factory.stations.get(&id)?.kind.name();
+            return Some(format!(
+                "From {name}    /    {}\n[  ]   Service     E   Connect     Q   Remove line     Esc   Cancel",
+                self.note
+            ));
+        }
+        let Target::Station(id) = target else {
+            return None;
+        };
+        let f = &works.factory;
+        let s = f.stations.get(&id)?;
+        let name = s.kind.name();
+        let state = f.status(id);
+        let mut output = summary(&s.output);
+        if !output.is_empty() {
+            output = format!("   /   {output} ready");
+        }
+        Some(match s.kind {
+            Kind::Workbench => {
+                let r = self.bench_job();
+                let (i, n) = r.output();
+                let need = f.can_craft(r, 1).err().unwrap_or_else(|| "Ready".into());
+                format!(
+                    "{name}    /    {n} {}    ·    {need}\n{}\n[  ]   Recipe     E   Make     Q   Dismantle",
+                    i.name(),
+                    bill(r.inputs())
+                )
+            }
+            Kind::ResearchBench => {
+                let study = Study::ALL[self.study];
+                let selection = if order_ready(f) {
+                    f.progress.order_hint().to_owned()
+                } else {
+                    format!(
+                        "{}    /    {}",
+                        study.name(),
+                        if f.progress.researched(study) {
+                            "Studied".into()
+                        } else {
+                            bill(study.cost())
+                        }
+                    )
+                };
+                format!(
+                    "{name}   ·   {state}\n{selection}\n[  ]   Study     E   Insert     V   Start / Read     U   Return     Q   Remove"
+                )
+            }
+            Kind::Crate => {
+                let choice = self.cargo(&f.inventory).map_or_else(
+                    || "No loose stock".into(),
+                    |(i, n)| format!("{} in pack  ·  {n}", i.name()),
+                );
+                format!(
+                    "{name}   /   {state}{output}\n{choice}\n[  ]   Item     E   Store     Z   Collect     X   Line     Q   Remove"
+                )
+            }
+            _ => {
+                let job = s
+                    .recipe
+                    .filter(|r| !state.contains(r.name()))
+                    .map(|r| format!("   /   {}", r.name()))
+                    .unwrap_or_default();
+                let inputs = summary(&s.input);
+                let mut line = Vec::new();
+                if !inputs.is_empty() {
+                    line.push(format!("Loaded    {inputs}"));
+                }
+                if (s.kind == Kind::Drill || s.recipe.is_some()) && s.seconds() > 0 {
+                    let n = s.recipe.map_or(1, |r| r.output().1);
+                    line.push(format!(
+                        "Rated  {:.0} / min",
+                        60.0 * n as f32 / s.seconds() as f32
+                    ));
+                }
+                let load = if line.is_empty() {
+                    String::new()
+                } else {
+                    format!("\n{}", line.join("     ·     "))
+                };
+                let recipe = if s.kind.recipes().len() > 1 {
+                    "[  ] Recipe    "
+                } else {
+                    ""
+                };
+                format!(
+                    "{name}{job}   ·   {state}{output}{load}\n{recipe}E   Feed    Z   Collect    U   Return    P   Pause    X   Line    Q   Remove"
+                )
+            }
+        })
+    }
+
+    #[cfg(feature = "dev-mcp")]
+    pub(super) fn report(&self, works: &Installations, target: Target) -> serde_json::Value {
+        use serde_json::json;
+        let bag = |b: &Inventory| {
+            b.iter()
+                .map(|(i, n)| (i.name(), n))
+                .collect::<std::collections::BTreeMap<_, _>>()
+        };
+        let f = &works.factory;
+        let stations=f.stations.values().map(|s|json!({
+            "id":s.id, "kind":s.kind.name(),"pose":works.pose(s.id),"input":bag(&s.input),
+            "output":bag(&s.output),"job":s.recipe.map(Recipe::name),"status":f.status(s.id),
+            "running":s.running,"progress":s.fraction(),"produced":s.produced,"paused":s.paused,
+        })).collect::<Vec<_>>();
+        json!({"target": if let Target::Station(id)=target {Some(id)} else {None},
+            "building":self.placing.then(|| self.selected().name()),"source":self.source,
+            "instructions":self.instructions(works,target),"stations":stations,"links":f.links.len()})
+    }
+}
+
+impl Field {
+    pub fn cancel_tool(&mut self) -> bool {
+        let w = &mut self.workshop;
+        let active = w.placing || w.source.is_some();
+        w.placing = false;
+        w.source = None;
+        w.service = None;
+        w.note.clear();
+        if active {
+            self.revision += 1;
+        }
+        active
+    }
+
+    fn note(&mut self, line: String) {
+        if self.workshop.note != line {
+            self.workshop.note = line;
+            self.revision += 1;
+        }
+    }
+
+    pub(super) fn handle_workshop(
+        &mut self,
+        keys: &ButtonInput<KeyCode>,
+        player: &Player,
+        valley: &mut Valley,
+        plant: &mut Plant,
+    ) -> bool {
+        use KeyCode::*;
+        let area = Area {
+            feet: player.motion.feet,
+            ground: &ground,
+            blocked: &blocks_spawn,
+        };
+        if keys.just_pressed(KeyB) {
+            let placing = !self.workshop.placing;
+            self.cancel_tool();
+            self.workshop.placing = placing;
+            self.message.clear();
+            self.revision += 1;
+        }
+        if !self.workshop.placing {
+            plant.preview(None);
+        }
+        if self.workshop.source.is_none() {
+            plant.preview_link(None);
+        }
+        if self.workshop.placing {
+            self.build_station(keys, point(player), valley, area, plant);
+            return true;
+        }
+        if self.workshop.source.is_some() {
+            self.route(keys, valley, area, plant);
+            return true;
+        }
+        let Target::Station(id) = self.target else {
+            return false;
+        };
+        if keys.just_pressed(KeyC) {
+            return false;
+        }
+        if keys.just_pressed(KeyX) {
+            self.workshop.source = Some(id);
+            self.note("Aim at a destination".into());
+            return true;
+        }
+        if keys.just_pressed(KeyQ) {
+            let result = self.works.dismantle(valley, area.feet, id);
+            if result.is_ok() {
+                self.target = Target::Air;
+            }
+            self.tell(result.map(|_| "Dismantled    ·    Materials returned".into()));
+        } else if keys.any_just_pressed([KeyE, KeyZ, KeyV, KeyU, KeyP, BracketLeft, BracketRight]) {
+            let result = self.operate(id, keys);
+            self.tell(result);
+        } else {
+            return true;
+        }
+        self.works.sync(plant);
+        true
+    }
+
+    fn build_station(
+        &mut self,
+        keys: &ButtonInput<KeyCode>,
+        point: Vec3,
+        valley: &mut Valley,
+        area: Area,
+        plant: &mut Plant,
+    ) {
+        use KeyCode::*;
+        let w = &mut self.workshop;
+        let previous_kind = w.kind;
+        if let Some(i) = [
+            Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9,
+        ]
+        .iter()
+        .position(|&k| keys.just_pressed(k))
+        {
+            w.kind = i;
+        } else if keys.any_just_pressed([BracketLeft, BracketRight]) {
+            w.kind = cycle(w.kind, Kind::ALL.len(), keys.just_pressed(BracketLeft));
+        }
+        if keys.just_pressed(KeyF) {
+            w.turns = (w.turns + 1) % 4;
+        }
+        let kind = w.selected();
+        let turns = w.turns;
+        let (ghost, check) = self.works.preview(valley, area, kind, point, turns);
+        plant.preview(Some(ghost));
+        let upgrade = if let Target::Station(id) = self.target
+            && !kind.upgrade_cost().is_empty()
+            && self.works.factory.stations[&id].kind == Kind::Hearth
+        {
+            Some(id)
+        } else {
+            None
+        };
+        let hint = if upgrade.is_some() {
+            plant.preview(None);
+            format!("E   Retrofit hearth    /    {}", bill(kind.upgrade_cost()))
+        } else {
+            check.err().unwrap_or_else(|| "Ready to place".to_owned())
+        };
+        self.note(format!(
+            "{}    ·    {hint}",
+            ["North", "East", "South", "West"][turns as usize]
+        ));
+        if previous_kind != self.workshop.kind {
+            self.revision += 1;
+        }
+        if !keys.just_pressed(KeyE) {
+            return;
+        }
+        let result = if let Some(id) = upgrade {
+            self.works.upgrade(valley, area, id, kind).map(|()| id)
+        } else {
+            self.works.place(valley, area, kind, point, turns)
+        };
+        if result.is_ok() {
+            plant.preview(None);
+            self.cancel_tool();
+            self.works.sync(plant);
+        }
+        self.tell(result.map(|_| format!("{} installed", kind.name())));
+    }
+
+    fn route(
+        &mut self,
+        keys: &ButtonInput<KeyCode>,
+        valley: &Valley,
+        area: Area,
+        plant: &mut Plant,
+    ) {
+        use KeyCode::*;
+        let Some(from) = self.workshop.source else {
+            return;
+        };
+        let Target::Station(to) = self.target else {
+            plant.preview_link(None);
+            self.note("Aim at a destination".into());
+            return;
+        };
+        let f = &self.works.factory;
+        let mut kind = self
+            .workshop
+            .service
+            .or_else(|| f.route(from, to))
+            .unwrap_or(LinkKind::Belt);
+        if keys.any_just_pressed([BracketLeft, BracketRight]) {
+            let list = LinkKind::ALL;
+            let i = list.iter().position(|k| *k == kind).unwrap();
+            kind = list[cycle(i, list.len(), keys.just_pressed(BracketLeft))];
+            self.workshop.service = Some(kind);
+        }
+        let link = f
+            .links
+            .iter()
+            .find(|l| l.from == from && l.to == to && l.kind == kind);
+        let hint = if let Some(link) = link {
+            plant.preview_link(None);
+            if kind == LinkKind::Belt {
+                format!(
+                    "{} delivered   /   {} in transit   /   Rated 30 per min",
+                    link.transfers.saturating_sub(link.cargo.len() as u64),
+                    link.cargo.len()
+                )
+            } else {
+                format!("{} supply steps", link.transfers)
+            }
+        } else {
+            let check = self.works.can_connect(valley, area, from, to, kind);
+            plant.preview_link(
+                plant
+                    .endpoints(from, to, kind)
+                    .map(|(a, b)| (kind, a, b, check.is_ok())),
+            );
+            match check {
+                Err(error) => error,
+                Ok(()) => {
+                    let (item, n) = f.link_cost(from, to, kind).unwrap();
+                    format!("{n} {}", item.name())
+                }
+            }
+        };
+        self.note(format!("{}    ·    {hint}", kind.name()));
+        let outcome = if keys.just_pressed(KeyQ) {
+            self.works
+                .disconnect(area.feet, from, to, kind)
+                .map(|_| "Line recovered".into())
+        } else if keys.just_pressed(KeyE) {
+            self.works
+                .connect(valley, area, from, to, kind)
+                .map(|_| format!("{} connected", kind.name()))
+        } else {
+            return;
+        };
+        if outcome.is_ok() {
+            self.cancel_tool();
+            plant.preview_link(None);
+            self.works.sync(plant);
+        }
+        self.tell(outcome);
+    }
+
+    fn operate(&mut self, id: Id, keys: &ButtonInput<KeyCode>) -> Result<String, String> {
+        use KeyCode::*;
+        let f = &mut self.works.factory;
+        let w = &mut self.workshop;
+        let s = &f.stations[&id];
+        let prev = keys.just_pressed(BracketLeft);
+        let change = prev || keys.just_pressed(BracketRight) || keys.just_pressed(KeyV);
+        match s.kind {
+            Kind::Workbench if change => {
+                w.bench = cycle(w.bench, Kind::Workbench.recipes().len(), prev);
+                return Ok(String::new());
+            }
+            Kind::Workbench if keys.just_pressed(KeyE) => {
+                let job = w.bench_job();
+                return self.craft(job);
+            }
+            Kind::ResearchBench if keys.just_pressed(KeyV) => {
+                if f.progress.order_active {
+                    f.read_trace(id)?;
+                    return Ok("Trace recorded   ·   First Shift complete".into());
+                }
+                if order_ready(f) {
+                    f.start_order(id)?;
+                    return Ok("Order accepted   ·   Six coils".into());
+                }
+                f.study(id, Study::ALL[w.study])?;
+            }
+            Kind::ResearchBench if change => {
+                w.study = cycle(w.study, Study::ALL.len(), prev);
+                return Ok(String::new());
+            }
+            Kind::Crate if change => {
+                let count = storable(&f.inventory).count().max(1);
+                w.stock = cycle(w.stock, count, prev);
+                return Ok(String::new());
+            }
+            Kind::Crate if keys.just_pressed(KeyE) => {
+                let (item, n) = w
+                    .cargo(&f.inventory)
+                    .ok_or("Choose an item from your pack")?;
+                let count = n.min(s.space(item)).min(64);
+                if count == 0 {
+                    return Err("Storage full".into());
+                }
+                f.insert(id, item, count)?;
+                w.stock = 0;
+                return Ok(format!("Stored {count} {}", item.name()));
+            }
+            _ if change => {
+                let list = s.kind.recipes();
+                let Some(i) = list.iter().position(|&r| Some(r) == s.recipe) else {
+                    return Err("No selectable recipes".into());
+                };
+                let next = list[cycle(i, list.len(), prev)];
+                f.select(id, next)?;
+                return Ok(String::new());
+            }
+            _ if keys.just_pressed(KeyE) => f.auto_feed(id)?,
+            _ if keys.just_pressed(KeyZ) => {
+                let label = summary(&s.output);
+                f.collect(id)?;
+                return Ok(format!("Collected    {label}"));
+            }
+            _ if keys.just_pressed(KeyU) => {
+                f.unload(id)?;
+                return Ok("Inputs returned".into());
+            }
+            _ if keys.just_pressed(KeyP) => f.set_paused(id, !s.paused)?,
+            _ => return Ok(String::new()),
+        }
+        // The live prompt owns progress and pauses. A frozen toast would contradict it.
+        Ok(String::new())
+    }
+}

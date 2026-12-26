@@ -82,7 +82,12 @@ pub(super) fn setup(mut commands: Commands, fonts: Res<Fonts>) {
                 .with_children(|p| {
                     p.spawn((FieldText::Status, fonts.label("", 20., true, OFF_WHITE)));
                     p.spawn(fonts.label("C    Eat", 19., true, MUTED));
-                    p.spawn(fonts.label("Tab    Pack & tools", 19., true, AMBER));
+                    p.spawn(fonts.label(
+                        "Tab    Pack & tools     /     B    Build",
+                        19.,
+                        true,
+                        AMBER,
+                    ));
                 });
         });
     let wide = Node {
@@ -214,11 +219,12 @@ pub(super) fn clicks(
         return;
     }
     for (craft, action, mut tint) in &mut buttons {
-        tint.0 = if *action == Interaction::None || field.factory.can_craft(craft.0, 1).is_err() {
-            PANEL
-        } else {
-            Color::srgb_u8(54, 87, 88)
-        };
+        tint.0 =
+            if *action == Interaction::None || field.works.factory.can_craft(craft.0, 1).is_err() {
+                PANEL
+            } else {
+                Color::srgb_u8(54, 87, 88)
+            };
         if *action == Interaction::Pressed {
             field.action = Some(craft.0);
         }
@@ -226,8 +232,11 @@ pub(super) fn clicks(
 }
 
 fn prompt(field: &Field, v: &Valley) -> String {
+    if let Some(text) = field.workshop.instructions(&field.works, field.target) {
+        return text;
+    }
     match field.target {
-        Target::Air => String::new(),
+        Target::Air | Target::Station(_) => String::new(),
         Target::River => "Fresh water     /     E    Fill pail".into(),
         Target::Resource(id) => {
             let Some(n) = v.node(id) else {
@@ -240,10 +249,10 @@ fn prompt(field: &Field, v: &Valley) -> String {
             let rock = n.kind.drillable() || (n.kind == ResourceKind::Stone && n.height > 0.5);
             let verb = if rock
                 && n.kind == ResourceKind::Stone
-                && field.factory.inventory.get(Item::Pick) == 0
+                && field.works.factory.inventory.get(Item::Pick) == 0
             {
                 "E    Chip stone by hand"
-            } else if rock && field.factory.inventory.get(Item::Pick) == 0 {
+            } else if rock && field.works.factory.inventory.get(Item::Pick) == 0 {
                 "Pick needed    ·    Tab    Tools"
             } else if rock {
                 "E    Mine     /     G    Mine batch"
@@ -253,6 +262,63 @@ fn prompt(field: &Field, v: &Valley) -> String {
             format!("{}     ·     {count} left\n{verb}", n.kind.item().name())
         }
     }
+}
+
+pub(super) fn objective(field: &Field) -> &'static str {
+    use solfall_sim::StationKind::*;
+    let f = &field.works.factory;
+    let bag = &f.inventory;
+    let has = |item| bag.get(item) > 0;
+    let station = |kind| f.stations.values().any(|s| s.kind == kind);
+    if !field.can_sprint() {
+        return "Berries restore sprinting";
+    }
+    if f.progress.order_active {
+        return f.progress.order_hint();
+    }
+    if f.progress.copper_trial {
+        return "The research bench takes samples";
+    }
+    if station(Crusher) {
+        return "Crush ore, then smelt both halves";
+    }
+    if f.progress.bronze > 0 || has(Item::Bronze) {
+        return "Steam needs a boiler and a crusher";
+    }
+    if has(Item::BronzeBlend) {
+        return "Smelt the bronze blend";
+    }
+    if has(Item::Copper) && has(Item::Tin) {
+        return "Blend three copper with one tin at a bench";
+    }
+    if f.stations.values().any(|s| !s.output.is_empty()) {
+        return "Z    Collect finished goods";
+    }
+    if f.stations.values().any(|s| s.kind == Hearth && s.running) {
+        return "Smelting    ·    The hearth runs on its own";
+    }
+    if has(Item::Copper) {
+        return "Copper smelted   ·   Look for tin";
+    }
+    if station(Hearth) {
+        return "E    Load the hearth with ore and fuel";
+    }
+    if has(Item::RawCopper) && !has(Item::Coal) {
+        return "Dark seams hold coal";
+    }
+    if has(Item::RawCopper) {
+        return "B    Build a hearth for smelting";
+    }
+    if has(Item::Pick) {
+        return "Copper lies in the green seams";
+    }
+    if !has(Item::Wood) || !has(Item::Stone) {
+        return "Look for fallen wood and loose stone";
+    }
+    if !has(Item::Fiber) {
+        return "Tall grass yields fiber";
+    }
+    "A stone pick opens the ore seams"
 }
 
 pub(super) fn refresh(
@@ -284,7 +350,7 @@ pub(super) fn refresh(
             };
         panel.display = if show { Display::Flex } else { Display::None };
     }
-    let bag = &f.factory.inventory;
+    let bag = &f.works.factory.inventory;
     for (field, mut text) in &mut fields {
         let value = match field {
             FieldText::Cost(recipe) => {
@@ -310,22 +376,7 @@ pub(super) fn refresh(
                 }
             }
             FieldText::Status => format!("Food    {}%", f.food.div_ceil(10)),
-            FieldText::Step => if !f.can_sprint() {
-                "Berries restore sprinting"
-            } else if bag.get(Item::RawCopper) > 0 && bag.get(Item::Coal) == 0 {
-                "Coal outcrops lie beyond the copper"
-            } else if bag.get(Item::RawCopper) > 0 {
-                "Copper and fuel ready for smelting"
-            } else if bag.get(Item::Pick) > 0 {
-                "Copper lies in the green seams"
-            } else if bag.is_empty() {
-                "Look for fallen wood and loose stone"
-            } else if bag.get(Item::Fiber) == 0 {
-                "Tall grass yields fiber"
-            } else {
-                "A stone pick opens the ore seams"
-            }
-            .to_owned(),
+            FieldText::Step => objective(&f).to_owned(),
             FieldText::Activity => f.message.clone(),
             FieldText::Prompt => prompt.clone(),
             FieldText::Supplies => {
@@ -337,17 +388,27 @@ pub(super) fn refresh(
             }
             FieldText::Notice => {
                 if f.message.is_empty() {
-                    "C    Eat berries or roots".into()
+                    "C    Eat     /     F6    Save     F7    Slot     F9    Load".into()
                 } else {
                     f.message.clone()
                 }
             }
             FieldText::Contents if bag.is_empty() => "Empty".into(),
-            FieldText::Contents => bag
-                .iter()
-                .map(|(item, n)| format!("{n:>3}     {}", item.name()))
-                .collect::<Vec<_>>()
-                .join("\n"),
+            FieldText::Contents => {
+                let pages = bag.iter().count().div_ceil(PAGE_SIZE);
+                let page = f.page.min(pages.saturating_sub(1));
+                let mut content = bag
+                    .iter()
+                    .skip(page * PAGE_SIZE)
+                    .take(PAGE_SIZE)
+                    .map(|(item, n)| format!("{n:>3}     {}", item.name()))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                if pages > 1 {
+                    content.push_str(&format!("\n[  ]     Page {} / {pages}", page + 1));
+                }
+                content
+            }
         };
         if text.0 != value {
             text.0 = value;

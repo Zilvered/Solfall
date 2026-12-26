@@ -1,8 +1,8 @@
 # Solfall
 
-**Workshop Yard 0.0.1c** · First-person industrial game · Rust 2024 and Bevy 0.16.1 · Windows x64
+**First Shift 0.0.2a** · First-person industrial game · Rust 2024 and Bevy 0.16.1 · Windows x64
 
-The playable prototype is a 24 × 16 m yard for testing movement, mouse look, collisions and machine scale. Walk the timing lane, clear a hurdle and inspect the boiler and crusher. Both machines are static. Building, production, saves and the campaign are future work.
+The prototype starts in River Valley with an empty pack. Gather supplies, make a pick, mine ore and build a workshop. Machines keep working while you explore. The original movement test yard is still available with `--yard`.
 
 The long-term goal is to grow a riverside steam workshop into an industrial network across the solar system, then escape before the Sun fails.
 
@@ -14,9 +14,30 @@ On the development PC, open `Current Version/Solfall.exe` from the desktop proje
 cargo run --locked --profile prototype
 ```
 
-Use WASD to walk, Shift to sprint, Space to jump and the mouse to look around. R resets the route and Escape opens the pause menu. Press F3 for diagnostics, F4 to switch between smooth and raw mouse input, or hold F5 for a constant-speed turn independent of the mouse.
+Use WASD to walk, Shift to sprint, Space to jump and the mouse to look around. R returns to the starting point with your equipment and Escape opens the pause menu. Press F3 for diagnostics, F4 to switch between smooth and raw mouse input, or hold F5 for a constant-speed turn independent of the mouse.
 
-Start empty-handed with `cargo run --locked --profile prototype -- --valley=0`. Choose 0, 1 or 2 for different ore locations on the same 1 km² terrain. Aim at a fallen branch, loose stone or tall grass. Use E to gather, hold it to repeat, or use G for a batch. Open the pack with Tab and select a hand tool by clicking it or pressing 1 or 2. A pick can mine 192 units. Eat berries or roots with C. R returns to the terrace with your inventory. The field trial currently lasts until you close the game.
+The default is `--valley=0`. Use 1 or 2 for different ore locations on the same 1 km² terrain. Aim at a fallen branch, loose stone or tall grass. Use E to gather, hold it to repeat, or use G for a batch. Open the pack with Tab and select a hand tool by clicking it or pressing 1 or 2. A pick can mine 192 units. Eat berries or roots with C.
+
+### First workshop
+
+Gather at least 4 wood and 8 stone in addition to the pick materials. Mine the green copper seam and the dark coal seam. Press B, choose 1 for a workbench or 2 for a hearth, aim at clear ground and press E. After placement, aim at the actual station to see its controls and any missing materials.
+
+| Context | Controls |
+| --- | --- |
+| Equipment preview | B to start, 1–9 for shortcuts, [ and ] for all 16 types, F to rotate, E to place, Escape to cancel |
+| Installed hearth | E loads compatible supplies, P pauses or resumes, Z collects output and U returns inputs. Copper takes five seconds per ingot. |
+| Workbench | [ and ] select recipes. E makes a batch using the pack. |
+| Machines | [ and ] select a product. Aim a boiler or firebrick furnace preview at an existing hearth to retrofit it. Q dismantles a station and returns materials. |
+| Storage | [ and ] select a carried item. E stores it and Z takes the output. |
+| Connections | X selects a source. Aim at the destination, use [ and ] to change service, then E to connect or Q to recover that line. Escape cancels. |
+| Research bench | E inserts samples. [ and ] select a study. V starts it. Once all studies finish, V starts the coil order and later reads the trace. |
+| Pack | Tab opens and closes it. Use [ and ] to page through large inventories. |
+
+### Saving a shift
+
+F6 saves to the selected manual slot. F7 cycles through the three manual slots and Auto. F9 loads the selected slot, replacing the current session. A fresh launch starts empty, so press F9 to resume slot 1. The automatic slot updates every five minutes of simulation. Saving is asynchronous. Wait for confirmation before exiting.
+
+If a damaged primary has a valid backup, F10 accepts that recovery and F7 cancels. Autosaves wait for this decision. Windows saves live in `%LOCALAPPDATA%\Solfall\saves`. Automated sessions use their own working directories.
 
 For the live opening check, run `node tools/mcp/gather.mjs` with the [development client](tools/mcp/README.md). The test drives a fresh player from an empty pack to a stone pick and a 64-unit copper batch.
 
@@ -38,7 +59,7 @@ For a 16-second camera tour, launch with `--demo=valley`. The window closes auto
 
 Start with [src/main.rs](src/main.rs). The runtime and its tests live in [src](src). [tools](tools) holds the recording script. Local builds and captures stay out of Git. Source changes are grouped by purpose so a reviewer can read one commit at a time. For a bug report, include the revision, steps to reproduce, expected and observed behavior and relevant test output.
 
-The [factory simulation](crates/solfall_sim/src/lib.rs) runs independently at 20 steps per second. Run `cargo test --locked --profile prototype -p solfall_sim` to check recipes, utilities, transport and save recovery without loading a renderer. The [First Shift scenario](crates/solfall_sim/tests/first_shift.rs) exercises the production path from an empty inventory to the first solar reading. The playable integration is in progress.
+The [factory simulation](crates/solfall_sim/src/lib.rs) runs independently at 20 steps per second. Run `cargo test --locked --profile prototype -p solfall_sim` to check recipes, utilities, transport and save recovery without loading a renderer. The [First Shift scenario](crates/solfall_sim/tests/first_shift.rs) exercises the production path from an empty inventory to the first solar reading. [Player interactions](src/shift.rs) use that simulation through [station placement](src/install.rs), [workshop controls](src/shift/workshop.rs) and [checkpoint recovery](src/shift/saves.rs). [Plant rendering](src/plant.rs) reads a snapshot of the same stations and their cargo.
 
 The [operator panels](crates/solfall_console/src/lib.rs) expose inventory, machine controls, research, routes and the six-coil order as data and typed actions. Run `cargo test --locked --profile prototype -p solfall_console` to exercise them without starting Bevy. The [opening session](crates/solfall_console/tests/opening.rs) follows the actual buttons from an empty pack to the first completed study.
 
