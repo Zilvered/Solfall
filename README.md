@@ -22,6 +22,17 @@ The valley plays footsteps, gathering and construction sounds. Listen for a fini
 
 The default is `--valley=0`. Use 1 or 2 for different ore locations on the same 1 km² terrain. Aim at a fallen branch, loose stone or tall grass. Use E to gather, hold it to repeat, or use G for a batch. Open the pack with Tab and select a hand tool by clicking it or pressing 1 or 2. A pick can mine 192 units. Eat berries or roots with C.
 
+### Field pack
+
+Open or close the pack with **Tab**. Each stack shows the total you carry. Craft a stone pick with **1** or a hammer with **2**, or click either recipe. A pick's bar shows the uses left on the current tool.
+
+- **Arrange** with a drag, or select a slot with the arrows and press Enter to pick up and place. Escape cancels. Right-click a stack or press L to lock its position, even after you use the last item. S sorts once. A toggles auto-sort. Moving a stack by hand turns auto-sort off.
+- **Find** a stack with F and type its name. Enter finishes the search. Backspace outside search clears filters. Q and E cycle categories. Filtering leaves slots in place. Use [ and ] for additional pages.
+- **Inspect** a stack to see its source, recipe and live ingredient counts. U switches between its recipe and a preview of uses. P toggles a recipe pin on the HUD.
+- **Bind a shortcut** by dragging to the hotbar or pressing Shift and a number from 1 through 0. Right-click the shortcut to clear it. While exploring, press that number to open the corresponding stack. Construction modes keep their own number keys.
+
+[Saving a shift](#saving-a-shift) preserves the layout, locks, auto-sort preference, shortcuts and recipe pin. Older saves use the default layout. Sorting or binding a shortcut never changes your stock.
+
 ### Field guide
 
 Press **J** while exploring to open the field guide. It starts on a suggested next step, from making a stone pick to smelting two copper ingots from one ore. Check the live supply counts and missing ingredients before leaving the workshop. Machines keep running while you read.
@@ -45,7 +56,7 @@ Gather at least 4 wood and 8 stone in addition to the pick materials. Mine the g
 | Storage | [ and ] select a carried item. E stores it and Z takes the output. |
 | Connections | X selects or changes the source. Aim at a destination, use [ and ] to change service, then E to connect or Q to recover. Hold Shift with E or Q to keep the source. Escape cancels. |
 | Research bench | E inserts samples. [ and ] select a study. V starts it. Once all studies finish, V starts the coil order and later reads the trace. |
-| Pack | Tab opens and closes it. Use [ and ] to page through large inventories. |
+| Pack | Tab opens the [field pack](#field-pack). Use the number row outside the pack to inspect a bound stack. |
 
 To build a row of tin hearths, select the tin recipe on one hearth. Aim at it and press T. Use Shift+E on each clear site and E for the last one. Each machine has its own supply, job progress and connections. Changing machine type drops the copied recipe. To retrofit a hearth, start with B. A retrofit always closes the tool.
 

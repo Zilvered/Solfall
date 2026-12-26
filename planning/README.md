@@ -24,6 +24,8 @@ Apply [decision 020](decisions.md) from the first workshop onward. For each mile
 
 ## UI and inventory overhaul
 
+The first [field pack](../README.md#field-pack) pass adds the shared ten-column grid, search, locks, saved shortcuts and recipe pins. [Pack checks](../tools/mcp/README.md#field-pack) cover keyboard and pointer transfers within the pack. The station panel still uses its original transfer controls.
+
 Include [Advanced Graphics](../design/09-technology.md#advanced-graphics) in this overhaul. Before handing off to the public factory benchmark, verify that players can change individual settings, restore them after restart and compare runs with one setting changed. Require the [benchmark readiness checks](../design/09-technology.md#graphics-checks-before-the-public-benchmark) on both target PCs. This work is planned.
 
 ## Immediate milestone

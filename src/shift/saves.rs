@@ -1,6 +1,6 @@
 //! Checkpoint only committed simulation ticks. Keep the current world live
 //! until the entire candidate is valid and any backup has been confirmed.
-use super::{FULL, Field, Gameplay, HZ, PICK_USES, Player, Session};
+use super::{FULL, Field, Gameplay, HZ, PICK_USES, Player, Session, pack::layout::Layout};
 use crate::{
     building::{hits_player, overlaps},
     checkpoint::{self, Checkpoints, Event, Slot},
@@ -72,6 +72,8 @@ struct Snapshot {
     layout: u8,
     harvest: HarvestState,
     works: Installations,
+    #[serde(default, deserialize_with = "read_layout")]
+    pack: Layout,
     // Earlier version-one snapshots predate player-built structures.
     #[serde(default)]
     site: Site,
@@ -89,12 +91,19 @@ struct Snapshot {
     checked: OnceLock<Valley>,
 }
 
+// An invalid display preference must not prevent loading a valid factory.
+fn read_layout<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Layout, D::Error> {
+    let value = serde_json::Value::deserialize(de)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
 impl Snapshot {
     fn capture(layout: u8, field: &Field, valley: &Valley, player: &Player, site: &Site) -> Self {
         Self {
             layout,
             harvest: valley.state().clone(),
             works: field.works.clone(),
+            pack: field.pack.layout.clone(),
             site: site.clone(),
             food: field.food,
             wear: field.wear,
@@ -210,6 +219,8 @@ impl Live<'_> {
             view.close();
         }
         snapshot.works.sync(&mut self.plant);
+        let mut layout = snapshot.pack;
+        layout.reconcile(&snapshot.works.factory.inventory);
         *self.field = Field {
             works: snapshot.works,
             food: snapshot.food,
@@ -218,6 +229,7 @@ impl Live<'_> {
             revision: self.field.revision,
             ..default()
         };
+        self.field.pack.layout = layout;
         *self.valley = region;
         *self.player = player;
         self.session.position = feet;
@@ -522,6 +534,13 @@ mod tests {
             )
             .unwrap();
         let mut player = Player::in_valley();
+        let factory = field.works.factory.clone();
+        field.pack.layout.reconcile(&factory.inventory);
+        assert!(field.pack.layout.move_slot(0, 59));
+        field.pack.layout.toggle_lock(59);
+        field.pack.layout.shortcuts[9] = Some(Item::Pick);
+        field.pack.layout.pinned = Some(solfall_sim::Recipe::Pick);
+        let layout = field.pack.layout.clone();
         player.motion.feet = Vec3::new(-8., 0., 4.);
         player.pitch = -0.19;
         player.yaw = 1.27;
@@ -566,6 +585,8 @@ mod tests {
             (p.motion.feet, p.yaw, p.pitch),
             (Vec3::new(-8., 0., 4.), 1.27, -0.19)
         );
+        assert_eq!(f.works.factory, factory);
+        assert_eq!(f.pack.layout, layout);
         assert_eq!(p.prior, p.motion.feet);
         assert!(!w.resource::<Session>().pack);
         assert_eq!(v.remaining(ore.id), ore.capacity - 7);
@@ -754,6 +775,42 @@ mod tests {
                 bad.validate().is_err(),
                 "Unexpectedly allowed obstruction at ({x}, {z})"
             );
+        }
+    }
+
+    #[test]
+    fn missing_or_malformed_pack_rebuilds_from_saved_inventory() {
+        let (dir, mut app) = rig();
+        let mut field = Field::default();
+        field.works.factory.inventory.add(Item::Wood, 7);
+        let mut data = serde_json::to_value(Snapshot::capture(
+            2,
+            &field,
+            &Valley::new(2),
+            &Player::in_valley(),
+            &Site::default(),
+        ))
+        .unwrap();
+        data.as_object_mut().unwrap().remove("pack");
+        for restores in 1..=2 {
+            solfall::storage::save(
+                &dir.0,
+                Slot::Manual(1),
+                VERSION,
+                &serde_json::to_vec(&data).unwrap(),
+                |bytes| Ok(serde_json::from_slice::<Snapshot>(bytes)?),
+            )
+            .unwrap();
+            app.insert_resource(Field::default());
+            tap(&mut app, F9);
+            assert_eq!(app.world().resource::<Report>().restores, restores);
+            let restored = app.world().resource::<Field>();
+            assert_eq!(
+                restored.works.factory.inventory,
+                field.works.factory.inventory
+            );
+            assert_eq!(restored.pack.layout.item(0), Some(Item::Wood));
+            data["pack"] = serde_json::json!({"slots": ["UnknownItem"]});
         }
     }
 

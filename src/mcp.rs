@@ -25,6 +25,9 @@ struct Driver {
     remaining: u16,
     keys: Vec<KeyCode>,
     mouse: Vec2,
+    pointer: Option<Vec2>,
+    left: bool,
+    right: bool,
     shots: u32,
 }
 
@@ -32,15 +35,70 @@ struct Driver {
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Action {
     State {},
-    Step {
-        frames: u16,
-        #[serde(default)]
-        keys: Vec<String>,
-        #[serde(default)]
-        mouse: [f32; 2],
-    },
+    Step(Step),
     Capture {},
     Exit {},
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Step {
+    frames: u16,
+    #[serde(default)]
+    keys: Vec<String>,
+    #[serde(default)]
+    mouse: [f32; 2],
+    pointer: Option<[f32; 2]>,
+    #[serde(default)]
+    left: bool,
+    #[serde(default)]
+    right: bool,
+}
+
+impl Driver {
+    fn new(token: String) -> Self {
+        Self {
+            token,
+            last_contact: Instant::now(),
+            frame: 0,
+            remaining: 0,
+            keys: vec![],
+            mouse: Vec2::ZERO,
+            pointer: None,
+            left: false,
+            right: false,
+            shots: 0,
+        }
+    }
+
+    fn queue(&mut self, step: Step) -> BrpResult<()> {
+        let delta = Vec2::from_array(step.mouse);
+        if !(1..=600).contains(&step.frames) || step.keys.len() > 16 || !delta.is_finite() {
+            return Err(BrpError::internal("Invalid step"));
+        }
+        // Coordinates persist across steps, buttons (like keys) must be held explicitly.
+        if step
+            .pointer
+            .is_some_and(|xy| !xy.into_iter().all(|v| (0.0..=1.0).contains(&v)))
+        {
+            return Err(BrpError::internal("Pointer must be normalized to 0..1"));
+        }
+        let pointer = step.pointer.map(Vec2::from_array).or(self.pointer);
+        if (step.left || step.right) && pointer.is_none() {
+            return Err(BrpError::internal("Mouse button needs a pointer position"));
+        }
+        self.keys = step
+            .keys
+            .iter()
+            .map(|name| key(name))
+            .collect::<BrpResult<_>>()?;
+        self.mouse = delta;
+        self.pointer = pointer;
+        self.left = step.left;
+        self.right = step.right;
+        self.remaining = step.frames;
+        Ok(())
+    }
 }
 
 pub(super) fn install(app: &mut App) {
@@ -55,19 +113,12 @@ pub(super) fn install(app: &mut App) {
             window.resolution.set(800., 500.);
         });
     }
-    app.insert_resource(Driver {
-        token,
-        last_contact: Instant::now(),
-        frame: 0,
-        remaining: 0,
-        keys: vec![],
-        mouse: Vec2::ZERO,
-        shots: 0,
-    })
-    .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
-        1. / 60.,
-    )))
-    .add_plugins(RemotePlugin::default());
+    install_inputs(app);
+    app.insert_resource(Driver::new(token))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
+            1. / 60.,
+        )))
+        .add_plugins(RemotePlugin::default());
 
     allow_only_test_method(app);
     app.add_plugins(
@@ -82,7 +133,7 @@ pub(super) fn install(app: &mut App) {
     )
     .add_systems(
         Update,
-        (inject, hud::buttons, controls, camera, hud::refresh, finish)
+        (hud::buttons, controls, camera, hud::refresh, finish)
             .chain()
             .run_if(|d: Res<Driver>| d.remaining > 0),
     );
@@ -123,14 +174,36 @@ fn watchdog(d: Res<Driver>, mut exit: EventWriter<AppExit>) {
 fn key(name: &str) -> BrpResult<KeyCode> {
     use KeyCode::*;
     Ok(match name {
-        "W" => KeyW,
-        "Tab" => Tab,
+        "A" => KeyA,
+        "B" => KeyB,
+        "C" => KeyC,
+        "D" => KeyD,
+        "E" => KeyE,
+        "F" => KeyF,
+        "G" => KeyG,
+        "H" => KeyH,
+        "I" => KeyI,
         "J" => KeyJ,
+        "K" => KeyK,
+        "L" => KeyL,
+        "M" => KeyM,
+        "N" => KeyN,
+        "O" => KeyO,
+        "P" => KeyP,
+        "Q" => KeyQ,
+        "R" => KeyR,
+        "S" => KeyS,
+        "T" => KeyT,
+        "U" => KeyU,
+        "V" => KeyV,
+        "W" => KeyW,
+        "X" => KeyX,
+        "Y" => KeyY,
+        "Z" => KeyZ,
+        "Tab" => Tab,
         "Home" => Home,
         "Backspace" => Backspace,
-        "E" => KeyE,
-        "G" => KeyG,
-        "C" => KeyC,
+        "0" => Digit0,
         "1" => Digit1,
         "2" => Digit2,
         "3" => Digit3,
@@ -140,30 +213,17 @@ fn key(name: &str) -> BrpResult<KeyCode> {
         "7" => Digit7,
         "8" => Digit8,
         "9" => Digit9,
-        "B" => KeyB,
-        "F" => KeyF,
         "Up" => ArrowUp,
         "Down" => ArrowDown,
         "Left" => ArrowLeft,
         "Right" => ArrowRight,
         "Enter" => Enter,
-        "H" => KeyH,
         "PageUp" => PageUp,
         "PageDown" => PageDown,
         "Plus" => Equal,
         "Minus" => Minus,
-        "Q" => KeyQ,
-        "V" => KeyV,
-        "Z" => KeyZ,
-        "U" => KeyU,
-        "X" => KeyX,
-        "P" => KeyP,
         "Next" => BracketRight,
         "Prev" => BracketLeft,
-        "A" => KeyA,
-        "S" => KeyS,
-        "D" => KeyD,
-        "R" => KeyR,
         "Space" => Space,
         "Shift" => ShiftLeft,
         "Escape" => Escape,
@@ -174,8 +234,6 @@ fn key(name: &str) -> BrpResult<KeyCode> {
         "F7" => F7,
         "F9" => F9,
         "F10" => F10,
-        "T" => KeyT,
-        "0" => Digit0,
         _ => return Err(BrpError::internal("Unknown test key")),
     })
 }
@@ -202,21 +260,8 @@ fn request(
             exit.write(AppExit::Success);
         }
         _ if busy => return Err(BrpError::internal("Wait for the previous operation")),
-        Action::Step {
-            frames,
-            keys,
-            mouse,
-        } => {
-            let delta = Vec2::from_array(mouse);
-            if !(1..=600).contains(&frames) || keys.len() > 16 || !delta.is_finite() {
-                return Err(BrpError::internal("Invalid step"));
-            }
-            d.keys = keys
-                .iter()
-                .map(|name| key(name))
-                .collect::<BrpResult<_>>()?;
-            d.mouse = delta;
-            d.remaining = frames;
+        Action::Step(step) => {
+            d.queue(step)?;
             busy = true;
         }
         Action::Capture {} => {
@@ -252,11 +297,45 @@ fn request(
     }))
 }
 
+fn install_inputs(app: &mut App) {
+    app.add_systems(
+        PreUpdate,
+        inject
+            .after(bevy::input::InputSystem)
+            .before(bevy::ui::UiSystem::Focus),
+    )
+    .add_systems(PostUpdate, clear_pointer);
+}
+
 fn inject(
     d: Res<Driver>,
+    mut window: Single<&mut Window>,
+    mut buttons: ResMut<ButtonInput<MouseButton>>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut mouse: ResMut<AccumulatedMouseMotion>,
 ) {
+    // Frozen frames still run UI focus. Keep hover stable without replaying clicks.
+    if window.visible {
+        return;
+    }
+    if let Some(pos) = d.pointer {
+        let size = window.physical_size().as_vec2();
+        // Bevy excludes the right and bottom edges from the window.
+        let pixel = (size * pos).min((size - Vec2::ONE).max(Vec2::ZERO));
+        window
+            .bypass_change_detection()
+            .set_physical_cursor_position(Some(pixel.as_dvec2()));
+    }
+    if d.remaining == 0 {
+        return;
+    }
+    for (button, down) in [(MouseButton::Left, d.left), (MouseButton::Right, d.right)] {
+        if down {
+            buttons.press(button);
+        } else {
+            buttons.release(button);
+        }
+    }
     let released: Vec<_> = keys
         .get_pressed()
         .copied()
@@ -269,6 +348,16 @@ fn inject(
         keys.press(k);
     }
     mouse.delta = d.mouse;
+}
+
+// Winit forwards changes to the desktop cursor in Last. Keep the virtual
+// position entirely inside Bevy, even when other systems mark Window changed.
+fn clear_pointer(d: Res<Driver>, mut window: Single<&mut Window>) {
+    if d.pointer.is_some() && !window.visible {
+        window
+            .bypass_change_detection()
+            .set_physical_cursor_position(None);
+    }
 }
 
 fn finish(mut d: ResMut<Driver>) {
@@ -288,5 +377,99 @@ mod tests {
         allow_only_test_method(&mut app);
         assert_eq!(app.world().resource::<RemoteMethods>().methods(), [METHOD]);
         assert!(serde_json::from_value::<Action>(json!({"op":"capture","path":"foo"})).is_err());
+    }
+
+    #[test]
+    fn search_keys_and_shortcuts_are_available() {
+        for letter in 'A'..='Z' {
+            assert_eq!(
+                format!("{:?}", key(&letter.to_string()).unwrap()),
+                format!("Key{letter}")
+            );
+        }
+        for name in ["Space", "Backspace", "Shift", "0", "1", "9"] {
+            assert!(key(name).is_ok());
+        }
+    }
+
+    #[test]
+    fn invalid_pointer_does_not_queue_input() {
+        let mut driver = Driver::new(String::new());
+        for x in [-0.01, 1.01, f32::INFINITY, f32::NAN] {
+            let mut step: Step = serde_json::from_value(json!({"frames":1})).unwrap();
+            step.pointer = Some([0.5, x]);
+            assert!(driver.queue(step).is_err());
+        }
+        let click = serde_json::from_value(json!({"frames":1,"left":true})).unwrap();
+        assert!(driver.queue(click).is_err());
+        assert_eq!(driver.pointer, None);
+        assert_eq!(driver.remaining, 0);
+        assert!(
+            serde_json::from_value::<Action>(json!({"op":"step","frames":1,"pointer":[0]}))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn ui_sees_one_press_and_release_across_frozen_frames() {
+        fn observe(
+            window: Single<&Window>,
+            buttons: Res<ButtonInput<MouseButton>>,
+            keys: Res<ButtonInput<KeyCode>>,
+            mut frame: Local<u32>,
+        ) {
+            let xy = if *frame < 2 {
+                Vec2::new(100., 125.)
+            } else {
+                Vec2::new(399.5, 0.)
+            };
+            assert_eq!(window.cursor_position(), Some(xy));
+            for button in [MouseButton::Left, MouseButton::Right] {
+                assert_eq!(buttons.just_pressed(button), *frame == 0);
+                assert_eq!(buttons.pressed(button), *frame < 3);
+                assert_eq!(buttons.just_released(button), *frame == 3);
+            }
+            assert_eq!(keys.pressed(KeyCode::ShiftLeft), *frame < 2);
+            *frame += 1;
+        }
+
+        let mut app = App::new();
+        app.add_plugins(bevy::input::InputPlugin)
+            .insert_resource(Driver::new(String::new()))
+            .add_systems(PreUpdate, observe.in_set(bevy::ui::UiSystem::Focus))
+            .add_systems(Update, finish.run_if(|d: Res<Driver>| d.remaining > 0));
+        install_inputs(&mut app);
+        let id = app
+            .world_mut()
+            .spawn(Window {
+                visible: false,
+                resolution: WindowResolution::new(800., 500.).with_scale_factor_override(2.),
+                ..default()
+            })
+            .id();
+        for action in [
+            Some(
+                json!({"op":"step","frames":1,"pointer":[0.25,0.5],"left":true,"right":true,"keys":["Shift"]}),
+            ),
+            None, // no step during a capture or a pause between requests
+            Some(json!({"op":"step","frames":1,"pointer":[1.,0.],"left":true,"right":true})),
+            Some(json!({"op":"step","frames":1})),
+            None,
+        ] {
+            if let Some(value) = action {
+                let Action::Step(step) = serde_json::from_value(value).unwrap() else {
+                    unreachable!()
+                };
+                app.world_mut()
+                    .resource_mut::<Driver>()
+                    .queue(step)
+                    .unwrap();
+            }
+            app.update();
+            assert_eq!(
+                app.world().get::<Window>(id).unwrap().cursor_position(),
+                None
+            );
+        }
     }
 }

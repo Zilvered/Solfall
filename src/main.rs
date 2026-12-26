@@ -283,7 +283,10 @@ fn controls(
                 .as_deref_mut()
                 .is_some_and(shift::Field::cancel_tool);
         if s.pack && keys.just_pressed(Escape) {
-            s.pack = false;
+            s.pack = input
+                .field
+                .as_deref_mut()
+                .is_some_and(shift::Field::cancel_pack_gesture);
         } else if keys.just_pressed(Escape) && !cancel_tool {
             s.paused = !s.paused;
         } else if !s.paused && input.field.is_some() && keys.just_pressed(Tab) {
@@ -291,6 +294,16 @@ fn controls(
             if let Some(f) = input.field.as_deref_mut() {
                 f.cancel_tool();
             }
+        }
+        if !s.pack
+            && !s.paused
+            && !keys.any_just_pressed([Escape, Tab])
+            && input
+                .field
+                .as_deref_mut()
+                .is_some_and(|f| f.open_shortcut(keys))
+        {
+            s.pack = true;
         }
         if keys.just_pressed(F3) {
             s.debug = !s.debug;

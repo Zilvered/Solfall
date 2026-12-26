@@ -38,6 +38,12 @@ Each run uses its own directory in `captures/mcp-*`. The yard scenario saves `ya
 
 For a valley check, run `node tools/mcp/valley.mjs 0` and repeat with 1 and 2. Each run checks the nearest copper vein, crosses the mill site, jumps, resets, wades through the shallow ford and reaches the east bank. Compare the start, water and pause screenshots with the recorded positions in `valley.json`.
 
+## Field pack
+
+Run `node tools/mcp/pack.mjs` for an empty start, a pick and hammer, drag and drop, locked and cancelled moves, search, shortcuts, a pinned recipe, sorting and reloading. Repeat with `$env:SOLFALL_MCP_SMALL = "1"` in PowerShell to test the minimum window. Check both private captures for legible counts, wear, locks and recipe costs. The replay checks for unchanged stock after every move and after the hotbar reopens the pack.
+
+The existing `step` request also accepts `pointer: [x, y]` in normalized window coordinates from the top left. Include `left: true` or `right: true` on every held step. Omitting the button releases it at the last position. The hidden test client clears the virtual cursor before the window backend runs.
+
 ## First production and saves
 
 Run `node tools/mcp/guide.mjs` to start with an empty pack, follow the field guide to supplies, craft a pick and place a workbench. The scenario also checks panel focus, depleted nodes, station tracking and restoring a save. Compare the private captures listed in `guide.json` with their recorded costs and targets.
