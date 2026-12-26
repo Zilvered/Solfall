@@ -50,7 +50,25 @@ Early Access is approved. Review [The First Shift](early-access.md) for the appr
 
 ## Factory simulation milestone
 
-**Planned alongside the UI and inventory overhaul.** Use the [simulation work plan](../design/09-technology.md#factory-simulation-milestone) to reduce the cost of running thousands of machines. Hold the public benchmark until both milestones pass their checks. Record [simulation results](../design/09-technology.md#simulation-release-checks) here by build, hardware and workload, including any limits reached.
+**In progress.** The first step of the [simulation work plan](../design/09-technology.md#factory-simulation-milestone) indexes incoming water, steam and power links at the start of each tick for factories with at least 160 links. Smaller layouts keep direct searches. Both paths use the same 20 Hz clock.
+
+Run `cargo test --locked --release -p solfall_sim --lib scale::measure -- --ignored --exact --nocapture --test-threads=1` from the workspace. Set `SOLFALL_SCALE` to an even crusher count from 2 to 50,000 (default 1,000) and `SOLFALL_SCENE` to `busy` (default), `starved`, `blocked`, `restart`, `cut` or `all`. Substitute `scale::scan` for a direct-search reference.
+
+Each pair of crushers shares a hot boiler and intake and sends crushed copper down two belts to separate crates. The 5,000-crusher scene had 15,001 installed stations, an average of 10,019 working per step including utilities and receiving crates, and 12,500 links. It produced 20,000 units in 520 steps, with 10,000 delivered, 5,000 on belts and 5,000 in trays.
+
+Local Windows x64 release tests used Rust 1.101.0 on a shared Ryzen 7 9700X with 61.4 GiB of usable RAM. The indexed test binary had SHA-256 prefix `f02e8ad7`. Each figure uses the median of three runs per build at 1,000 and 5,000 crushers, then one run per stress size. Worst step and sampled peak working set use the highest observed value. Timing covers only unpaced steps, excluding setup, edits and checks.
+
+| Busy crushers | Build | Steps/s | Median ms | p95 ms | Worst ms | Peak MiB |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | `604342b` | 386.38 | 2.17 | 4.49 | 21.09 | 7.8 |
+| 1,000 | Indexed | 1,368.15 | 0.55 | 1.37 | 17.29 | 7.9 |
+| 5,000 | `604342b` | 18.53 | 53.22 | 68.02 | 141.36 | 19.2 |
+| 5,000 | Indexed | 104.81 | 8.72 | 15.06 | 23.54 | 19.5 |
+| 10,000 | Indexed stress | 50.21 | 19.40 | 26.84 | 43.27 | 33.7 |
+| 25,000 | Indexed stress | 19.04 | 51.91 | 64.23 | 105.78 | 75.0 |
+| 50,000 | Indexed stress | 8.48 | 114.62 | 151.04 | 237.55 | 145.1 |
+
+At 5,000 crushers the indexed p95 still exceeds the 10 ms goal. The 25,000 and 50,000 stress runs fell below 20 steps/s. Hold the public benchmark until the UI and [simulation release checks](../design/09-technology.md#simulation-release-checks) pass. Rendered tests on both target PCs remain open.
 
 ## Processing and metallurgy
 

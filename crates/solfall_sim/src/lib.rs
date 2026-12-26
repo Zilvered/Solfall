@@ -4,6 +4,8 @@
 mod actions;
 mod catalog;
 mod inventory;
+#[cfg(test)]
+mod scale;
 mod simulation;
 mod transport;
 
