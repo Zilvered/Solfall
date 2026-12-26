@@ -60,6 +60,7 @@ impl Finish {
             RenderAssetUsages::RENDER_WORLD,
         );
         mipmaps(&mut grain);
+        pack_grain_normals(&mut grain);
         grain.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
             address_mode_u: ImageAddressMode::Repeat,
             address_mode_v: ImageAddressMode::Repeat,
@@ -127,4 +128,152 @@ pub fn mipmaps(image: &mut Image) {
         anisotropy_clamp: 4,
         ..ImageSamplerDescriptor::linear()
     });
+}
+
+// Keep the original grain in B. Smooth across both repeat seams with [1 2 1] in
+// each direction, then write negative central differences into RG. Sum
+// unquantized slopes so distant mips stay neutral.
+fn pack_grain_normals(image: &mut Image) {
+    let side = image.width() as usize;
+    assert_eq!(side, image.height() as usize);
+    assert!(side.is_power_of_two());
+    assert_eq!(image.texture_descriptor.format, TextureFormat::Rgba8Unorm);
+    let data = image.data.as_mut().expect("CPU generated grain");
+    let mask = side - 1;
+    let index = |x: usize, y: usize| (y & mask) * side + (x & mask);
+    let height = |x, y| i64::from(data[4 * index(x, y) + 2]);
+    let coords = |i| (side + i % side, side + i / side);
+    let smooth: Vec<_> = (0..side * side)
+        .map(|i| {
+            let (x, y) = coords(i);
+            let row = |j| height(x - 1, j) + 2 * height(x, j) + height(x + 1, j);
+            row(y - 1) + 2 * row(y) + row(y + 1)
+        })
+        .collect();
+    let mut slopes: Vec<_> = (0..side * side)
+        .map(|i| {
+            let (x, y) = coords(i);
+            [
+                smooth[index(x - 1, y)] - smooth[index(x + 1, y)],
+                smooth[index(x, y - 1)] - smooth[index(x, y + 1)],
+            ]
+        })
+        .collect();
+
+    // Opposing kernels share one column (or row), reducing the peak from
+    // 16 to 12 times the input range. Signed zero is exactly byte 128.
+    let mut range = 12 * 255;
+    let mut offset = 0;
+    for level in 0..image.texture_descriptor.mip_level_count {
+        let width = side >> level;
+        if level != 0 {
+            // Compact in place, always reading from the old row pair first.
+            for y in 0..width {
+                for x in 0..width {
+                    let i = 2 * (y * 2 * width + x);
+                    let j = i + 2 * width;
+                    slopes[y * width + x] = std::array::from_fn(|c| {
+                        slopes[i][c] + slopes[i + 1][c] + slopes[j][c] + slopes[j + 1][c]
+                    });
+                }
+            }
+            range *= 4;
+        }
+        for slope in &slopes[..width * width] {
+            let pair = slope.map(|d| {
+                let mag = (127 * d.abs() + range / 2) / range;
+                (128 + d.signum() * mag) as u8
+            });
+            data[offset..offset + 2].copy_from_slice(&pair);
+            offset += 4;
+        }
+    }
+    debug_assert_eq!(offset, data.len());
+}
+
+#[cfg(test)]
+mod normal_tests {
+    use super::*;
+
+    fn tile(size: u32, data: Vec<u8>) -> Image {
+        let mut image = Image::new(
+            Extent3d {
+                width: size,
+                height: size,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            data,
+            TextureFormat::Rgba8Unorm,
+            RenderAssetUsages::RENDER_WORLD,
+        );
+        mipmaps(&mut image);
+        image
+    }
+
+    #[test]
+    fn flat_height_has_no_direction_at_any_distance() {
+        let mut image = tile(16, [13, 200, 47, 31].repeat(16 * 16));
+        pack_grain_normals(&mut image);
+        for &rgba in image.data.unwrap().as_chunks::<4>().0 {
+            assert_eq!(rgba, [128, 128, 47, 31]);
+        }
+    }
+
+    #[test]
+    fn raised_corner_tilts_away_across_both_repeat_seams() {
+        let mut bytes = vec![0; 8 * 8 * 4];
+        bytes[2] = 255;
+        let mut image = tile(8, bytes);
+        pack_grain_normals(&mut image);
+        let bytes = image.data.unwrap();
+        let rg = |x: usize, y: usize| {
+            let i = (y * 8 + x) * 4;
+            [bytes[i], bytes[i + 1]]
+        };
+        assert_eq!(rg(0, 0), [128, 128]);
+        assert_eq!(rg(1, 0), [170, 128]);
+        assert_eq!(rg(7, 0), [86, 128]);
+        assert_eq!(rg(0, 1), [128, 170]);
+        assert_eq!(rg(0, 7), [128, 86]);
+        assert_eq!(&bytes[bytes.len() - 4..][..2], &[128, 128]);
+    }
+
+    #[test]
+    fn grain_retains_original_noise_and_rounds_once_per_level() {
+        let mut state = 0x2489fe49u32;
+        let bytes = (0..128 * 128)
+            .flat_map(|_| {
+                state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                state.to_le_bytes()
+            })
+            .collect();
+        let original = tile(128, bytes).data.unwrap();
+        let mut images = Assets::<Image>::default();
+        let finish = Finish::new(
+            Image::default(),
+            (Image::default(), Vec4::ZERO),
+            &mut images,
+        );
+        let grain = images.get(&finish.grain).unwrap();
+        let ImageSampler::Descriptor(sampler) = &grain.sampler else {
+            panic!("grain needs a repeating sampler");
+        };
+        assert!(matches!(sampler.address_mode_u, ImageAddressMode::Repeat));
+        assert!(matches!(sampler.address_mode_v, ImageAddressMode::Repeat));
+        let bytes = grain.data.as_ref().unwrap();
+        assert_eq!(bytes.len(), original.len());
+        for (a, b) in original
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(bytes.as_chunks::<4>().0)
+        {
+            assert_eq!(&a[2..], &b[2..]);
+        }
+        // Exact sum of the first 16 x 16 footprint. Recursively filtering
+        // packed bytes would instead yield [128, 130] for this sample.
+        let start = (128 * 128 + 64 * 64 + 32 * 32 + 16 * 16) * 4;
+        assert_eq!(&bytes[start..start + 2], &[127, 129]);
+    }
 }

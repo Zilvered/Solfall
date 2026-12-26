@@ -45,19 +45,27 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0
     let p = in.world_position.xyz;
     let l = lights.directional_lights[0u].direction_to_light;
     let v = normalize(view.world_position - p);
-    let light = max(0.,dot(l,n)) * visibility;
     // Project in each facet's tangent plane. End-on pipes and curved sides
     // retain the same grain scale as the fronts of cabinets.
     let axis = select(vec3(0.,1.,0.),vec3(0.,0.,1.),abs(n.y)>0.9);
     let u = normalize(cross(axis,n));
-    let uv = vec2(dot(p,u), dot(p,cross(n,u)));
-    let fine = textureSample(grain,grain_sampler,uv*1.83).b - 0.5;
+    let bitangent = cross(n,u);
+    let uv = vec2(dot(p,u), dot(p,bitangent));
+    let detail = textureSample(grain,grain_sampler,uv*1.83);
+    let fine = detail.b - 0.5;
     let broad = textureSample(grain,grain_sampler,uv*0.19).b - 0.5;
     let base = in.color.rgb;
     // UV0 is constant across a face. Low-frequency wear subtly changes the
     // lobe width without turning the grain into a field of bright specks.
     let roughness = clamp(in.uv.x + broad*0.08, 0.2, 1.);
     let strength = in.uv.y;
+    // RG holds signed slopes centered on byte 128. Leave uncoated faces
+    // and the normals used for shadow bias and ambient occlusion unchanged.
+    let slope = (detail.rg*255. - vec2(128.)) / 127.;
+    let relief = mix(0.05,0.17,roughness)*smoothstep(0.,0.19,strength);
+    let mapped = normalize(n + relief*(slope.x*u + slope.y*bitangent));
+    let shading = select(n, mapped, strength > 0.);
+    let light = clamp(dot(l,shading), 0., 2.*max(0.,dot(l,n))) * visibility;
     let grain_amount = 1. + fine*0.22 + broad*0.072;
     let bounce = 0.58 + 0.42*smoothstep(0.,0.42,p.y);
     let sky = vec3(0.38,0.44,0.54)*(1. + 0.42*n.y);
@@ -66,12 +74,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0
     let diffuse = base*(sky*ambient + light*warm)*bounce;
     let h = normalize(l+v);
     let smoothness = 1. - roughness;
-    let lobe = pow(saturate(dot(n,h)), exp2(1. + 6.*smoothness));
+    let lobe = pow(saturate(dot(shading,h)), exp2(1. + 6.*smoothness));
     let tint = mix(vec3(0.55),sqrt(base),strength);
     let reflection = tint*warm*lobe*light*strength*(0.11 + 0.40*smoothness);
     // A broad sky reflection breaks up the flat faces of turned metal.
     // Let rough surfaces blur the horizon and keep painted surfaces quiet.
-    let sky_share = smoothstep(-roughness, roughness, reflect(-v,n).y);
+    let sky_share = smoothstep(-roughness, roughness, reflect(-v,shading).y);
     let sky_tint = mix(vec3(0.06,0.04,0.03), vec3(0.20,0.24,0.30), sky_share);
     let fill = tint*sky_tint*smoothness*strength*strength*ambient*bounce;
     return vec4(diffuse*grain_amount + reflection + fill,1.);
