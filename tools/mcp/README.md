@@ -46,6 +46,8 @@ Add `--small` to assert 800×500 PNG dimensions or `--default-graphics` to check
 
 Inspect captures for clipped text, overlap and compass visibility. The `guide.visible` flag means the compass is eligible to draw. The renderer hides it during F3 diagnostics or if both positions would cover machine status plates.
 
+Run `node tools/mcp/copy.mjs` to gather one stone batch, rotate a hearth and set it to tin. The test copies the paused machine, checks a blocked attempt, places two paid copies with different orientations and reloads the row while a preview is open. Compare `copy.json` and its two screenshots.
+
 Run `node tools/mcp/console.mjs` on low graphics to build a workbench, open its panel, verify that movement and reset are blocked, and recover from a wood shortage. The replay checks the plank yield and dismantling refund. Inspect the three game captures for the missing cost, the completed craft and the return to the world.
 
 Run `node tools/mcp/gather.mjs` to check the empty pack, hand tools, movement, eating and a copper trip. Run `node tools/mcp/mill.mjs` to mine copper and coal, place a workbench, craft planks and paper, dismantle and replace the bench, then build and run a hearth. The test pauses a batch, saves to the private test slot, dismantles the machine and reloads before finishing and collecting an ingot. The private `mill.json` contains the executable hash, inventory, station and save checkpoints. Inspect the sibling PNGs to compare the placement preview, missing-input state, running rate and completed output.

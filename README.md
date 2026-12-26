@@ -32,7 +32,8 @@ Gather at least 4 wood and 8 stone in addition to the pick materials. Mine the g
 
 | Context | Controls |
 | --- | --- |
-| Equipment preview | B to start, 1–9 for shortcuts, [ and ] for all 16 types, F to rotate, E to place, Escape to cancel |
+| Equipment preview | B to start, 1–9 for shortcuts, [ and ] for all 16 types, F to rotate, E to place, Shift+E to place and repeat, Escape to cancel |
+| Copy a machine | Aim at an installed machine and press T. The preview copies its type, facing and selected recipe. Each placement costs the full bill. |
 | Installed equipment | Aim at it and press F. Production continues while you inspect it. Escape closes the panel. |
 | Installed hearth | E loads compatible supplies, P pauses or resumes, Z collects output and U returns inputs. Copper takes five seconds per ingot. |
 | Workbench | [ and ] select recipes. E makes a batch using the pack. |
@@ -41,6 +42,8 @@ Gather at least 4 wood and 8 stone in addition to the pick materials. Mine the g
 | Connections | X selects a source. Aim at the destination, use [ and ] to change service, then E to connect or Q to recover that line. Escape cancels. |
 | Research bench | E inserts samples. [ and ] select a study. V starts it. Once all studies finish, V starts the coil order and later reads the trace. |
 | Pack | Tab opens and closes it. Use [ and ] to page through large inventories. |
+
+To build a row of tin hearths, select the tin recipe on one hearth. Aim at it and press T. Use Shift+E on each clear site and E for the last one. Each machine has its own supply, job progress and connections. Changing machine type drops the copied recipe. To retrofit a hearth, start with B. A retrofit always closes the tool.
 
 ### Station panel
 

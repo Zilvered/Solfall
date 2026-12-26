@@ -11,11 +11,20 @@ mod console;
 #[cfg(test)]
 mod tests;
 
+/// Snapshot only the operator's settings. A new machine has its own stock,
+/// progress, deposit and ports, even when the original keeps working.
+#[derive(Clone, Copy)]
+struct CopiedSetup {
+    id: Id,
+    recipe: Option<Recipe>,
+}
+
 #[derive(Default)]
 pub(super) struct Workshop {
     placing: bool,
     kind: usize,
     turns: u8,
+    copied: Option<CopiedSetup>,
     source: Option<Id>,
     service: Option<LinkKind>,
     bench: usize,
@@ -117,9 +126,19 @@ impl Workshop {
     pub(super) fn instructions(&self, works: &Installations, target: Target) -> Option<String> {
         if self.placing {
             let k = self.selected();
+            let title = match self.copied {
+                Some(setup) => {
+                    let mut name = format!("Copy #{}    ·    {}", setup.id, k.name());
+                    if let Some(job) = setup.recipe {
+                        name.push_str("    /    ");
+                        name.push_str(job.name());
+                    }
+                    name
+                }
+                None => k.name().to_owned(),
+            };
             return Some(format!(
-                "{}    /    {}\n{}\n[  ]   Change     F   Rotate     E   Place     Esc   Cancel",
-                k.name(),
+                "{title}    /    {}\n{}\n[  ] Change    F Rotate    E Place    Shift+E Repeat    Esc Cancel",
                 bill(k.cost()),
                 self.note
             ));
@@ -136,7 +155,7 @@ impl Workshop {
         };
         let f = &works.factory;
         let s = f.stations.get(&id)?;
-        let name = format!("{}   [F] Panel", s.kind.name());
+        let name = format!("{}   [F] Panel   [T] Copy", s.kind.name());
         let state = f.status(id);
         let mut output = summary(&s.output);
         if !output.is_empty() {
@@ -233,6 +252,8 @@ impl Workshop {
         })).collect::<Vec<_>>();
         json!({"target": if let Target::Station(id)=target {Some(id)} else {None},
             "building":self.placing.then(|| self.selected().name()),"source":self.source,
+            "turns":self.turns,"copy":self.copied.map(|s|s.id),
+            "previewJob":self.copied.and_then(|s| s.recipe).map(Recipe::name),
             "instructions":self.instructions(works,target),"stations":stations,"links":f.links.len()})
     }
 }
@@ -246,6 +267,7 @@ impl Field {
         let w = &mut self.workshop;
         let active = self.build.cancel() || w.placing || w.source.is_some();
         w.placing = false;
+        w.copied = None;
         w.source = None;
         w.service = None;
         w.note.clear();
@@ -329,6 +351,10 @@ impl Field {
         if keys.just_pressed(KeyC) {
             return false;
         }
+        if keys.just_pressed(KeyT) {
+            self.copy_station(id);
+            return true;
+        }
         if keys.just_pressed(KeyX) {
             self.workshop.source = Some(id);
             self.note("Aim at a destination".into());
@@ -348,6 +374,25 @@ impl Field {
         }
         self.works.sync(plant);
         true
+    }
+
+    fn copy_station(&mut self, id: Id) {
+        let station = &self.works.factory.stations[&id];
+        let kind = station.kind;
+        let recipe = station.recipe;
+        if let Some(job) = recipe
+            && let Err(reason) = self.works.factory.check_recipe(kind, job)
+        {
+            self.tell(Err(reason));
+            return;
+        }
+        let w = &mut self.workshop;
+        w.kind = Kind::ALL.iter().position(|&k| k == kind).unwrap();
+        w.turns = self.works.turns[&id];
+        w.copied = Some(CopiedSetup { id, recipe });
+        w.placing = true;
+        self.message.clear();
+        self.revision += 1;
     }
 
     fn build_station(
@@ -374,14 +419,23 @@ impl Field {
         if keys.just_pressed(KeyF) {
             w.turns = (w.turns + 1) % 4;
         }
+        if previous_kind != w.kind {
+            w.copied = None;
+            self.revision += 1;
+        }
         let kind = w.selected();
         let turns = w.turns;
-        let (ghost, check) = self.works.preview(valley, area, kind, point, turns);
-        plant.preview(Some(ghost));
+        let copied = w.copied;
         let upgrade = if let Target::Station(id) = self.target
             && !kind.upgrade_cost().is_empty()
             && self.works.factory.stations[&id].kind == Kind::Hearth
         {
+            // Copying must never replace a running hearth or detach its lines.
+            if copied.is_some() {
+                plant.preview(None);
+                self.note("Aim at a free site to place a copy".into());
+                return;
+            }
             Some(id)
         } else {
             None
@@ -393,15 +447,14 @@ impl Field {
                 Err(reason) => reason,
             }
         } else {
+            let (ghost, check) = self.works.preview(valley, area, kind, point, turns);
+            plant.preview(Some(ghost));
             check.err().unwrap_or_else(|| "Ready to place".to_owned())
         };
         self.note(format!(
             "{}    ·    {hint}",
             ["North", "East", "South", "West"][turns as usize]
         ));
-        if previous_kind != self.workshop.kind {
-            self.revision += 1;
-        }
         if !keys.just_pressed(KeyE) {
             return;
         }
@@ -410,9 +463,19 @@ impl Field {
         } else {
             self.works.place(valley, area, kind, point, turns)
         };
-        if result.is_ok() {
+        if let Ok(id) = result {
+            if let Some(job) = copied.and_then(|s| s.recipe) {
+                // A new station has no partial job. Research never decreases
+                // during placement and loading a save discards the tool.
+                self.works
+                    .factory
+                    .select(id, job)
+                    .expect("checked recipe on a fresh station");
+            }
             plant.preview(None);
-            self.cancel_tool();
+            if upgrade.is_some() || !keys.any_pressed([ShiftLeft, ShiftRight]) {
+                self.cancel_tool();
+            }
             self.works.sync(plant);
         }
         self.tell_tool(result.map(|_| format!("{} installed", kind.name())));
