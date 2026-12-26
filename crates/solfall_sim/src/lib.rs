@@ -10,6 +10,7 @@ mod transport;
 pub use catalog::*;
 pub use inventory::Inventory;
 use serde::{Deserialize, Serialize};
+pub use simulation::StationState;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub type Id = u32;

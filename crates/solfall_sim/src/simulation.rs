@@ -3,6 +3,33 @@ use crate::transport::next_key;
 use crate::*;
 use StationKind::*;
 
+/// Display category of the first applicable station status. Derived on demand,
+/// so this never adds a field to a save or a second simulation clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StationState {
+    Removed,
+    Ready,
+    Running,
+    WaitingTurn,
+    NeedsInput,
+    OutputFull,
+    NeedsService,
+    Warming,
+    Paused,
+    VentBlocked,
+}
+
+// Both the scheduler and the readout consult this same allocation-free decision.
+enum LocalFault {
+    Reason(StationState, &'static str),
+    Missing(Item, u32),
+    NoStudy,
+}
+
+// The icon path ignores the formatting arguments, so observing the whole plant
+// never formats the labels that are only needed for the selected machine.
+type Report<R> = fn(StationState, std::fmt::Arguments<'_>) -> R;
+
 #[derive(Default)]
 struct Demand {
     mechanical: Vec<Id>,
@@ -19,35 +46,41 @@ impl Station {
             })
     }
 
-    // Report the first local restriction without allocating on each simulation step.
-    fn local_fault(&self) -> Option<&'static str> {
+    fn local_fault(&self) -> Option<LocalFault> {
+        use LocalFault::*;
+        use StationState::*;
         if self.paused {
-            return Some("Paused");
+            return Some(Reason(Paused, "Paused"));
         }
         if self.blocked_vent {
-            return Some("Vent blocked");
+            return Some(Reason(VentBlocked, "Vent blocked"));
         }
         if self.kind == Drill {
             return match self.deposit {
-                None => Some("No deposit"),
-                Some((_, 0)) => Some("Deposit depleted"),
-                Some((i, _)) if self.output.get(i) >= BUFFER => Some("Output full"),
+                None => Some(Reason(NeedsInput, "No deposit")),
+                Some((_, 0)) => Some(Reason(NeedsInput, "Deposit depleted")),
+                Some((i, _)) if self.output.get(i) >= BUFFER => {
+                    Some(Reason(OutputFull, "Output full"))
+                }
                 _ => None,
             };
         }
         if self.kind == ResearchBench {
-            return self.study.is_none().then_some("Select a study");
+            return self.study.is_none().then_some(NoStudy);
         }
         if let Some(r) = self.recipe {
             let (out, n) = r.output();
             if self.output.get(out) > BUFFER - n {
-                return Some("Output full");
+                return Some(Reason(OutputFull, "Output full"));
             }
-            if let Some(&(item, _)) = r.inputs().iter().find(|&&(i, n)| self.input.get(i) < n) {
-                return Some(item.name());
+            for &(item, count) in r.inputs() {
+                let available = self.input.get(item);
+                if available < count {
+                    return Some(Missing(item, count - available));
+                }
             }
             if self.kind == Hearth && self.hearth_credit == 0 && self.fuel_item().is_none() {
-                return Some("Add fuel");
+                return Some(Reason(NeedsService, "Add fuel"));
             }
         }
         None
@@ -322,123 +355,170 @@ impl Factory {
 
 impl Factory {
     pub fn status(&self, id: Id) -> String {
+        self.status_detail(id).1
+    }
+
+    pub fn status_detail(&self, id: Id) -> (StationState, String) {
+        self.describe(id, |state, text| (state, text.to_string()))
+    }
+
+    pub fn station_state(&self, id: Id) -> StationState {
+        self.describe(id, |state, _| state)
+    }
+
+    fn describe<R>(&self, id: Id, report: Report<R>) -> R {
+        use StationState::*;
         let Some(s) = self.stations.get(&id) else {
-            return "Station removed".into();
+            return report(Removed, format_args!("Station removed"));
         };
-        if s.paused {
-            return "Paused".into();
-        }
-        if s.blocked_vent {
-            return "Vent blocked".into();
-        }
-        match s.kind {
-            Workbench => return "Ready for hand crafting".into(),
-            ResearchBench if s.study.is_none() => {
-                return if self.progress.order_active {
-                    format!(
+        if let Some(fault) = s.local_fault() {
+            return match fault {
+                LocalFault::Reason(state, text) => report(state, format_args!("{text}")),
+                LocalFault::Missing(item, count) => {
+                    report(NeedsInput, format_args!("Needs {} {}", count, item.name()))
+                }
+                LocalFault::NoStudy if self.progress.order_active => report(
+                    Ready,
+                    format_args!(
                         "Coils {}/6 · {}",
                         self.progress.coils,
                         self.progress.order_hint()
-                    )
-                } else if !self.progress.copper_trial {
-                    "Collect both ingots from one crushed ore".into()
-                } else {
-                    "Select a study".into()
-                };
-            }
+                    ),
+                ),
+                LocalFault::NoStudy if !self.progress.copper_trial => report(
+                    Ready,
+                    format_args!("Collect both ingots from one crushed ore"),
+                ),
+                LocalFault::NoStudy => report(Ready, format_args!("Select a study")),
+            };
+        }
+        if let Some(fault) = self.service_fault(id, report) {
+            return fault;
+        }
+        match s.kind {
+            Workbench => return report(Ready, format_args!("Ready for hand crafting")),
             Boiler => {
-                if let Some(fault) = self.service_fault(id) {
-                    return fault;
-                }
                 return if s.running {
-                    format!("Supplying steam · {:.2} L", s.water_litres())
+                    report(
+                        Running,
+                        format_args!("Supplying steam · {:.2} L", s.water_litres()),
+                    )
                 } else {
-                    format!("Hot · standing by · {:.2} L", s.water_litres())
+                    report(
+                        Ready,
+                        format_args!("Hot · standing by · {:.2} L", s.water_litres()),
+                    )
                 };
             }
             Turbine => {
-                if let Some(fault) = self.service_fault(id) {
-                    return fault;
-                }
                 return if s.running {
-                    "Supplying 32 LV/step".into()
+                    report(Running, format_args!("Supplying 32 LV/step"))
                 } else {
-                    "Ready · no load".into()
+                    report(Ready, format_args!("Ready · no load"))
                 };
             }
             Intake => {
-                return if s.running {
-                    "Supplying 1 L/min".into()
-                } else if self.links.iter().any(|l| l.from == id) {
-                    "Tank full".into()
+                let Some((pipe, boiler)) = self
+                    .links
+                    .iter()
+                    .find(|l| l.from == id && l.kind == LinkKind::Water)
+                    .and_then(|pipe| self.stations.get(&pipe.to).map(|b| (pipe, b)))
+                else {
+                    return report(NeedsService, format_args!("Connect a boiler"));
+                };
+                // A new pipe can replace an active one between ticks. The pump can
+                // still add water when less than one whole litre fits.
+                return if boiler.paused {
+                    report(NeedsService, format_args!("Boiler paused"))
+                } else if boiler.blocked_vent {
+                    report(NeedsService, format_args!("Boiler vent blocked"))
+                } else if boiler.water >= 4 * LITRE {
+                    report(Ready, format_args!("Tank full"))
+                } else if s.running && pipe.last_tick == self.ticks {
+                    report(Running, format_args!("Supplying 1 L/min"))
                 } else {
-                    "Connect a boiler".into()
+                    report(Ready, format_args!("Ready"))
                 };
             }
             Crate | Splitter | Merger => {
                 return if s.running {
-                    "Transferring".into()
+                    report(Running, format_args!("Transferring"))
                 } else if s.output.is_empty() {
-                    "Empty".into()
+                    report(NeedsInput, format_args!("Empty"))
+                } else if s.kind == Crate {
+                    // Storage capacity is per material, independent of any outgoing belt.
+                    match s.output.iter().find(|&(item, _)| s.space(item) == 0) {
+                        Some((item, _)) => {
+                            report(OutputFull, format_args!("{} stack full", item.name()))
+                        }
+                        None => report(Ready, format_args!("In storage")),
+                    }
                 } else {
-                    "Waiting for space".into()
+                    report(OutputFull, format_args!("Waiting for space"))
                 };
             }
             _ => {}
         }
-        if let Some(fault) = s.local_fault() {
-            if let Some(r) = s.recipe
-                && let Some(&(i, n)) = r.inputs().iter().find(|&&(i, _)| i.name() == fault)
-            {
-                return format!("Needs {} {}", n.saturating_sub(s.input.get(i)), i.name());
-            }
-            return fault.into();
-        }
-        if let Some(fault) = self.service_fault(id) {
-            return fault;
-        }
         if !s.running && (s.steam_rate() > 0 || s.kind.can_receive(LinkKind::Power)) {
-            return format!("Waiting for turn · {:.0}%", s.fraction() * 100.0);
+            return report(
+                WaitingTurn,
+                format_args!("Waiting for turn · {:.0}%", s.fraction() * 100.0),
+            );
         }
         let action = s
             .study
             .map(Study::name)
             .or_else(|| s.recipe.map(Recipe::name))
             .unwrap_or("Drilling");
-        format!(
-            "{action} · {:.0}% of {} s",
-            s.fraction() * 100.0,
-            s.seconds()
+        report(
+            if s.running { Running } else { Ready },
+            format_args!(
+                "{action} · {:.0}% of {} s",
+                s.fraction() * 100.0,
+                s.seconds()
+            ),
         )
     }
 
-    fn service_fault(&self, id: Id) -> Option<String> {
+    fn service_fault<R>(&self, id: Id, report: Report<R>) -> Option<R> {
+        use StationState::*;
         let s = &self.stations[&id];
+        // An upstream stop is a supply problem for the consumer. Its own switch
+        // and vent have already been checked by local_fault.
         if s.paused {
-            return Some(format!("{} paused", s.kind.name()));
+            return Some(report(
+                NeedsService,
+                format_args!("{} paused", s.kind.name()),
+            ));
         }
         if s.blocked_vent {
-            return Some(format!("{} vent blocked", s.kind.name()));
+            return Some(report(
+                NeedsService,
+                format_args!("{} vent blocked", s.kind.name()),
+            ));
         }
         if s.kind == Boiler {
             if s.water == 0 || (!s.hot() && s.water < 10) {
-                return Some("Boiler needs water".into());
+                return Some(report(NeedsService, format_args!("Boiler needs water")));
             }
             if s.fuel < if s.hot() { 10 } else { 5 } && s.fuel_item().is_none() {
-                return Some("Boiler needs fuel".into());
+                return Some(report(NeedsService, format_args!("Boiler needs fuel")));
             }
             if !s.hot() {
-                return Some(format!(
-                    "Boiler warming · {} s",
-                    (WARMUP - s.heat).div_ceil(HZ)
+                return Some(report(
+                    Warming,
+                    format_args!("Boiler warming · {} s", (WARMUP - s.heat).div_ceil(HZ)),
                 ));
             }
         }
         for kind in [LinkKind::Power, LinkKind::Steam] {
             if s.kind.can_receive(kind) {
                 return match self.source(id, kind) {
-                    None => Some(format!("{} needs {}", s.kind.name(), kind.name())),
-                    Some(src) => self.service_fault(src),
+                    None => Some(report(
+                        NeedsService,
+                        format_args!("{} needs {}", s.kind.name(), kind.name()),
+                    )),
+                    Some(src) => self.service_fault(src, report),
                 };
             }
         }
