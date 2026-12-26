@@ -31,11 +31,15 @@ Gather at least 4 wood and 8 stone in addition to the pick materials. Mine the g
 | Workbench | [ and ] select recipes. E makes a batch using the pack. |
 | Machines | [ and ] select a product. Aim a boiler or firebrick furnace preview at an existing hearth to retrofit it. Q dismantles a station and returns materials. |
 | Storage | [ and ] select a carried item. E stores it and Z takes the output. |
-| Connections | X selects a source. Aim at the destination, use [ and ] to change service, then E to connect or Q to recover that line. Escape cancels. |
+| Connections | X selects or changes the source. Aim at a destination, use [ and ] to change service, then E to connect or Q to recover. Hold Shift with E or Q to keep the source. Escape cancels. |
 | Research bench | E inserts samples. [ and ] select a study. V starts it. Once all studies finish, V starts the coil order and later reads the trace. |
 | Pack | Tab opens and closes it. Use [ and ] to page through large inventories. |
 
 To build a row of tin hearths, select the tin recipe on one hearth. Aim at it and press T. Use Shift+E on each clear site and E for the last one. Each machine has its own supply, job progress and connections. Changing machine type drops the copied recipe. To retrofit a hearth, start with B. A retrofit always closes the tool.
+
+To supply two steam machines, aim at the boiler and press X. Follow the arrows toward the first machine. The preview shows the price and stock or the reason a line cannot fit. Press Shift+E for the first branch, then aim at the second and press E. Each branch needs its own free inlet.
+
+To check a line, press X at the source and keep aiming at the receiver. After ten seconds of simulation, belts show deliveries per minute and utilities show the percentage of steps with flow. The readout also shows pauses and blocked belt deliveries. Shift+Q recovers the parts and any cargo in transit while keeping the source selected for a new destination.
 
 ### Station panel
 

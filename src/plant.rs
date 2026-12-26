@@ -4,6 +4,7 @@ mod geometry;
 mod links;
 mod marker;
 mod models;
+mod route_preview;
 mod scene;
 #[cfg(test)]
 mod tests;
@@ -18,7 +19,7 @@ impl Plugin for PlantPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Plant>().add_systems(
             PostUpdate,
-            (scene::draw, marker::draw)
+            (scene::draw, marker::draw, route_preview::draw)
                 .before(bevy::transform::TransformSystem::TransformPropagate),
         );
     }

@@ -8,6 +8,7 @@ use bevy::prelude::*;
 use solfall_sim::{Id, Inventory, Item, LinkKind, Recipe, StationKind as Kind, Study};
 
 mod console;
+mod lines;
 #[cfg(test)]
 mod tests;
 
@@ -27,6 +28,8 @@ pub(super) struct Workshop {
     copied: Option<CopiedSetup>,
     source: Option<Id>,
     service: Option<LinkKind>,
+    meter: solfall_console::routing::RouteMeter,
+    connected: bool,
     bench: usize,
     study: usize,
     stock: usize,
@@ -145,10 +148,12 @@ impl Workshop {
         }
         if let Some(id) = self.source {
             let name = works.factory.stations.get(&id)?.kind.name();
-            return Some(format!(
-                "From {name}    /    {}\nF   Inspect     [  ]   Service     E   Connect     Q   Remove line     Esc   Cancel",
-                self.note
-            ));
+            let commands = if self.connected {
+                "F Inspect    Q Remove    Shift+Q Remove and repeat    Esc Cancel"
+            } else {
+                "[  ] Service    F Inspect    E Connect    Shift+E Repeat    Esc Cancel"
+            };
+            return Some(format!("{name} #{id}    →    {}\n{commands}", self.note));
         }
         let Target::Station(id) = target else {
             return None;
@@ -250,17 +255,35 @@ impl Workshop {
             "output":bag(&s.output),"job":s.recipe.map(Recipe::name),"status":f.status(s.id),
             "running":s.running,"progress":s.fraction(),"produced":s.produced,"paused":s.paused,
         })).collect::<Vec<_>>();
+        let routes = f
+            .links
+            .iter()
+            .map(|l| {
+                let cargo = l
+                    .cargo
+                    .iter()
+                    .map(|c| {
+                        json!({
+                            "item":c.item.name(),"dispatched":c.dispatched,"arrival":c.arrival
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                json!({"from":l.from, "to":l.to, "kind":l.kind.name(), "sections":l.sections,
+                   "transfers":l.transfers, "cargo":cargo})
+            })
+            .collect::<Vec<_>>();
         json!({"target": if let Target::Station(id)=target {Some(id)} else {None},
             "building":self.placing.then(|| self.selected().name()),"source":self.source,
             "turns":self.turns,"copy":self.copied.map(|s|s.id),
             "previewJob":self.copied.and_then(|s| s.recipe).map(Recipe::name),
-            "instructions":self.instructions(works,target),"stations":stations,"links":f.links.len()})
+            "instructions":self.instructions(works,target),"stations":stations,
+            "routes":routes,"links":f.links.len()})
     }
 }
 
 impl Field {
     pub(super) fn building(&self) -> bool {
-        self.build.active() || self.workshop.placing
+        self.build.active() || self.workshop.placing || self.workshop.source.is_some()
     }
 
     pub fn cancel_tool(&mut self) -> bool {
@@ -270,6 +293,8 @@ impl Field {
         w.copied = None;
         w.source = None;
         w.service = None;
+        w.connected = false;
+        w.meter = default();
         w.note.clear();
         if active {
             if self.tool_error {
@@ -479,84 +504,6 @@ impl Field {
             self.works.sync(plant);
         }
         self.tell_tool(result.map(|_| format!("{} installed", kind.name())));
-    }
-
-    fn route(
-        &mut self,
-        keys: &ButtonInput<KeyCode>,
-        valley: &Valley,
-        area: Area,
-        plant: &mut Plant,
-    ) {
-        use KeyCode::*;
-        let Some(from) = self.workshop.source else {
-            return;
-        };
-        let Target::Station(to) = self.target else {
-            plant.preview_link(None);
-            self.note("Aim at a destination".into());
-            return;
-        };
-        let f = &self.works.factory;
-        let mut kind = self
-            .workshop
-            .service
-            .or_else(|| f.route(from, to))
-            .unwrap_or(LinkKind::Belt);
-        if keys.any_just_pressed([BracketLeft, BracketRight]) {
-            let list = LinkKind::ALL;
-            let i = list.iter().position(|k| *k == kind).unwrap();
-            kind = list[cycle(i, list.len(), keys.just_pressed(BracketLeft))];
-            self.workshop.service = Some(kind);
-        }
-        let link = f
-            .links
-            .iter()
-            .find(|l| l.from == from && l.to == to && l.kind == kind);
-        let hint = if let Some(link) = link {
-            plant.preview_link(None);
-            if kind == LinkKind::Belt {
-                format!(
-                    "{} delivered   /   {} in transit   /   Rated 30 per min",
-                    link.transfers.saturating_sub(link.cargo.len() as u64),
-                    link.cargo.len()
-                )
-            } else {
-                format!("{} supply steps", link.transfers)
-            }
-        } else {
-            let check = self.works.can_connect(valley, area, from, to, kind);
-            plant.preview_link(
-                plant
-                    .endpoints(from, to, kind)
-                    .map(|(a, b)| (kind, a, b, check.is_ok())),
-            );
-            match check {
-                Err(error) => error,
-                Ok(()) => {
-                    let (item, n) = f.link_cost(from, to, kind).unwrap();
-                    format!("{n} {}", item.name())
-                }
-            }
-        };
-        self.note(format!("{}    ·    {hint}", kind.name()));
-        let outcome = if keys.just_pressed(KeyQ) {
-            self.works
-                .disconnect(area.feet, from, to, kind)
-                .map(|_| "Line recovered".into())
-        } else if keys.just_pressed(KeyE) {
-            self.works
-                .connect(valley, area, from, to, kind)
-                .map(|_| format!("{} connected", kind.name()))
-        } else {
-            return;
-        };
-        if outcome.is_ok() {
-            self.cancel_tool();
-            plant.preview_link(None);
-            self.works.sync(plant);
-        }
-        self.tell_tool(outcome);
     }
 
     fn operate(&mut self, id: Id, keys: &ButtonInput<KeyCode>) -> Result<String, String> {
