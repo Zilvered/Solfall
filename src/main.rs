@@ -6,6 +6,8 @@ mod hud;
 mod input_tests;
 mod look;
 mod machines;
+#[cfg(feature = "dev-mcp")]
+mod mcp;
 mod motion;
 mod occlusion;
 mod platform;
@@ -167,6 +169,7 @@ struct PlayerInput<'w, 's> {
     keys: Res<'w, ButtonInput<KeyCode>>,
     mouse: Res<'w, AccumulatedMouseMotion>,
     focus: EventReader<'w, 's, bevy::window::WindowFocused>,
+    virtual_grab: Local<'s, CursorGrabMode>,
 }
 
 fn controls(
@@ -186,7 +189,7 @@ fn controls(
         s.fps += ((1. / dt) - s.fps) * (5. * dt).min(1.);
     }
     let lost_focus = input.focus.read().any(|e| !e.focused);
-    if !window.focused || lost_focus {
+    if window.visible && (!window.focused || lost_focus) {
         s.paused = true;
     } else {
         if keys.just_pressed(Escape) {
@@ -213,9 +216,19 @@ fn controls(
     } else {
         CursorGrabMode::Confined
     };
-    if window.cursor_options.grab_mode != mode {
-        window.cursor_options.grab_mode = mode;
-        window.cursor_options.visible = s.paused;
+    // Simulate the same capture transitions in hidden tests without touching the OS cursor.
+    let current = if window.visible {
+        window.cursor_options.grab_mode
+    } else {
+        *input.virtual_grab
+    };
+    if current != mode {
+        if window.visible {
+            window.cursor_options.grab_mode = mode;
+            window.cursor_options.visible = s.paused;
+        } else {
+            *input.virtual_grab = mode;
+        }
         p.ignore_mouse = 2;
         p.mouse_filter = default();
         s.samples = default();
@@ -278,7 +291,12 @@ fn camera(
 
 fn main() {
     let record = std::env::args().any(|v| v == "--playtest");
-    let test = record || std::env::args().any(|v| v == "--review");
+    let remote = std::env::args().any(|v| v.starts_with("--mcp-test"));
+    let test = remote || record || std::env::args().any(|v| v == "--review");
+    #[cfg(not(feature = "dev-mcp"))]
+    if remote {
+        std::process::exit(2);
+    }
     let size = if test { (960., 540.) } else { (1280., 720.) };
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
@@ -310,7 +328,10 @@ fn main() {
             focused_mode: UpdateMode::Continuous,
             unfocused_mode: UpdateMode::Continuous,
         });
-        if record {
+        if remote {
+            #[cfg(feature = "dev-mcp")]
+            mcp::install(&mut app);
+        } else if record {
             app.add_systems(Update, (playtest::record, camera, hud::refresh).chain());
         } else {
             app.add_systems(Update, (playtest::review, camera, hud::refresh).chain());

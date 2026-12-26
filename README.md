@@ -26,6 +26,8 @@ See the [Workshop Yard test card](planning/prototype-0.0.1.md) for results and r
 
 For a hidden visual check, run the executable with `--review` from an empty writable directory. It saves five PNGs and exits. With FFmpeg and ffprobe on PATH, run `.\tools\record-playtest.ps1 -Exe .\target\prototype\solfall.exe` from the project root to create a 15-second game-only MP4 and a test report under `captures`.
 
+Run [Bevy MCP gameplay checks](tools/mcp/README.md) to drive a hidden development build through the real input systems. The ordinary game has no remote server.
+
 Start with [src/main.rs](src/main.rs). The runtime and its tests live in [src](src). [tools](tools) holds the recording script. Local builds and captures stay out of Git. Source changes are grouped by purpose so a reviewer can read one commit at a time. For a bug report, include the revision, steps to reproduce, expected and observed behavior and relevant test output.
 
 ## Design and art

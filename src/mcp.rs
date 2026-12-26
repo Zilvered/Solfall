@@ -1,0 +1,222 @@
+//! Hidden deterministic game client for tools/bevy-mcp.mjs. Never enabled by a normal launch.
+use super::*;
+use bevy::{
+    remote::{
+        BrpError, BrpResult, RemoteMethodSystemId, RemoteMethods, RemotePlugin,
+        http::RemoteHttpPlugin,
+    },
+    render::view::screenshot::{Screenshot, save_to_disk},
+    time::TimeUpdateStrategy,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    net::Ipv4Addr,
+    time::{Duration, Instant},
+};
+
+const METHOD: &str = "solfall/test";
+
+#[derive(Resource)]
+struct Driver {
+    token: String,
+    last_contact: Instant,
+    frame: u64,
+    remaining: u16,
+    keys: Vec<KeyCode>,
+    mouse: Vec2,
+    shots: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+enum Action {
+    State {},
+    Step {
+        frames: u16,
+        #[serde(default)]
+        keys: Vec<String>,
+        #[serde(default)]
+        mouse: [f32; 2],
+    },
+    Capture {},
+    Exit {},
+}
+
+pub(super) fn install(app: &mut App) {
+    let port = std::env::args().find_map(|s| s.strip_prefix("--mcp-test=")?.parse::<u16>().ok());
+    let token = std::env::var("SOLFALL_MCP_TOKEN").unwrap_or_default();
+    let Some(port) = port.filter(|n| *n >= 1024 && token.len() >= 32) else {
+        std::process::exit(2);
+    };
+    app.insert_resource(Driver {
+        token,
+        last_contact: Instant::now(),
+        frame: 0,
+        remaining: 0,
+        keys: vec![],
+        mouse: Vec2::ZERO,
+        shots: 0,
+    })
+    .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
+        1. / 60.,
+    )))
+    .add_plugins(RemotePlugin::default());
+
+    allow_only_test_method(app);
+    app.add_plugins(
+        RemoteHttpPlugin::default()
+            .with_address(Ipv4Addr::LOCALHOST)
+            .with_port(port),
+    )
+    .add_systems(Update, watchdog)
+    .add_systems(
+        Update,
+        (inject, hud::buttons, controls, camera, hud::refresh, finish)
+            .chain()
+            .run_if(|d: Res<Driver>| d.remaining > 0),
+    );
+}
+
+// Replace the built-in methods before starting the transport. The driver has no
+// arbitrary ECS, file path, or shell access.
+fn allow_only_test_method(app: &mut App) {
+    let mut allowed = RemoteMethods::new();
+    allowed.insert(
+        METHOD,
+        RemoteMethodSystemId::Instant(app.world_mut().register_system(request)),
+    );
+    app.insert_resource(allowed);
+}
+
+#[derive(bevy::ecs::system::SystemParam)]
+struct View<'w, 's> {
+    player: Res<'w, Player>,
+    session: Res<'w, Session>,
+    windows: Query<'w, 's, &'static Window>,
+    cameras: Query<'w, 's, &'static Msaa, With<Camera3d>>,
+    graphics: Res<'w, Graphics>,
+}
+
+fn watchdog(d: Res<Driver>, mut exit: EventWriter<AppExit>) {
+    if d.last_contact.elapsed() > Duration::from_secs(60) {
+        exit.write(AppExit::error());
+    }
+}
+
+fn key(name: &str) -> BrpResult<KeyCode> {
+    use KeyCode::*;
+    Ok(match name {
+        "W" => KeyW,
+        "A" => KeyA,
+        "S" => KeyS,
+        "D" => KeyD,
+        "R" => KeyR,
+        "Space" => Space,
+        "Shift" => ShiftLeft,
+        "Escape" => Escape,
+        "F3" => F3,
+        "F4" => F4,
+        "F5" => F5,
+        _ => return Err(BrpError::internal("Unknown test key")),
+    })
+}
+
+// Bevy processes requests in RemoteLast, after the current frame is complete.
+fn request(
+    In(params): In<Option<Value>>,
+    mut d: ResMut<Driver>,
+    mut commands: Commands,
+    pending: Query<(), With<Screenshot>>,
+    mut exit: EventWriter<AppExit>,
+    view: View,
+) -> BrpResult {
+    let args = params.ok_or_else(|| BrpError::internal("Missing test arguments"))?;
+    if args["token"].as_str() != Some(d.token.as_str()) {
+        return Err(BrpError::internal("Invalid test token"));
+    }
+    d.last_contact = Instant::now();
+    let action = serde_json::from_value(args["action"].clone()).map_err(BrpError::internal)?;
+    let mut busy = d.remaining > 0 || !pending.is_empty();
+    match action {
+        Action::State {} => {}
+        Action::Exit {} => {
+            exit.write(AppExit::Success);
+        }
+        _ if busy => return Err(BrpError::internal("Wait for the previous operation")),
+        Action::Step {
+            frames,
+            keys,
+            mouse,
+        } => {
+            let delta = Vec2::from_array(mouse);
+            if !(1..=600).contains(&frames) || keys.len() > 16 || !delta.is_finite() {
+                return Err(BrpError::internal("Invalid step"));
+            }
+            d.keys = keys
+                .iter()
+                .map(|name| key(name))
+                .collect::<BrpResult<_>>()?;
+            d.mouse = delta;
+            d.remaining = frames;
+            busy = true;
+        }
+        Action::Capture {} => {
+            d.shots += 1;
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk(format!("frame-{}.png", d.shots)));
+            busy = true;
+        }
+    }
+    let window = view.windows.single().map_err(BrpError::internal)?;
+    let (p, s) = (&view.player, &view.session);
+    Ok(json!({
+        "hidden": !window.visible && window.cursor_options.grab_mode == CursorGrabMode::None,
+        "low": view.graphics.low,
+        "samples": view.cameras.single().map_err(BrpError::internal)?.samples(),
+        "frame": d.frame, "busy": busy, "shots": d.shots,
+        "feet": p.motion.feet.to_array(), "grounded": p.motion.grounded,
+        "yaw": p.yaw.to_degrees(), "pitch": p.pitch.to_degrees(), "speed": s.speed,
+        "paused": s.paused, "smooth": s.smooth, "debug": s.debug, "lane": s.lane_seconds
+    }))
+}
+
+fn inject(
+    d: Res<Driver>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut mouse: ResMut<AccumulatedMouseMotion>,
+) {
+    let released: Vec<_> = keys
+        .get_pressed()
+        .copied()
+        .filter(|k| !d.keys.contains(k))
+        .collect();
+    for k in released {
+        keys.release(k);
+    }
+    for &k in &d.keys {
+        keys.press(k);
+    }
+    mouse.delta = d.mouse;
+}
+
+fn finish(mut d: ResMut<Driver>) {
+    d.frame += 1;
+    d.remaining -= 1;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn driver_has_no_generic_ecs_or_filesystem_methods() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins(RemotePlugin::default());
+        allow_only_test_method(&mut app);
+        assert_eq!(app.world().resource::<RemoteMethods>().methods(), [METHOD]);
+        assert!(serde_json::from_value::<Action>(json!({"op":"capture","path":"foo"})).is_err());
+    }
+}
