@@ -2,6 +2,10 @@
 
 **Phase** — First Shift 0.0.2a opens in the valley with playable gathering, [station panels](../README.md#station-panel) and local saves. Local binaries stay out of Git.
 
+## Project identity
+
+**Solfall** is the permanent internal name under [decision 021](decisions.md). The working public title is **Last Light Industries**, with the tagline *Outbuild the Sun.* Both public choices are provisional. Use the [branding plan](../design/09-technology.md#public-branding) for UI and packaging work and [review the name before Steam submission](early-access.md#branding-checkpoint).
+
 ## Low-end PC support
 
 Apply [decision 020](decisions.md) from the first workshop onward. For each milestone, play the same factory on both [hardware targets](../design/09-technology.md#low-end-pc-support). Check responsiveness, UI readability and production while walking the line. Record regressions and any untested hardware on the milestone test card. Include the [two-line factory and stress test](early-access.md#release-gates-and-cut-order) in release planning.

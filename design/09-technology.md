@@ -17,6 +17,14 @@ Use Rust and Bevy for a local-first PC game. Separate authoritative production f
 | Campaign | Stability, messages, ship stages and finale state | A rehearsal can never complete the campaign. |
 | Presentation | Meshes, motion, audio, labels, maps and accessibility | A player can diagnose a jam with sound and color off. |
 
+#### Public branding
+
+Keep Solfall as the stable internal identity. See the [project plan](../planning/README.md#project-identity) for the current public name. When implementing the UI overhaul, put the display name, optional tagline and references to replaceable logos and icons in one branding configuration. Use it for the window title, menus, credits, launcher labels and packaged display metadata. Let the title fit longer names and allow the tagline to be omitted.
+
+Keep the repository, Rust package and crate names, executable paths, launch commands and tool identifiers stable. A shortcut can display the public title while still launching the same executable. Keep the [save locations](../src/checkpoint.rs), settings, save format and persistent IDs independent of the display name. A branding change alone should require no save migration.
+
+Keep editable titles and logos separate from gameplay footage and background art. Retain reusable source files for store capsules, channel banners and trailers so a title change only requires replacing the branding layers and exporting again.
+
 #### One simulation step
 
 Accept and order player intentions. Apply valid edits and mark changed networks. Rebuild affected connections. Determine available power and fluid budgets. Resolve transport proposals, then machine reservations and outputs. Advance research, orders and milestones. Commit receipts. Publish a read-only view for frames between steps.
