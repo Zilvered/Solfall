@@ -25,6 +25,18 @@ A single valley with a seeded variation. An optional house, a hand bench, a stea
 
 Apply the [opening migration checks](../planning/README.md#primitive-industry-opening) to the existing prototype during the UI overhaul.
 
+#### Nanolize trial
+
+Complete this trial before the UI and factory simulation milestones. Keep the [project review and testing requirements](../AGENTS.md) in force throughout. The trial ends with a decision for each tool, even if neither is suitable.
+
+1. **Check setup.** Review and pin a revision of [NVIDIA's tools](https://github.com/NVlabs/nanolize). Install the Nanolize CLI, Codex plugin and Nano Coding skill in an isolated Windows test environment. Use disposable Git checkouts. Check Python, Git and Codex compatibility, run `nanolize doctor` against the test checkout and verify a small Rust run. Record versions, setup cost and any failures. Keep shared agent settings unchanged.
+2. **Compare Nano Coding.** Give two fresh sessions the same small Rust task, such as adding a belt arrival regression test to `solfall_sim`. Use the same starting commit, model, effort, task description and acceptance checks. Enable Nano Coding in only one session. Confirm each test detects the same deliberately introduced timing error and passes on the original code.
+3. **Test Nanolize separately.** Extract a small, buildable belt scheduling example and its tests into a disposable repository. Verify the baseline, then try an interactive rewrite. Preserve every behavior and keep unverified code. Check arrival order, blocked outputs and splitter fairness against the original. Enable [performance acceptance](https://nvlabs.github.io/nanolize/doc/guides/performance/) and record which comparisons actually ran. Mark missing benchmarks as unmeasured.
+4. **Compare full costs.** Record available token counts, elapsed time, build time, retries and reviewer corrections through final verification. Include rewrite and verification overhead. Repeat promising results on a second task before recommending wider use. Report local timings separately from low-end hardware targets.
+5. **Decide independently.** Recommend a tool only if results show a repeatable benefit, readable code and no observed regressions. Defer it if checks fail or evidence is inconclusive. Record the decision in [project status](../planning/README.md#before-development-resumes). Keep trial changes off main. Any later adoption follows the normal PR, independent review, Rust and Bevy MCP checks.
+
+Once the [simulation workloads](09-technology.md#simulation-release-checks) exist, compare any proposed production rewrite against the original for tick time, memory, production totals, saves and rendered frame times. The initial trial can finish without that future benchmark.
+
 #### Before the public benchmark
 
 Run two milestones in parallel. The UI and inventory overhaul delivers the controls and performance displays. The [factory simulation milestone](09-technology.md#factory-simulation-milestone) delivers repeatable workloads and verifies production with graphics disabled and enabled. Use the same factories for both. Release the public benchmark only after both milestones pass, including the [simulation release checks](09-technology.md#simulation-release-checks).
