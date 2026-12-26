@@ -1,0 +1,216 @@
+//! Reusable survey marker for a snapped construction ghost. Cache two meshes
+//! and one material. The caller owns the final placement verdict and position.
+//! Spawn with NotShadowCaster. Hide it when there is no resolved surface.
+
+use bevy::{
+    prelude::*,
+    render::{render_asset::RenderAssetUsages, render_resource::PrimitiveTopology},
+};
+
+/// A local -Z pointer follows the horizontal build direction. Scale 1 is 0.8 m wide.
+pub fn transform(position: Vec3, forward: Vec3, scale: f32) -> Transform {
+    let heading = Vec3::new(forward.x, 0., forward.z)
+        .try_normalize()
+        .unwrap_or(Vec3::NEG_Z);
+    let scale = if scale.is_finite() && scale > 0. {
+        scale
+    } else {
+        1.
+    };
+    Transform {
+        translation: position,
+        rotation: Quat::from_rotation_y((-heading.x).atan2(-heading.z)),
+        scale: Vec3::splat(scale),
+    }
+}
+
+/// Opaque ink and markings stay readable over a blended ghost.
+pub fn material() -> StandardMaterial {
+    StandardMaterial {
+        unlit: true,
+        ..default()
+    }
+}
+
+type Tint = [f32; 4];
+
+fn tint(r: u8, g: u8, b: u8) -> Tint {
+    let c = LinearRgba::from(Color::srgb_u8(r, g, b));
+    [c.red, c.green, c.blue, 1.]
+}
+
+#[derive(Default)]
+struct Faces {
+    positions: Vec<[f32; 3]>,
+    normals: Vec<[f32; 3]>,
+    colors: Vec<Tint>,
+}
+
+impl Faces {
+    fn tri(&mut self, a: Vec3, b: Vec3, c: Vec3, color: Tint) {
+        let normal = (b - a).cross(c - a).normalize();
+        self.positions
+            .extend([a.to_array(), b.to_array(), c.to_array()]);
+        self.normals.extend([normal.to_array(); 3]);
+        self.colors.extend([color; 3]);
+    }
+
+    fn quad(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, color: Tint) {
+        self.tri(a, b, c, color);
+        self.tri(a, c, d, color);
+    }
+
+    // Both symbols survive reflection and a grayscale view. Repeat on each face
+    // so looking along the floor or up at a roof still exposes a verdict.
+    fn stamp(&mut self, center: Vec3, right: Vec3, up: Vec3, allowed: bool) {
+        let middle = center + right.cross(up) * 0.004;
+        if allowed {
+            let mint = tint(163, 236, 209);
+            let spoke = |i: i32| {
+                let (s, c) = (std::f32::consts::TAU * i as f32 / 12.).sin_cos();
+                right * c + up * s
+            };
+            for i in 0..12 {
+                let a = spoke(i);
+                let b = spoke((i + 1) % 12);
+                self.quad(
+                    middle + a * 0.124,
+                    middle + b * 0.124,
+                    middle + b * 0.067,
+                    middle + a * 0.067,
+                    mint,
+                );
+            }
+        } else {
+            let orange = tint(255, 160, 107);
+            // Four arms of an X. The shared center avoids overlapping faces.
+            for (x, y) in [(right, up), (up, -right), (-right, -up), (-up, right)] {
+                let a = middle + x * 0.043;
+                let b = middle + x * 0.11 + y * 0.067;
+                let c = middle + x * 0.067 + y * 0.11;
+                let d = middle + y * 0.043;
+                self.tri(middle, a, b, orange);
+                self.tri(middle, b, c, orange);
+                self.tri(middle, c, d, orange);
+            }
+        }
+    }
+}
+
+/// Create only at setup. Swap the cached handle when the verdict changes.
+pub fn mesh(allowed: bool) -> Mesh {
+    let mut faces = Faces::default();
+    let ink = tint(19, 31, 35);
+    let trim = tint(255, 238, 198);
+    let low = Vec3::Y * 0.024;
+    let high = Vec3::Y * 0.344;
+    for normal in [Vec3::X, Vec3::Z, Vec3::NEG_X, Vec3::NEG_Z] {
+        let right = Vec3::Y.cross(normal);
+        let a = low + normal * 0.22;
+        let b = high + normal * 0.17;
+        let foot = right * 0.22;
+        let cap = right * 0.17;
+        faces.quad(a - foot, a + foot, b + cap, b - cap, ink);
+        faces.stamp((a + b) * 0.5, right, (b - a).normalize(), allowed);
+    }
+    for (center, depth, width) in [(high, Vec3::NEG_Z, 0.17), (low, Vec3::Z, 0.22)] {
+        let u = Vec3::X * width;
+        let v = depth * width;
+        faces.quad(
+            center - u - v,
+            center + u - v,
+            center + u + v,
+            center - u + v,
+            ink,
+        );
+        faces.stamp(center, Vec3::X, depth, allowed);
+    }
+
+    // A separate ivory pointer always means facing, including on blocked sites.
+    let arrow = [
+        Vec3::new(-0.4, 0., -0.245),
+        Vec3::new(0.4, 0., -0.245),
+        Vec3::new(0., 0., -0.68),
+    ];
+    let top = Vec3::Y * 0.105;
+    let [a, b, c] = arrow;
+    faces.tri(a + top, b + top, c + top, ink);
+    faces.tri(a + low, c + low, b + low, ink);
+    faces.quad(a + low, b + low, b + top, a + top, ink);
+    for (p, q) in [(b, c), (c, a)] {
+        faces.quad(p + low, q + low, q + top, p + top, ink);
+        // Keep the leading edges readable when the top is nearly edge-on.
+        let normal = (q - p).cross(Vec3::Y).normalize();
+        let left = p.lerp(q, 0.06) + normal * 0.004;
+        let right = p.lerp(q, 0.94) + normal * 0.004;
+        let bottom = Vec3::Y * 0.039;
+        let upper = Vec3::Y * 0.09;
+        faces.quad(
+            left + bottom,
+            right + bottom,
+            right + upper,
+            left + upper,
+            trim,
+        );
+    }
+    let l = Vec3::new(-0.3, 0., -0.282);
+    let r = Vec3::new(0.3, 0., -0.282);
+    let tip = Vec3::new(0., 0., -0.61);
+    let above = top + Vec3::Y * 0.004;
+    let below = low - Vec3::Y * 0.004;
+    faces.tri(l + above, r + above, tip + above, trim);
+    faces.tri(l + below, tip + below, r + below, trim);
+
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, faces.positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, faces.normals)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, faces.colors)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::render::mesh::VertexAttributeValues;
+
+    #[test]
+    fn marker_follows_the_resolved_position_and_horizontal_heading() {
+        let anchor = Vec3::new(4., 3.35, -1.);
+        for facing in [Vec3::NEG_Z, Vec3::X, Vec3::Z, Vec3::NEG_X] {
+            let t = transform(anchor, facing + Vec3::Y, 0.5);
+            assert_eq!(t.translation, anchor);
+            assert!((t.rotation * Vec3::NEG_Z).distance(facing) < 1e-5);
+            assert_eq!(t.scale, Vec3::splat(0.5));
+        }
+        let fallback = transform(anchor, Vec3::Y, 0.);
+        assert_eq!(fallback.scale, Vec3::ONE);
+        assert!((fallback.rotation * Vec3::NEG_Z).distance(Vec3::NEG_Z) < 1e-5);
+    }
+
+    #[test]
+    fn verdict_changes_geometry_and_keeps_the_pointer() {
+        assert!(material().unlit);
+        for allowed in [true, false] {
+            let marker = mesh(allowed);
+            let Some(VertexAttributeValues::Float32x3(points)) =
+                marker.attribute(Mesh::ATTRIBUTE_POSITION)
+            else {
+                panic!("Placement marker must have positions");
+            };
+            assert!(points.len() <= 3 * 180 && points.len().is_multiple_of(3));
+            assert!(points.iter().any(|p| p[2] < -0.65 && p[0] == 0.));
+            let center_filled = points
+                .iter()
+                .any(|p| p[1] > 0.345 && p[0] == 0. && p[2] == 0.);
+            assert_eq!(center_filled, !allowed);
+            for tri in points.as_chunks::<3>().0 {
+                let a = Vec3::from_array(tri[0]);
+                let b = Vec3::from_array(tri[1]);
+                let c = Vec3::from_array(tri[2]);
+                assert!((b - a).cross(c - a).length() > 1e-6);
+            }
+        }
+    }
+}
