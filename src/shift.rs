@@ -1,5 +1,11 @@
 //! Valley actions use the same camera, keyboard and fixed clock in a real game and MCP.
 mod interface;
+pub mod saves;
+mod workshop;
+use crate::{
+    install::Installations,
+    plant::{Plant, PlantPlugin},
+};
 
 use crate::{
     Player, Session,
@@ -7,11 +13,12 @@ use crate::{
     valley::{self, ResourceKind, Valley},
 };
 use bevy::prelude::*;
-use solfall_sim::{Factory, HZ, Item, Recipe};
+use solfall_sim::{HZ, Id, Item, Recipe};
 
 const REACH: f32 = 6.;
 const FULL: u32 = 1000;
 const PICK_USES: u32 = 192;
+const PAGE_SIZE: usize = 12;
 
 pub struct ShiftPlugin;
 
@@ -20,7 +27,17 @@ pub struct Gameplay;
 
 impl Plugin for ShiftPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Field>()
+        let mut plant = Plant::default();
+        plant.placeholders(false);
+        app.insert_resource(plant)
+            .add_plugins(PlantPlugin)
+            .init_resource::<Field>()
+            .add_systems(
+                PostUpdate,
+                cargo
+                    .before(bevy::transform::TransformSystem::TransformPropagate)
+                    .before(bevy::render::view::VisibilitySystems::CalculateBounds),
+            )
             .add_systems(PostStartup, interface::setup)
             .add_systems(
                 Update,
@@ -33,17 +50,24 @@ impl Plugin for ShiftPlugin {
     }
 }
 
+fn cargo(plant: Res<Plant>, mut models: solfall::cargo_models::CargoModels) {
+    models.sync(plant.cargo_poses());
+}
+
 #[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
 enum Target {
     #[default]
     Air,
     Resource(u32),
     River,
+    Station(Id),
 }
 
 #[derive(Resource)]
 pub struct Field {
-    factory: Factory,
+    pub works: Installations,
+    workshop: workshop::Workshop,
+    page: usize,
     food: u32,
     wear: u32,
     remainder: f64,
@@ -59,7 +83,9 @@ pub struct Field {
 impl Default for Field {
     fn default() -> Self {
         Self {
-            factory: Factory::default(),
+            works: default(),
+            workshop: default(),
+            page: 0,
             food: FULL,
             wear: 0,
             remainder: 0.,
@@ -81,19 +107,19 @@ impl Field {
 
     fn tell(&mut self, result: Result<String, String>) {
         self.message = result.unwrap_or_else(|reason| reason);
-        self.message_until = self.factory.ticks + u64::from(HZ) * 3;
+        self.message_until = self.works.factory.ticks + u64::from(HZ) * 3;
         self.revision += 1;
     }
 
     fn tick(&mut self, valley: &mut Valley, feet: Vec3, sprinting: bool) {
-        self.factory.tick();
-        let now = self.factory.ticks;
+        self.works.tick(valley);
+        let now = self.works.factory.ticks;
         if now.is_multiple_of(u64::from(HZ)) {
             if sprinting || now.is_multiple_of(2 * u64::from(HZ)) {
                 self.food = self.food.saturating_sub(1);
             }
             valley.regrow(now / u64::from(HZ), |p| {
-                feet.xz().distance_squared(p.xz()) < 2.25
+                feet.xz().distance_squared(p.xz()) < 2.25 || self.works.covers(p)
             });
         }
         if now == self.message_until {
@@ -107,7 +133,7 @@ impl Field {
             return Err("Already full".into());
         }
         for (item, refill) in [(Item::Berries, 160), (Item::Roots, 260)] {
-            if self.factory.inventory.take(item, 1) {
+            if self.works.factory.inventory.take(item, 1) {
                 self.food = (self.food + refill).min(FULL);
                 return Ok(format!(
                     "Ate {}   ·   {}% full",
@@ -120,12 +146,12 @@ impl Field {
     }
 
     fn craft(&mut self, recipe: Recipe) -> Result<String, String> {
-        self.factory.craft(recipe, 1)?;
+        self.works.factory.craft(recipe, 1)?;
         Ok(format!("Made  {}", recipe.output().0.name()))
     }
 
     fn water(&mut self) -> Result<String, String> {
-        let bag = &mut self.factory.inventory;
+        let bag = &mut self.works.factory.inventory;
         let capacity = bag.get(Item::Pail).saturating_mul(4);
         if capacity == 0 {
             return Err("A pail holds 4 L. Make one from three iron ingots.".into());
@@ -141,6 +167,7 @@ impl Field {
 
     fn take(&mut self, valley: &mut Valley, group: bool) -> Result<String, String> {
         let id = match self.target {
+            Target::Station(_) => return Err("Look beyond the equipment to gather".into()),
             Target::Air => return Err("Aim at a resource within six metres".into()),
             Target::River => return self.water(),
             Target::Resource(id) => id,
@@ -150,9 +177,9 @@ impl Field {
         let rock = node.kind.drillable() || (node.kind == ResourceKind::Stone && node.height > 0.5);
         let chip = node.kind == ResourceKind::Stone
             && rock
-            && self.factory.inventory.get(Item::Pick) == 0
+            && self.works.factory.inventory.get(Item::Pick) == 0
             && !group;
-        if rock && !chip && self.factory.inventory.get(Item::Pick) == 0 {
+        if rock && !chip && self.works.factory.inventory.get(Item::Pick) == 0 {
             return Err("Needs a stone pick. Open the pack with Tab.".into());
         }
         if group && self.food == 0 {
@@ -170,11 +197,11 @@ impl Field {
         } else {
             limit
         };
-        let count = valley.harvest(id, max, self.factory.ticks / u64::from(HZ));
+        let count = valley.harvest(id, max, self.works.factory.ticks / u64::from(HZ));
         if count == 0 {
             return Err("Deposit exhausted".into());
         }
-        let bag = &mut self.factory.inventory;
+        let bag = &mut self.works.factory.inventory;
         bag.add(item, count);
         self.food = self
             .food
@@ -198,25 +225,35 @@ impl Field {
     #[cfg(feature = "dev-mcp")]
     pub fn report(&self) -> serde_json::Value {
         let items: std::collections::BTreeMap<_, _> = self
+            .works
             .factory
             .inventory
             .iter()
             .map(|(k, v)| (k.name(), v))
             .collect();
-        serde_json::json!({"items":items,"food":self.food,"wear":self.wear,"ticks":self.factory.ticks,
-            "message":self.message,"target":match self.target {Target::Resource(id)=>Some(id),_=>None}})
+        serde_json::json!({"items":items,"food":self.food,"wear":self.wear,"ticks":self.works.factory.ticks,
+            "objective":interface::objective(self), "workshop":self.workshop.report(&self.works,self.target), "message":self.message,"target":match self.target {Target::Resource(id)=>Some(id),_=>None}})
     }
 }
 
-fn aim(player: &Player, valley: &Valley) -> Target {
+fn ray(player: &Player) -> (Vec3, Vec3) {
     let eye = player
         .prior
         .lerp(player.motion.feet, player.accumulator / crate::STEP)
         + EYE_HEIGHT * Vec3::Y;
     let forward =
         Quat::from_rotation_y(player.yaw) * Quat::from_rotation_x(player.pitch) * Vec3::NEG_Z;
-    if let Some(hit) = valley.pick(eye, forward, REACH) {
+    (eye, forward)
+}
+
+fn aim(player: &Player, valley: &Valley, works: &Installations) -> Target {
+    let (eye, forward) = ray(player);
+    let station = works.pick(eye, forward, REACH);
+    if let Some(hit) = valley.pick(eye, forward, station.map_or(REACH, |(_, d)| d)) {
         return Target::Resource(hit.id);
+    }
+    if let Some((id, _)) = station {
+        return Target::Station(id);
     }
     if forward.y < -0.001 {
         let dist = (valley::WATER_Y - eye.y) / forward.y;
@@ -235,6 +272,7 @@ fn play(
     time: Res<Time<Real>>,
     mut field: ResMut<Field>,
     mut valley: ResMut<Valley>,
+    mut plant: ResMut<Plant>,
 ) {
     if session.paused || session.pack || !keys.pressed(KeyCode::KeyE) {
         field.next_take = None;
@@ -248,6 +286,7 @@ fn play(
         f.message_in_pack = false;
         f.revision += 1;
     }
+    let before = f.works.factory.ticks;
     f.remainder += time.delta_secs_f64().min(0.25) * f64::from(HZ);
     while f.remainder >= 1. {
         f.tick(
@@ -257,10 +296,18 @@ fn play(
         );
         f.remainder -= 1.;
     }
+    if before != f.works.factory.ticks {
+        f.works.sync(&mut plant);
+        if (matches!(f.target, Target::Station(_)) && f.works.factory.ticks / 3 != before / 3)
+            || (!f.works.factory.stations.is_empty() && f.works.factory.ticks / 10 != before / 10)
+        {
+            f.revision += 1;
+        }
+    }
     let target = if session.pack {
         Target::Air
     } else {
-        aim(&player, &valley)
+        aim(&player, &valley, &f.works)
     };
     if f.target != target {
         f.target = target;
@@ -272,6 +319,33 @@ fn play(
         f.revision += 1;
     }
     use KeyCode::*;
+    if session.pack {
+        plant.preview(None);
+        plant.preview_link(None);
+        let pages = f
+            .works
+            .factory
+            .inventory
+            .iter()
+            .count()
+            .div_ceil(PAGE_SIZE)
+            .max(1);
+        f.page = f.page.min(pages - 1);
+        if keys.any_just_pressed([BracketLeft, BracketRight]) {
+            f.page = (f.page
+                + if keys.just_pressed(BracketLeft) {
+                    pages - 1
+                } else {
+                    1
+                })
+                % pages;
+            f.revision += 1;
+        }
+    }
+    if !session.pack && f.handle_workshop(&keys, &player, &mut valley, &mut plant) {
+        f.next_take = None;
+        return;
+    }
     let clicked = f.action.take();
     let outcome = if keys.just_pressed(KeyC) {
         f.eat()
@@ -287,9 +361,9 @@ fn play(
         f.craft(recipe)
     } else if keys.just_pressed(KeyG)
         || keys.just_pressed(KeyE)
-        || (target != Target::Air && f.next_take.is_some_and(|due| f.factory.ticks >= due))
+        || (target != Target::Air && f.next_take.is_some_and(|due| f.works.factory.ticks >= due))
     {
-        f.next_take = keys.pressed(KeyE).then_some(f.factory.ticks + 7);
+        f.next_take = keys.pressed(KeyE).then_some(f.works.factory.ticks + 7);
         f.take(&mut valley, keys.just_pressed(KeyG))
     } else {
         return;
@@ -319,15 +393,15 @@ mod tests {
             target: Target::Resource(id),
             ..default()
         };
-        f.factory.inventory.add(Item::Wood, 2);
-        f.factory.inventory.add(Item::Fiber, 1);
+        f.works.factory.inventory.add(Item::Wood, 2);
+        f.works.factory.inventory.add(Item::Fiber, 1);
         assert!(f.take(&mut v, true).is_err());
         for _ in 0..3 {
             f.take(&mut v, false).unwrap();
         }
         assert_eq!(f.wear, 0);
         f.craft(Recipe::Pick).unwrap();
-        assert_eq!(f.factory.inventory.get(Item::Pick), 1);
+        assert_eq!(f.works.factory.inventory.get(Item::Pick), 1);
     }
 
     #[test]
@@ -349,15 +423,15 @@ mod tests {
         for _ in 0..3 {
             f.take(&mut v, true).unwrap();
         }
-        assert_eq!(f.factory.inventory.get(Item::RawCopper), 192);
+        assert_eq!(f.works.factory.inventory.get(Item::RawCopper), 192);
         assert_eq!(v.remaining(copper), 7008);
-        assert_eq!(f.factory.inventory.get(Item::Pick), 0);
+        assert_eq!(f.works.factory.inventory.get(Item::Pick), 0);
         f.food = 0;
         f.target = Target::Resource(v.nearest(ResourceKind::Berries, Vec3::ZERO).unwrap().id);
         assert!(!f.can_sprint() && f.take(&mut v, true).is_err());
         f.take(&mut v, false).unwrap();
         f.eat().unwrap();
         assert!(f.can_sprint());
-        f.factory.validate().unwrap();
+        f.works.factory.validate().unwrap();
     }
 }

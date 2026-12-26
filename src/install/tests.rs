@@ -1,0 +1,472 @@
+use super::*;
+use crate::{motion::Motion, valley::ResourceKind};
+use solfall_sim::{Item, LinkKind, StationKind::*, Study};
+
+fn p(x: f32, z: f32) -> Vec3 {
+    Vec3::new(x, valley::height(x, z), z)
+}
+
+fn area(feet: Vec3) -> Area<'static> {
+    Area {
+        feet,
+        ground: &|q| valley::height(q.x, q.z),
+        blocked: &|_| false,
+    }
+}
+
+fn rig() -> Installations {
+    // Full catalogs are exercised separately by solfall_sim::first_shift.
+    let mut rig = Installations::default();
+    for &i in Item::ALL {
+        rig.factory.inventory.add(i, 1000);
+    }
+    rig.factory.progress.studies.extend(Study::ALL);
+    rig.factory.progress.copper_trial = true;
+    rig.factory.progress.electric_plates = 1;
+    rig
+}
+
+fn place(i: &mut Installations, v: &mut Valley, k: StationKind, base: Vec3, t: u8) -> Id {
+    let a = area(base + Vec3::Z * 3.);
+    let (ghost, check) = i.preview(v, a, k, base, t);
+    assert!(ghost.valid, "{k:?} at {base}: {check:?}");
+    assert!(check.is_ok());
+    i.place(v, a, k, base, t).unwrap()
+}
+
+#[test]
+fn snap_turn_reach_and_pick_use_physical_dimensions() {
+    let mut v = Valley::new(0);
+    let mut i = rig();
+    let base = p(-8., 0.);
+    let id = place(&mut i, &mut v, Workbench, base + Vec3::new(0.4, 0., 0.6), 5);
+    assert_eq!(i.pose(id), Some((base, 1)));
+    let eye = base + Vec3::new(0., 1., -4.);
+    let (picked, d) = i.pick(eye, Vec3::Z, 5.).unwrap();
+    assert_eq!(picked, id);
+    assert!((d - 3.06).abs() < 0.001);
+    assert!(i.pick(eye, Vec3::Z, 3.).is_none());
+    assert!(i.pick(eye, Vec3::ZERO, 5.).is_none());
+    assert!(i.pick(eye, Vec3::NAN, 5.).is_none());
+    assert!(i.pick(eye - Vec3::Z * 5., Vec3::Z, 50.).is_none());
+    assert!(i.dismantle(&mut v, base + 100. * Vec3::X, id).is_err());
+    let mut obstacles = Vec::new();
+    i.blocks(&mut obstacles);
+    assert_eq!(obstacles.len(), 1);
+    assert_eq!(obstacles[0].min, plant::hitbox(Workbench, base, 1).min);
+    assert!(i.blocked(Block::new(base + Vec3::Y, Vec3::ONE)));
+    assert!(i.covers(base));
+    i.dismantle(&mut v, base + 3. * Vec3::Z, id).unwrap();
+    assert!(!i.covers(base));
+    assert!(i.turns.is_empty() && i.levels.is_empty());
+    assert_eq!(i.factory.inventory, rig().factory.inventory);
+}
+
+#[test]
+fn valid_preview_goes_stale_without_spending_and_shore_is_required() {
+    let mut v = Valley::new(0);
+    let mut i = rig();
+    let base = p(-10., 0.);
+    let a = area(base + 3. * Vec3::Z);
+    assert!(i.preview(&v, a, Hearth, base, 0).0.valid);
+    let obstructed = Area {
+        blocked: &|_| true,
+        ..a
+    };
+    assert!(i.place(&mut v, obstructed, Hearth, base, 0).is_err());
+    assert!(i.place(&mut v, area(base), Hearth, base, 0).is_err());
+    for bad in [Vec3::NAN, p(502., 0.), p(24., 0.), p(0., -4.)] {
+        assert!(
+            i.place(&mut v, area(bad + 3. * Vec3::Z), Hearth, bad, 0)
+                .is_err()
+        );
+    }
+    assert!(i.place(&mut v, a, Intake, base, 0).is_err());
+    assert_eq!(i, rig());
+    let mut intakes = 0;
+    for x in (12..=20).step_by(2) {
+        let base = p(x as f32, 0.);
+        if i.place(&mut v, area(base - Vec3::Z * 3.), Intake, base, 0)
+            .is_ok()
+        {
+            intakes += 1;
+        }
+    }
+    assert!(intakes > 0);
+    i.validate(&mut v, a).unwrap();
+}
+
+#[test]
+fn deck_support_and_upgraded_height_rechecked() {
+    let mut v = Valley::new(0);
+    let mut i = rig();
+    let deck = Vec3::new(-16., 2., 0.);
+    let a = Area {
+        ground: &|_| 2.,
+        ..area(deck + Vec3::Z * 3.)
+    };
+    let id = i.place(&mut v, a, Hearth, deck, 1).unwrap();
+    assert_eq!(i.pose(id), Some((deck, 1)));
+    let low_roof = Area {
+        blocked: &|b| b.max.y > 4.,
+        ..a
+    };
+    let before = i.clone();
+    assert!(i.upgrade(&v, low_roof, id, Boiler).is_err());
+    assert_eq!(i, before);
+    assert!(i.validate(&mut v, area(a.feet)).is_err());
+    i.upgrade(&v, a, id, Boiler).unwrap();
+    i.validate(&mut v, a).unwrap();
+    assert_eq!(i.factory.stations[&id].kind, Boiler);
+    assert_eq!(i.factory.inventory.get(Item::Bronze), 994);
+    assert_eq!(i.factory.inventory.get(Item::Stone), 992);
+    i.dismantle(&mut v, a.feet, id).unwrap();
+    assert_eq!(i.factory.inventory, rig().factory.inventory);
+}
+
+#[test]
+fn each_layout_claims_its_actual_seam_once_across_edits_and_load() {
+    for layout in 0..=2 {
+        let mut v = Valley::new(layout);
+        let mut i = rig();
+        for k in [
+            ResourceKind::Copper,
+            ResourceKind::Iron,
+            ResourceKind::Tin,
+            ResourceKind::Coal,
+        ] {
+            let node = *v.nearest(k, Vec3::ZERO).unwrap();
+            assert_eq!(v.harvest(node.id, 7, 0), 7);
+            let id = place(&mut i, &mut v, Drill, node.position, layout);
+            assert_eq!(i.deposits[&id], node.id);
+            assert_eq!(
+                i.factory.stations[&id].deposit,
+                Some((k.item(), node.capacity - 7))
+            );
+            assert!(v.drill_site(node.position.x, node.position.z).is_none());
+        }
+        let a = area(p(-12., 0.));
+        let mut restored = Valley::restore(layout, v.state().clone()).unwrap();
+        let mut bad = i.clone();
+        let drill = *bad.deposits.keys().next().unwrap();
+        let seam = bad.deposits[&drill];
+        let n = *v.node(seam).unwrap();
+        bad.factory.set_deposit(drill, n.kind.item(), 0).unwrap();
+        assert!(bad.validate(&mut restored, a).is_err());
+        assert_eq!(
+            restored.drill_site(n.position.x, n.position.z).unwrap().id,
+            seam
+        );
+        i.validate(&mut restored, a).unwrap();
+        assert!(restored.drill_site(n.position.x, n.position.z).is_none());
+        i.dismantle(&mut restored, n.position + Vec3::Z * 3., drill)
+            .unwrap();
+        assert_eq!(
+            restored.drill_site(n.position.x, n.position.z).unwrap().id,
+            seam
+        );
+        assert_eq!(restored.remaining(seam), n.capacity - 7);
+    }
+}
+
+#[test]
+fn delivery_to_a_drill_consumes_existing_world_stock_only_on_completion() {
+    let mut v = Valley::new(0);
+    let mut i = rig();
+    let ore = *v.nearest(ResourceKind::Copper, Vec3::ZERO).unwrap();
+    v.harvest(ore.id, ore.capacity - 2, 0);
+    place(&mut i, &mut v, Workbench, p(-14., -6.), 0);
+    let boiler = place(&mut i, &mut v, Boiler, p(-8., -10.), 0);
+    let turbine = place(&mut i, &mut v, Turbine, p(-8., -12.), 1);
+    let drill = place(&mut i, &mut v, Drill, ore.position, 2);
+    let a = area(p(-11., -12.));
+    i.connect(&v, a, boiler, turbine, LinkKind::Steam).unwrap();
+    i.connect(&v, a, turbine, drill, LinkKind::Power).unwrap();
+    i.factory.insert(boiler, Item::Water, 1).unwrap();
+    i.factory.insert(boiler, Item::Coal, 1).unwrap();
+    for _ in 0..125 * HZ - 1 {
+        i.tick(&mut v);
+    }
+    assert_eq!(v.remaining(ore.id), 2);
+    i.tick(&mut v);
+    assert_eq!(v.remaining(ore.id), 1);
+    assert_eq!(i.factory.stations[&drill].output.get(Item::RawCopper), 1);
+    i.validate(&mut v, a).unwrap();
+    for _ in 0..10 * HZ {
+        i.tick(&mut v);
+    }
+    assert_eq!(v.remaining(ore.id), 0);
+    assert_eq!(i.factory.stations[&drill].output.get(Item::RawCopper), 2);
+    i.validate(&mut v, a).unwrap();
+    i.dismantle(&mut v, a.feet, drill).unwrap();
+    assert!(v.drill_site(ore.position.x, ore.position.z).is_none());
+    assert_eq!(i.factory.inventory.get(Item::RawCopper), 1002);
+}
+
+#[test]
+fn all_adjacent_turns_use_the_rendered_socket_pair() {
+    let mut v = Valley::new(0);
+    for t1 in 0..4 {
+        for t2 in 0..4 {
+            let mut i = rig();
+            let a = place(&mut i, &mut v, Crate, p(-10., 0.), t1);
+            let b = place(&mut i, &mut v, Merger, p(-8., 0.), t2);
+            i.connect(&v, area(p(-8., 3.)), a, b, LinkKind::Belt)
+                .unwrap();
+            let mut render = Plant::default();
+            i.sync(&mut render);
+            let (start, end) = render.endpoints(a, b, LinkKind::Belt).unwrap();
+            let run = i.runs().next().unwrap();
+            assert_eq!((run.a, run.b), (start, end));
+            assert_eq!(i.factory.links[0].sections, 1);
+        }
+    }
+}
+
+#[test]
+fn route_and_station_mutually_interlock_and_belt_can_be_jumped() {
+    let mut v = Valley::new(0);
+    let mut i = rig();
+    let a = place(&mut i, &mut v, Crate, p(-14., 0.), 0);
+    let b = place(&mut i, &mut v, Crate, p(-6., 0.), 0);
+    let mid = p(-10., 0.);
+    let area = area(mid + 3. * Vec3::Z);
+    let obstruction = place(&mut i, &mut v, Hearth, mid, 0);
+    let before = i.clone();
+    assert!(i.connect(&v, area, a, b, LinkKind::Belt).is_err());
+    assert_eq!(i, before);
+    i.dismantle(&mut v, area.feet, obstruction).unwrap();
+    let wall = Area {
+        blocked: &|b| b.min.x < -10. && b.max.x > -10.,
+        ..area
+    };
+    assert!(i.connect(&v, wall, a, b, LinkKind::Belt).is_err());
+    i.connect(&v, area, a, b, LinkKind::Belt).unwrap();
+    assert!(i.validate(&mut v, wall).is_err());
+    i.validate(&mut v, area).unwrap();
+    assert!(i.place(&mut v, area, Hearth, mid, 0).is_err());
+    let mut blocks = Vec::new();
+    i.blocks(&mut blocks);
+    let mut player = Motion::new(mid - 1.35 * Vec3::Z);
+    for _ in 0..40 {
+        player.step(1. / 60., Vec3::Z, false, false, &blocks);
+    }
+    assert!(player.feet.z < -0.5);
+    player = Motion::new(mid - 1.35 * Vec3::Z);
+    for t in 0..50 {
+        player.step(1. / 60., Vec3::Z, false, t == 0, &blocks);
+    }
+    assert!(player.feet.z > 1.0);
+    i.disconnect(area.feet, a, b, LinkKind::Belt).unwrap();
+    assert_eq!(i.factory.inventory.get(Item::Belt), 1000);
+    i.place(&mut v, area, Hearth, mid, 0).unwrap();
+}
+
+#[test]
+fn diagonal_belt_clearance_matches_wall_placement_and_reload() {
+    let mut v = Valley::new(0);
+    let mut i = rig();
+    let a = place(&mut i, &mut v, Crate, p(-14., 0.), 0);
+    let b = place(&mut i, &mut v, Crate, p(-12., 4.), 0);
+    let area = area(p(-10., 4.));
+    i.connect(&v, area, a, b, LinkKind::Belt).unwrap();
+    let wall = Block::new(Vec3::new(-14., 1.91, 3.), Vec3::new(2., 3.82, 0.18));
+    let blocked = |other| overlap(wall, other);
+    let with_wall = Area {
+        blocked: &blocked,
+        ..area
+    };
+    assert_eq!(i.blocked(wall), i.validate(&mut v, with_wall).is_err());
+    assert!(i.blocked(wall));
+    i.validate(&mut v, area).unwrap();
+}
+
+#[test]
+fn crossing_inclines_give_the_same_result_in_either_install_order() {
+    let mut v = Valley::new(0);
+    let mut i = rig();
+    let decks = Area {
+        ground: &|q| q.y,
+        ..area(p(-24., -1.))
+    };
+    let ids = [
+        (-22., 0., 0.),
+        (-18., 2., 0.),
+        (-20., 0., -4.),
+        (-20., 3., 2.),
+    ]
+    .map(|(x, y, z)| {
+        let base = Vec3::new(x, y, z);
+        i.place(
+            &mut v,
+            Area {
+                feet: base + 3. * Vec3::Z,
+                ..decks
+            },
+            Crate,
+            base,
+            0,
+        )
+        .unwrap()
+    });
+    let mut results = vec![];
+    for [a, b, c, d] in [ids, [ids[2], ids[3], ids[0], ids[1]]] {
+        let mut test = i.clone();
+        let mut link = |x, y| {
+            test.connect(
+                &v,
+                Area {
+                    feet: p(-16., -1.),
+                    ..decks
+                },
+                x,
+                y,
+                LinkKind::Belt,
+            )
+        };
+        link(a, b).unwrap();
+        results.push(link(c, d).is_ok());
+        test.validate(&mut v, decks).unwrap();
+    }
+    assert_eq!(results[0], results[1]);
+}
+
+#[test]
+fn long_service_branch_crosses_the_bank_and_stays_walk_through() {
+    let mut v = Valley::new(0);
+    let mut i = rig();
+    place(&mut i, &mut v, Workbench, p(-8., 0.), 0);
+    let b = place(&mut i, &mut v, Boiler, p(0., 0.), 0);
+    let intake = place(&mut i, &mut v, Intake, p(16., 0.), 0);
+    let a = area(p(2., 0.));
+    i.connect(&v, a, intake, b, LinkKind::Water).unwrap();
+    i.tick(&mut v);
+    assert!(i.factory.progress.shore_water);
+    let mut blocks = Vec::new();
+    i.blocks(&mut blocks);
+    assert_eq!(blocks.len(), 3);
+    i.validate(&mut v, a).unwrap();
+    let mut plant = Plant::default();
+    i.sync(&mut plant);
+    let run = i.runs().next().unwrap();
+    assert_eq!(
+        (run.a, run.b),
+        plant.endpoints(intake, b, LinkKind::Water).unwrap()
+    );
+    let post = i.runs().next().unwrap().parts().last().unwrap();
+    assert!(i.blocked(Block::new(
+        (post.min + post.max).with_y(0.1) * 0.5,
+        Vec3::splat(0.08)
+    )));
+}
+
+#[test]
+fn terrace_starter_opens_after_the_nearby_berry_bush_is_harvested() {
+    let mut i = Installations::default();
+    let mut v = Valley::new(0);
+    for (item, n) in [
+        (Item::Wood, 4),
+        (Item::Stone, 8),
+        (Item::RawCopper, 1),
+        (Item::Coal, 1),
+    ] {
+        i.factory.inventory.add(item, n);
+    }
+    let a = area(Vec3::ZERO);
+    let workbench = i.place(&mut v, a, Workbench, p(-4., 0.), 1).unwrap();
+    assert!(i.preview(&v, a, Hearth, p(-4., 2.), 1).0.valid);
+    assert!(
+        i.preview(&v, a, Hearth, p(-4., -2.), 1)
+            .1
+            .unwrap_err()
+            .contains("Berries")
+    );
+    let berry = *v.nearest(ResourceKind::Berries, Vec3::ZERO).unwrap();
+    v.harvest(berry.id, berry.capacity, 0);
+    let hearth = i.place(&mut v, a, Hearth, p(-4., -2.), 1).unwrap();
+    assert_eq!(i.turns[&workbench], 1);
+    assert_eq!(i.turns[&hearth], 1);
+    i.factory.auto_feed(hearth).unwrap();
+    for _ in 0..5 * HZ {
+        i.tick(&mut v);
+    }
+    i.factory.collect(hearth).unwrap();
+    assert_eq!(i.factory.inventory.get(Item::Copper), 1);
+    v.regrow(600, |pos| i.covers(pos));
+    assert_eq!(v.remaining(berry.id), 0);
+    let side = i.bounds(workbench).unwrap().max.x + crate::motion::RADIUS;
+    i.validate(&mut v, area(Vec3::X * side)).unwrap();
+}
+
+#[test]
+fn nearby_query_matches_full_belt_and_station_geometry_on_long_spans() {
+    for (a, b) in [
+        ((-42., 4.), (-6., 4.)),
+        ((-14., 12.), (-22., -8.)),
+        ((-26., -8.), (-8., 10.)),
+    ] {
+        let mut i = rig();
+        let mut v = Valley::new(0);
+        let from = place(&mut i, &mut v, Crate, p(a.0, a.1), 1);
+        let to = place(&mut i, &mut v, Crate, p(b.0, b.1), 2);
+        // Compare collision queries independently of any flora along the run.
+        i.factory.connect(from, to, LinkKind::Belt).unwrap();
+        let mut all = Vec::new();
+        i.blocks(&mut all);
+        for j in 0..20 {
+            let feet = p(a.0, a.1).lerp(p(b.0, b.1), j as f32 / 19.);
+            let mut local = Vec::new();
+            i.nearby_blocks(feet, &mut local);
+            let query = Block::new(feet + Vec3::Y, Vec3::new(6., 10., 6.));
+            let key = |b: &Block| (b.min, b.max);
+            let expected: Vec<_> = all
+                .iter()
+                .filter(|&&b| overlap(query, b))
+                .map(key)
+                .collect();
+            assert_eq!(local.iter().map(key).collect::<Vec<_>>(), expected);
+        }
+    }
+}
+
+#[test]
+fn a_return_belt_needs_a_different_physical_path() {
+    let mut v = Valley::new(0);
+    let mut i = rig();
+    let a = place(&mut i, &mut v, Crate, p(-10., 0.), 0);
+    let b = place(&mut i, &mut v, Crate, p(-8., 0.), 1);
+    let area = area(p(-8., 3.));
+    i.connect(&v, area, a, b, LinkKind::Belt).unwrap();
+    let before = i.clone();
+    assert!(i.can_connect(&v, area, b, a, LinkKind::Belt).is_err());
+    assert!(i.connect(&v, area, b, a, LinkKind::Belt).is_err());
+    assert_eq!(i, before);
+    i.validate(&mut v, area).unwrap();
+
+    let mut corrupt = i.clone();
+    corrupt.factory.connect(b, a, LinkKind::Belt).unwrap();
+    assert!(corrupt.validate(&mut v, area).is_err());
+    i.disconnect(area.feet, a, b, LinkKind::Belt).unwrap();
+    i.connect(&v, area, b, a, LinkKind::Belt).unwrap();
+    i.validate(&mut v, area).unwrap();
+}
+
+#[test]
+fn near_contact_wall_matches_construction_tolerance_on_reload() {
+    let mut v = Valley::new(0);
+    let mut i = rig();
+    let a = place(&mut i, &mut v, Crate, p(-46., -8.), 0);
+    let b = place(&mut i, &mut v, Crate, p(-28., 14.), 0);
+    let area = area(p(-26., 14.));
+    i.connect(&v, area, a, b, LinkKind::Belt).unwrap();
+    let wall = Block::new(Vec3::new(-42., 1.91, -1.), Vec3::new(2., 3.82, 0.18));
+    let blocked =
+        |other: Block| (wall.max.min(other.max) - wall.min.max(other.min)).min_element() > 0.0001;
+    let with_wall = Area {
+        blocked: &blocked,
+        ..area
+    };
+    assert!(i.validate(&mut v, with_wall).is_err());
+    assert!(i.blocked(wall));
+    i.validate(&mut v, area).unwrap();
+}

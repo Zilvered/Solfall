@@ -1,15 +1,18 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
-//! Solfall • Workshop Yard. The scene is self-contained, including the test overlay.
+//! Solfall • First Shift. The original movement yard remains available with --yard.
 mod backdrop;
+pub mod checkpoint;
 mod hud;
 #[cfg(test)]
 mod input_tests;
+pub mod install;
 mod look;
 mod machines;
 #[cfg(feature = "dev-mcp")]
 mod mcp;
 mod motion;
 mod occlusion;
+pub mod plant;
 mod platform;
 mod playtest;
 mod shift;
@@ -28,7 +31,7 @@ use bevy::{
 };
 use motion::{EYE_HEIGHT, Motion};
 use yard::{SPAWN, Walls};
-const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "c");
+const VERSION: &str = "0.0.2a";
 const FONT_REGULAR: &[u8] = include_bytes!("../assets/fonts/Lato-Regular.ttf");
 const FONT_BOLD: &[u8] = include_bytes!("../assets/fonts/Lato-Bold.ttf");
 const STEP: f32 = 1. / 60.;
@@ -209,7 +212,7 @@ struct PlayerInput<'w, 's> {
     focus: EventReader<'w, 's, bevy::window::WindowFocused>,
     virtual_grab: Local<'s, CursorGrabMode>,
     valley: Option<Res<'w, valley::Valley>>,
-    field: Option<Res<'w, shift::Field>>,
+    field: Option<ResMut<'w, shift::Field>>,
     nearby: Local<'s, Vec<motion::Block>>,
 }
 
@@ -234,12 +237,22 @@ fn controls(
         s.pack = false;
         s.paused = true;
     } else {
+        let cancel_tool = !s.paused
+            && !s.pack
+            && keys.just_pressed(Escape)
+            && input
+                .field
+                .as_deref_mut()
+                .is_some_and(shift::Field::cancel_tool);
         if s.pack && keys.just_pressed(Escape) {
             s.pack = false;
-        } else if keys.just_pressed(Escape) {
+        } else if keys.just_pressed(Escape) && !cancel_tool {
             s.paused = !s.paused;
         } else if !s.paused && input.field.is_some() && keys.just_pressed(Tab) {
             s.pack = !s.pack;
+            if let Some(f) = input.field.as_deref_mut() {
+                f.cancel_tool();
+            }
         }
         if keys.just_pressed(F3) {
             s.debug = !s.debug;
@@ -314,6 +327,9 @@ fn controls(
     if let Some(region) = input.valley.as_deref() {
         input.nearby.clear();
         region.blocks(p.motion.feet, 2., &mut input.nearby);
+        if let Some(f) = input.field.as_deref() {
+            f.works.nearby_blocks(p.motion.feet, &mut input.nearby);
+        }
         p.walk_valley(dt, dir, sprint, jump, &input.nearby);
     } else {
         p.advance(dt, dir, sprint, jump, &walls.0);
@@ -355,10 +371,12 @@ fn main() -> AppExit {
     let tour = (demo || valley_review) && !remote && !yard_review && !record;
     let layout = if tour {
         Some(layout.unwrap_or(0))
-    } else if record || yard_review {
+    } else if record || yard_review || std::env::args().any(|v| v == "--yard") {
         None
-    } else {
+    } else if remote {
         layout
+    } else {
+        Some(layout.unwrap_or(0))
     };
     let site = if layout.is_some() {
         "River Valley"
@@ -406,6 +424,7 @@ fn main() -> AppExit {
             .insert_resource(Player::in_valley());
         if !tour {
             app.add_plugins(shift::ShiftPlugin);
+            shift::saves::install(&mut app, n, test);
         }
     } else {
         app.add_systems(Startup, yard::setup);

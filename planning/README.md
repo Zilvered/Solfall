@@ -1,10 +1,10 @@
 # Project status
 
-**Phase** — Gathering and hand tools are playable in the valley. Local binaries stay out of Git.
+**Phase** — First Shift 0.0.2a opens in the valley with playable gathering, workshop controls and local saves. Local binaries stay out of Git.
 
 ## Immediate milestone
 
-[The Workshop Yard](prototype-0.0.1.md) remains the movement and rendering test scene. The [river valley preview](../README.md#run-the-game) adds three resource layouts, an empty starting pack, food and hand tools. Machine placement, construction and saving the live session are the next integrations.
+[The Workshop Yard](prototype-0.0.1.md) remains the movement and rendering test scene. The [river valley](../README.md#run-the-game) has three resource layouts, an empty starting pack, food, hand tools and a working [first workshop](../README.md#first-workshop). Use [local saves](../README.md#saving-a-shift) to continue. The live opening test reaches copper production. The full six-coil order still needs a complete in-game playthrough.
 
 ## First Early Access release
 

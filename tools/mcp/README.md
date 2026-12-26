@@ -38,6 +38,10 @@ Each run uses its own directory in `captures/mcp-*`. It saves `yard.json` with t
 
 For a valley check, run `node tools/mcp/valley.mjs 0` and repeat with 1 and 2. Each run checks the nearest copper vein, crosses the mill site, jumps, resets, wades through the shallow ford and reaches the east bank. Compare the start, water and pause screenshots with the recorded positions in `valley.json`.
 
+## First production and saves
+
+Run `node tools/mcp/gather.mjs` to check the empty pack, hand tools, movement, eating and a copper trip. Run `node tools/mcp/mill.mjs` to mine copper and coal, place a workbench, craft planks and paper, dismantle and replace the bench, then build and run a hearth. The test pauses a batch, saves to the private test slot, dismantles the machine and reloads before finishing and collecting an ingot. The private `mill.json` contains the executable hash, inventory, station and save checkpoints. Inspect the sibling PNGs to compare the placement preview, missing-input state, running rate and completed output.
+
 ## Temporary workshop setup
 
 Run `node tools/mcp/field-kit.mjs 0` with the development build above. Repeat with `1` or `2` for the other valleys. The player starts empty, gathers supplies, crafts two picks and a hammer, then brings back 64 each of copper ore, coal, iron ore and tin ore. Run `node tools/mcp/field-kit.mjs recovery` to break the last pick, chip stone by hand, make a replacement and check that its last batch stops at 63 ore. Each replay records `field-kit.json` and screenshots under its own capture directory.

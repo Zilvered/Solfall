@@ -136,7 +136,7 @@ impl Node {
             || (self.kind == ResourceKind::Stone && self.height > 0.5)
     }
 
-    fn block(&self) -> Block {
+    pub(crate) fn block(&self) -> Block {
         let r = self.radius * 0.82;
         Block {
             min: self.position - Vec3::new(r, 0.4, r),
