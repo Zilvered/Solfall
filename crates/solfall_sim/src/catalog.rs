@@ -1,0 +1,294 @@
+//! Single source of truth for recipe, construction and study previews.
+use serde::{Deserialize, Serialize};
+
+pub type Bill = &'static [(Item, u32)];
+
+macro_rules! choices {
+    ($name:ident, $($variant:ident => $label:literal),+ $(,)?) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        pub enum $name { $($variant),+ }
+        impl $name {
+            pub const ALL: &'static [Self] = &[$(Self::$variant),+];
+            pub const fn name(self) -> &'static str {
+                match self { $(Self::$variant => $label),+ }
+            }
+        }
+    }
+}
+
+choices! { Item,
+    Wood => "Wood", Fiber => "Fiber", Resin => "Resin", Stone => "Stone",
+    Clay => "Clay", Sand => "Sand", Coal => "Coal", RawCopper => "Copper ore",
+    RawTin => "Tin ore", RawIron => "Iron ore", Water => "Water (L)",
+    Berries => "Berries", Roots => "Roots", Pick => "Stone pick", Hammer => "Hammer",
+    Pail => "Water pail", Plank => "Plank", Paper => "Paper", Charcoal => "Charcoal",
+    Copper => "Copper", Tin => "Tin", Iron => "Iron", BronzeBlend => "Bronze blend",
+    Bronze => "Bronze", Pipe => "Bronze pipe", CrushedCopper => "Crushed copper",
+    CoalDust => "Coal dust", RedSample => "Mechanical sample", Firebrick => "Firebrick",
+    Steel => "Steel", SteelPlate => "Steel plate", SteelRod => "Steel rod",
+    CopperWire => "Copper wire", TinWire => "Tin wire", TinCable => "Tin cable",
+    CopperCable => "Copper cable", Glass => "Glass", GlassPane => "Glass pane",
+    Graphite => "Graphite", MagneticRod => "Magnetic rod", Resistor => "Resistor",
+    Board => "Board", Circuit => "Basic circuit", Motor => "Motor", Piston => "Piston",
+    Hull => "LV hull", Rotor => "Rotor", GreenSample => "Electrical sample",
+    Belt => "Belt section", DrillHead => "Drill head", Coil => "Instrument coil"
+}
+
+choices! { Study,
+    BasicMechanics => "Basic Mechanics", Metalworking => "Metalworking",
+    PrimitiveMetallurgy => "Primitive Metallurgy", ElectricalTheory => "Electrical Theory",
+    MaterialHandling => "Material Handling", PoweredExtraction => "Powered Extraction",
+    AutomatedAssembly => "Automated Assembly"
+}
+
+impl Study {
+    pub const fn cost(self) -> Bill {
+        use Item::*;
+        match self {
+            Self::BasicMechanics => &[(RedSample, 2)],
+            Self::Metalworking => &[(RedSample, 4)],
+            Self::PrimitiveMetallurgy => &[(RedSample, 6)],
+            Self::ElectricalTheory => &[(RedSample, 8)],
+            _ => &[(RedSample, 4), (GreenSample, 4)],
+        }
+    }
+    pub const fn seconds(self) -> u32 {
+        match self {
+            Self::BasicMechanics => 15,
+            Self::Metalworking => 30,
+            Self::PrimitiveMetallurgy => 45,
+            _ => 60,
+        }
+    }
+    pub const fn requires(self) -> &'static [Study] {
+        use Study::*;
+        match self {
+            BasicMechanics => &[],
+            Metalworking | PrimitiveMetallurgy => &[BasicMechanics],
+            ElectricalTheory => &[Metalworking, PrimitiveMetallurgy],
+            MaterialHandling => &[ElectricalTheory],
+            PoweredExtraction | AutomatedAssembly => &[MaterialHandling],
+        }
+    }
+    pub const fn unlocks(self) -> &'static str {
+        match self {
+            Self::BasicMechanics => "Steam hammer and shore intake",
+            Self::Metalworking => "Wiremill, cables and glass cutting",
+            Self::PrimitiveMetallurgy => "Firebrick furnace, steel, rods and plates",
+            Self::ElectricalTheory => "Circuits, turbine, bender and electrical samples",
+            Self::MaterialHandling => "Conveyors, junctions and automatic ports",
+            Self::PoweredExtraction => "LV drill and drill heads",
+            Self::AutomatedAssembly => "LV assembler and instrument order",
+        }
+    }
+}
+
+choices! { StationKind,
+    Workbench => "Workbench", Hearth => "Hearth", Boiler => "Boiler",
+    Crusher => "Steam crusher", ResearchBench => "Research bench",
+    ForgeHammer => "Steam hammer", Wiremill => "Steam wiremill",
+    FirebrickFurnace => "Firebrick furnace", Turbine => "LV turbine",
+    Bender => "LV bender", Drill => "LV drill", Assembler => "LV assembler",
+    Intake => "Shore intake", Crate => "Storage crate",
+    Splitter => "Belt splitter", Merger => "Belt merger"
+}
+
+choices! { LinkKind, Belt => "Belt", Water => "Water pipe", Steam => "Steam pipe", Power => "LV cable" }
+
+impl LinkKind {
+    pub const ALL_SERVICES: &'static [Self] = &[Self::Water, Self::Steam, Self::Power, Self::Belt];
+    pub const fn item(self) -> Item {
+        match self {
+            Self::Belt => Item::Belt,
+            Self::Water | Self::Steam => Item::Pipe,
+            Self::Power => Item::TinCable,
+        }
+    }
+}
+
+// Where two recipes have the same output, give each operation a distinct name.
+// All machines can preview their exact inputs before a first batch is available.
+macro_rules! recipes {
+    ($($r:ident $label:literal [$($input:ident $n:literal),+] -> $out:ident $count:literal, $seconds:literal, $gate:expr;)+) => {
+        choices! { Recipe, $($r => $label),+ }
+        impl Recipe {
+            pub const fn inputs(self) -> Bill {
+                match self {$(Self::$r => &[$((Item::$input, $n)),+]),+}
+            }
+            pub const fn output(self) -> (Item, u32) {
+                match self {$(Self::$r => (Item::$out, $count)),+}
+            }
+            pub const fn seconds(self) -> u32 {
+                match self {$(Self::$r => $seconds),+}
+            }
+            pub const fn unlock(self) -> Option<Study> {
+                match self {$(Self::$r => $gate),+}
+            }
+        }
+    }
+}
+
+use Study::*;
+recipes! {
+    Pick "Stone pick" [Stone 3, Wood 2, Fiber 1] -> Pick 1, 0, None;
+    Hammer "Wooden hammer" [Wood 2, Fiber 1] -> Hammer 1, 0, None;
+    Plank "Saw planks" [Wood 1] -> Plank 4, 0, None;
+    Paper "Press paper" [Wood 1] -> Paper 2, 0, None;
+    Pail "Water pail" [Iron 3] -> Pail 1, 0, None;
+    BronzeBlend "Blend bronze" [Copper 3, Tin 1] -> BronzeBlend 4, 0, None;
+    Pipe "Bronze pipe" [Bronze 2] -> Pipe 4, 0, None;
+    RedSample "Mechanical samples" [Bronze 1, Paper 1, CoalDust 1] -> RedSample 4, 0, None;
+    CopperCable "Copper cable" [CopperWire 1, Resin 1] -> CopperCable 1, 0, Some(Metalworking);
+    TinCable "Tin cable" [TinWire 1, Resin 1] -> TinCable 1, 0, Some(Metalworking);
+    GlassPane "Cut glass" [Glass 1] -> GlassPane 2, 0, Some(Metalworking);
+    Graphite "Press graphite" [Coal 1] -> Graphite 4, 0, Some(ElectricalTheory);
+    MagneticRod "Magnetic rod" [SteelRod 1, Graphite 4] -> MagneticRod 1, 0, Some(ElectricalTheory);
+    Resistor "Resistors" [CopperWire 2, CoalDust 1, Paper 1] -> Resistor 4, 0, Some(ElectricalTheory);
+    Board "Board" [Plank 1, CopperWire 2, Resin 1] -> Board 1, 0, Some(ElectricalTheory);
+    Circuit "Basic circuit" [Board 1, Resistor 2, CopperWire 2, Graphite 2] -> Circuit 1, 0, Some(ElectricalTheory);
+    Motor "Motor" [CopperWire 4, TinCable 2, SteelRod 2, MagneticRod 1] -> Motor 1, 0, Some(ElectricalTheory);
+    Hull "LV hull" [SteelPlate 6, TinCable 2, Bronze 1] -> Hull 1, 0, Some(ElectricalTheory);
+    Rotor "Turbine rotor" [SteelPlate 4, SteelRod 1] -> Rotor 1, 0, Some(ElectricalTheory);
+    Piston "Piston" [Iron 1, Bronze 1, Plank 1] -> Piston 1, 0, Some(ElectricalTheory);
+    GreenSample "Electrical samples" [Circuit 1, CopperCable 1, SteelPlate 1, GlassPane 1] -> GreenSample 4, 0, Some(ElectricalTheory);
+    Belt "Belt kit" [SteelPlate 1, Plank 2, Resin 1] -> Belt 8, 0, Some(MaterialHandling);
+    DrillHead "Drill head" [SteelPlate 2, SteelRod 2] -> DrillHead 1, 0, Some(PoweredExtraction);
+    Copper "Smelt copper ore" [RawCopper 1] -> Copper 1, 5, None;
+    Tin "Smelt tin" [RawTin 1] -> Tin 1, 5, None;
+    Iron "Smelt iron" [RawIron 1] -> Iron 1, 5, None;
+    Bronze "Cast bronze" [BronzeBlend 1] -> Bronze 1, 5, None;
+    SmeltCrushed "Smelt crushed copper" [CrushedCopper 1] -> Copper 1, 5, None;
+    Glass "Smelt glass" [Sand 1] -> Glass 1, 5, None;
+    Firebrick "Fire clay" [Clay 1] -> Firebrick 1, 5, None;
+    Charcoal "Char wood" [Wood 1] -> Charcoal 1, 5, None;
+    CrushedCopper "Crush copper" [RawCopper 1] -> CrushedCopper 2, 10, None;
+    CoalDust "Grind coal" [Coal 1] -> CoalDust 1, 10, None;
+    Steel "Forge steel" [Iron 1, Charcoal 1] -> Steel 1, 30, Some(PrimitiveMetallurgy);
+    SteelPlate "Hammer plate" [Steel 1] -> SteelPlate 1, 10, Some(BasicMechanics);
+    SteelRod "Forge rods" [Steel 1] -> SteelRod 2, 10, Some(PrimitiveMetallurgy);
+    CopperWire "Draw copper" [Copper 1] -> CopperWire 2, 10, Some(Metalworking);
+    TinWire "Draw tin" [Tin 1] -> TinWire 2, 10, Some(Metalworking);
+    PressPlate "Press plate" [Steel 1] -> SteelPlate 1, 10, Some(ElectricalTheory);
+    Coil "Instrument coil" [CopperWire 4, SteelPlate 1] -> Coil 1, 10, Some(AutomatedAssembly);
+}
+
+impl Recipe {
+    pub const fn by_hand(self) -> bool {
+        matches!(self, Self::Pick | Self::Hammer)
+    }
+    pub const fn craftable(self) -> bool {
+        self.seconds() == 0
+    }
+}
+
+impl StationKind {
+    pub const fn recipes(self) -> &'static [Recipe] {
+        use Recipe::*;
+        match self {
+            Self::Workbench => &[
+                Plank,
+                Paper,
+                Pail,
+                BronzeBlend,
+                Pipe,
+                RedSample,
+                CopperCable,
+                TinCable,
+                GlassPane,
+                Graphite,
+                MagneticRod,
+                Resistor,
+                Board,
+                Circuit,
+                Motor,
+                Hull,
+                Rotor,
+                Piston,
+                GreenSample,
+                Belt,
+                DrillHead,
+            ],
+            Self::Hearth => &[
+                Copper,
+                Tin,
+                Iron,
+                Bronze,
+                SmeltCrushed,
+                Glass,
+                Firebrick,
+                Charcoal,
+            ],
+            Self::Crusher => &[CrushedCopper, CoalDust],
+            Self::FirebrickFurnace => &[Steel],
+            Self::ForgeHammer => &[SteelPlate, SteelRod],
+            Self::Wiremill => &[CopperWire, TinWire],
+            Self::Bender => &[PressPlate],
+            Self::Assembler => &[
+                Coil,
+                RedSample,
+                GreenSample,
+                Belt,
+                Circuit,
+                TinCable,
+                CopperCable,
+                Motor,
+                DrillHead,
+            ],
+            _ => &[],
+        }
+    }
+    pub const fn unlock(self) -> Option<Study> {
+        match self {
+            Self::ForgeHammer | Self::Intake => Some(BasicMechanics),
+            Self::Wiremill => Some(Metalworking),
+            Self::FirebrickFurnace => Some(PrimitiveMetallurgy),
+            Self::Turbine | Self::Bender => Some(ElectricalTheory),
+            Self::Splitter | Self::Merger => Some(MaterialHandling),
+            Self::Drill => Some(PoweredExtraction),
+            Self::Assembler => Some(AutomatedAssembly),
+            _ => None,
+        }
+    }
+    pub const fn cost(self) -> Bill {
+        use Item::*;
+        match self {
+            Self::Workbench => &[(Wood, 4)],
+            Self::Hearth => &[(Stone, 8)],
+            Self::Boiler => &[(Stone, 8), (Bronze, 6)],
+            Self::Crusher => &[(Bronze, 6), (Stone, 2)],
+            Self::ResearchBench => &[(Bronze, 2), (Plank, 4), (Paper, 1), (Charcoal, 1)],
+            Self::ForgeHammer => &[(Bronze, 4), (Iron, 2), (Plank, 2), (Pipe, 1)],
+            Self::Wiremill => &[(Bronze, 6), (Copper, 2), (Iron, 1)],
+            Self::FirebrickFurnace => &[(Stone, 8), (Firebrick, 27), (Bronze, 4)],
+            Self::Turbine => &[
+                (SteelPlate, 2),
+                (Motor, 2),
+                (Hull, 1),
+                (TinCable, 2),
+                (Circuit, 1),
+                (Rotor, 1),
+            ],
+            Self::Bender => &[
+                (SteelPlate, 2),
+                (Motor, 2),
+                (Hull, 1),
+                (TinCable, 2),
+                (Circuit, 1),
+                (Piston, 1),
+            ],
+            Self::Drill => &[(SteelPlate, 8), (Circuit, 2), (Motor, 2), (DrillHead, 1)],
+            Self::Assembler => &[(Hull, 1), (Motor, 2), (Piston, 1), (Circuit, 2)],
+            Self::Intake => &[(Bronze, 2), (Plank, 2)],
+            Self::Crate => &[(Plank, 4)],
+            Self::Splitter | Self::Merger => &[(Belt, 2)],
+        }
+    }
+    pub const fn upgrade_cost(self) -> Bill {
+        use Item::*;
+        match self {
+            Self::Boiler => &[(Bronze, 6)],
+            Self::FirebrickFurnace => &[(Firebrick, 27), (Bronze, 4)],
+            _ => &[],
+        }
+    }
+}

@@ -1,6 +1,15 @@
 use super::{ResourceKind::*, *};
 
 #[test]
+fn extracting_a_seam_never_skips_smelting() {
+    use solfall_sim::Item;
+    assert_eq!(
+        [Copper, Tin, Iron, Coal].map(ResourceKind::item),
+        [Item::RawCopper, Item::RawTin, Item::RawIron, Item::Coal]
+    );
+}
+
+#[test]
 fn valley_can_cross_the_shallows_reach_a_bank_and_walk_to_the_boundary() {
     let mut player = crate::Player::in_valley();
     player.motion.feet.z = 12.;

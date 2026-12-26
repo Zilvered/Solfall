@@ -4,10 +4,16 @@ version = "0.0.1"
 edition = "2024"
 publish = false
 
+[workspace]
+members = ["crates/solfall_sim"]
+default-members = [".", "crates/solfall_sim"]
+resolver = "3"
+
 [features]
 dev-mcp = ["bevy/bevy_remote", "dep:serde_json"]
 
 [dependencies]
+solfall_sim = { path = "crates/solfall_sim" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", optional = true }
 swash = "=0.2.11"

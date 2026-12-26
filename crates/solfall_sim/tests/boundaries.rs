@@ -1,0 +1,402 @@
+//! Focused fault injection. These fixtures intentionally start with known
+//! resources and unlocks. first_shift.rs covers the unmodified progression.
+use Item::*;
+use LinkKind::Steam;
+use StationKind as K;
+use solfall_sim::*;
+
+fn run(f: &mut Factory, seconds: u32) {
+    for _ in 0..HZ * seconds {
+        f.tick();
+    }
+}
+
+fn reload(f: &Factory) -> Factory {
+    let g: Factory = serde_json::from_str(&serde_json::to_string(f).unwrap()).unwrap();
+    g.validate().unwrap();
+    assert_eq!(*f, g);
+    g
+}
+
+fn lab() -> Factory {
+    let mut f = Factory::default();
+    f.progress.studies.extend(Study::ALL);
+    f.progress.copper_trial = true;
+    f.progress.electric_plates = 1;
+    for &i in Item::ALL {
+        f.inventory.add(i, 512);
+    }
+    put(&mut f, K::Workbench, -10, 0);
+    f
+}
+
+fn put(f: &mut Factory, k: StationKind, x: i32, z: i32) -> Id {
+    f.place(k, Tile::new(x, 0, z)).unwrap()
+}
+
+fn hot(f: &mut Factory) -> Id {
+    let b = put(f, K::Boiler, 0, 0);
+    f.insert(b, Coal, 8).unwrap();
+    f.insert(b, Water, 4).unwrap();
+    run(f, 120);
+    assert!(f.stations[&b].hot());
+    assert_eq!(f.stations[&b].water_litres(), 4.0);
+    assert_eq!(f.stations[&b].fuel_coal(), 0.5);
+    b
+}
+
+fn wire(f: &mut Factory, a: Id, b: Id) {
+    let kind = f.route(a, b).unwrap();
+    f.connect(a, b, kind).unwrap();
+}
+
+#[test]
+fn invalid_requests_are_atomic() {
+    let mut f = Factory::default();
+    let initial = f.clone();
+    assert!(f.craft(Recipe::Pick, 0).is_err());
+    assert!(f.craft(Recipe::BronzeBlend, u32::MAX).is_err());
+    assert!(f.place(K::Assembler, Tile::default()).is_err());
+    assert!(f.collect(999).is_err());
+    assert_eq!(f, initial);
+    let mut f = lab();
+    let a = put(&mut f, K::Crate, 0, 0);
+    let b = put(&mut f, K::Crate, 1, 0);
+    let c = put(&mut f, K::Crate, -1, 0);
+    let steep = f.place(K::Crate, Tile::new(2, 9, 0)).unwrap();
+    wire(&mut f, a, b);
+    let before = f.clone();
+    assert!(f.connect(a, c, LinkKind::Belt).is_err());
+    assert!(f.connect(c, b, LinkKind::Belt).is_err());
+    assert!(f.connect(c, steep, LinkKind::Belt).is_err());
+    assert!(f.connect(a, b, Steam).is_err());
+    assert!(f.connect(a, a, LinkKind::Belt).is_err());
+    assert!(f.insert(a, Steel, 0).is_err());
+    assert!(f.insert(a, Steel, 257).is_err());
+    assert!(f.place(K::Crate, Tile::default()).is_err());
+    assert!(f.disconnect(c, b, Steam).is_err());
+    assert_eq!(f, before);
+}
+
+#[test]
+fn retrofit_and_mid_batch_dismantle_preserve_materials_and_fractional_credit() {
+    let mut f = lab();
+    let initial = f.inventory.clone();
+    let h = put(&mut f, K::Hearth, 0, 0);
+    f.insert(h, Coal, 1).unwrap();
+    f.insert(h, RawCopper, 3).unwrap();
+    run(&mut f, 7); // one finished, one partially processed, one queued
+    assert_eq!(f.stations[&h].smelts_left(), 7);
+    f.upgrade(h, K::Boiler).unwrap();
+    assert_eq!(f.inventory.get(Copper), initial.get(Copper) + 1);
+    assert_eq!(f.inventory.get(RawCopper), initial.get(RawCopper) - 1);
+    assert!(f.upgrade(h, K::Boiler).is_err());
+    f.insert(h, Water, 4).unwrap();
+    f.insert(h, Coal, 2).unwrap();
+    let c = put(&mut f, K::Crusher, 1, 0);
+    wire(&mut f, h, c);
+    f.insert(c, RawCopper, 2).unwrap();
+    run(&mut f, 125);
+    assert_eq!(f.stations[&c].fraction(), 0.5);
+    let water = f.stations[&h].water_litres();
+    let fuel = f.stations[&h].fuel_coal();
+    assert_eq!(water, 3.95);
+    assert_eq!(fuel, 0.475);
+    f = reload(&f);
+    f.dismantle(h).unwrap();
+    assert!(f.dismantle(h).is_err());
+    f.dismantle(c).unwrap();
+    assert_eq!(f.inventory.get(RawCopper), initial.get(RawCopper) - 1);
+    assert_eq!(f.inventory.get(CrushedCopper), initial.get(CrushedCopper));
+    assert_eq!(f.inventory.get(Pipe), initial.get(Pipe));
+    assert_eq!(f.inventory.get(Bronze), initial.get(Bronze));
+    assert_eq!(f.inventory.get(Coal), initial.get(Coal) - 2);
+    assert_eq!(f.inventory.get(Water), initial.get(Water) - 4);
+    f = reload(&f);
+    let b = put(&mut f, K::Boiler, 2, 0);
+    assert_eq!(f.stations[&b].water_litres(), water);
+    assert_eq!(f.stations[&b].fuel_coal(), fuel);
+    assert!(!f.stations[&b].hot());
+    let other = put(&mut f, K::Boiler, 3, 0);
+    assert_eq!(f.stations[&other].water_litres(), 0.0);
+    assert_eq!(f.stations[&other].fuel_coal(), 0.0);
+    f.dismantle(b).unwrap();
+    let h = put(&mut f, K::Hearth, 0, 0);
+    assert_eq!(f.stations[&h].smelts_left(), 7);
+    f.insert(h, RawCopper, 8).unwrap();
+    run(&mut f, 60);
+    assert_eq!(f.stations[&h].output.get(Copper), 7);
+    assert_eq!(f.stations[&h].input.get(RawCopper), 1);
+}
+
+#[test]
+fn in_flight_stock_has_one_owner_even_across_disconnect_or_dismantle() {
+    for disconnect in [false, true] {
+        let mut f = lab();
+        let before = f.inventory.clone();
+        let a = put(&mut f, K::Crate, 0, 0);
+        let b = put(&mut f, K::Crate, 17, 0);
+        wire(&mut f, a, b);
+        f.insert(a, Iron, 20).unwrap();
+        run(&mut f, 8);
+        assert_eq!(f.links[0].cargo.len(), 4);
+        assert_eq!(f.stations[&a].output.get(Iron), 16);
+        assert_eq!(f.stations[&b].output.get(Iron), 0);
+        f = reload(&f);
+        if disconnect {
+            f.disconnect(a, b, LinkKind::Belt).unwrap();
+        }
+        f.dismantle(b).unwrap();
+        f.dismantle(a).unwrap();
+        assert_eq!(before, f.inventory);
+        assert!(f.links.is_empty());
+    }
+}
+
+#[test]
+fn fair_split_and_merge_skip_stalled_branches_and_limit_throughput() {
+    let mut f = lab();
+    let src = put(&mut f, K::Crate, 0, 0);
+    let split = put(&mut f, K::Splitter, 1, 0);
+    let a = put(&mut f, K::Crate, 2, 0);
+    let b = put(&mut f, K::Crate, 2, 1);
+    for (x, y) in [(src, split), (split, a), (split, b)] {
+        wire(&mut f, x, y);
+    }
+    f.insert(src, RawTin, 60).unwrap();
+    run(&mut f, 60);
+    assert_eq!(f.links[0].transfers, 30);
+    assert_eq!(f.stations[&a].output.get(RawTin), 14);
+    assert_eq!(f.stations[&b].output.get(RawTin), 14);
+    f.set_paused(a, true).unwrap();
+    run(&mut f, 10);
+    assert_eq!(f.stations[&a].output.get(RawTin), 14);
+    assert!(f.stations[&b].output.get(RawTin) >= 18);
+    f.set_paused(a, false).unwrap();
+    let merge = put(&mut f, K::Merger, 3, 0);
+    let sink = put(&mut f, K::Crate, 4, 0);
+    for (x, y) in [(a, merge), (b, merge), (merge, sink)] {
+        wire(&mut f, x, y);
+    }
+    f = reload(&f);
+    run(&mut f, 40);
+    assert!(f.links[3].transfers.abs_diff(f.links[4].transfers) <= 1);
+    run(&mut f, 180);
+    assert_eq!(f.stations[&sink].output.get(RawTin), 60);
+    assert!(f.links.iter().all(|l| l.cargo.is_empty()));
+}
+
+#[test]
+fn two_crushers_share_proportionally_then_yield_to_an_electric_turn() {
+    let mut f = lab();
+    let boiler = hot(&mut f);
+    let a = put(&mut f, K::Crusher, 1, 0);
+    let b = put(&mut f, K::Crusher, -1, 0);
+    for c in [a, b] {
+        wire(&mut f, boiler, c);
+        f.insert(c, RawCopper, 20).unwrap();
+    }
+    run(&mut f, 60);
+    assert_eq!(f.stations[&boiler].steam_units(), 120.0);
+    for c in [a, b] {
+        assert_eq!(f.stations[&c].output.get(CrushedCopper), 10);
+    }
+    let turbine = put(&mut f, K::Turbine, 0, 1);
+    let x = put(&mut f, K::Bender, 0, 2);
+    let y = put(&mut f, K::Bender, 1, 2);
+    wire(&mut f, boiler, turbine);
+    for press in [x, y] {
+        wire(&mut f, turbine, press);
+        f.insert(press, Steel, 5).unwrap();
+    }
+    run(&mut f, 40);
+    for press in [x, y] {
+        assert_eq!(f.stations[&press].output.get(SteelPlate), 1);
+        assert_eq!(f.stations[&press].power_used, 6400);
+    }
+    assert_eq!(f.stations[&turbine].steam_units(), 40.0);
+    for c in [a, b] {
+        assert_eq!(f.stations[&c].steam_units(), 80.0);
+    }
+}
+
+#[test]
+fn blocked_work_charges_nothing_and_resumes_without_restarting() {
+    let mut f = lab();
+    let boiler = hot(&mut f);
+    let c = put(&mut f, K::Crusher, 1, 0);
+    wire(&mut f, boiler, c);
+    f.insert(c, RawCopper, 40).unwrap();
+    run(&mut f, 4);
+    f.stations.get_mut(&c).unwrap().blocked_vent = true;
+    let spent = f.stations[&boiler].steam_units();
+    run(&mut f, 30);
+    assert!(f.status(c).contains("Vent"));
+    assert_eq!(f.stations[&boiler].steam_units(), spent);
+    f.stations.get_mut(&c).unwrap().blocked_vent = false;
+    run(&mut f, 316);
+    assert_eq!(f.stations[&c].output.get(CrushedCopper), 64);
+    assert!(f.status(c).contains("full"));
+    run(&mut f, 300);
+    assert_eq!(f.stations[&boiler].steam_units(), 384.0);
+    f.collect(c).unwrap();
+    run(&mut f, 80);
+    assert_eq!(f.stations[&c].output.get(CrushedCopper), 16);
+    assert_eq!(f.stations[&boiler].steam_units(), 480.0);
+    assert!(!f.stations[&boiler].hot());
+    f.insert(c, RawCopper, 1).unwrap();
+    let saved = f.stations[&boiler].fuel_coal();
+    run(&mut f, 120);
+    assert_eq!(f.stations[&boiler].fuel_coal(), saved);
+    assert!(f.status(c).contains("water"));
+    f.insert(boiler, Water, 1).unwrap();
+    run(&mut f, 130);
+    assert_eq!(f.stations[&c].output.get(CrushedCopper), 18);
+}
+
+#[test]
+fn hand_transfers_cannot_forge_mining_evidence_or_delivered_coils() {
+    let mut f = lab();
+    let boiler = hot(&mut f);
+    let turbine = put(&mut f, K::Turbine, 1, 0);
+    let drill = put(&mut f, K::Drill, 2, 0);
+    let storage = put(&mut f, K::Crate, 3, 0);
+    let crusher = put(&mut f, K::Crusher, 4, 0);
+    let machine = put(&mut f, K::Assembler, 1, 1);
+    let bench = put(&mut f, K::ResearchBench, 1, 2);
+    for (a, b) in [
+        (boiler, turbine),
+        (turbine, drill),
+        (turbine, machine),
+        (storage, crusher),
+        (machine, bench),
+    ] {
+        wire(&mut f, a, b);
+    }
+    f.start_order(bench).unwrap();
+    f.set_deposit(drill, RawCopper, 1).unwrap();
+    run(&mut f, 5);
+    assert!(f.set_deposit(drill, RawCopper, 1).is_err());
+    f.collect(drill).unwrap();
+    f.insert(storage, RawCopper, 1).unwrap();
+    f.insert(machine, CopperWire, 4).unwrap();
+    f.insert(machine, SteelPlate, 1).unwrap();
+    run(&mut f, 15);
+    assert_eq!(f.stations[&crusher].input.get(RawCopper), 1);
+    assert!(!f.progress.automatic_copper);
+    assert_eq!(f.stations[&machine].output.get(Coil), 1);
+    assert_eq!(f.progress.coils, 0);
+    assert!(f.insert(bench, Coil, 1).is_err());
+    f.collect(machine).unwrap();
+
+    // This time use two automatic ingredients but hand-carry the output.
+    let wires = put(&mut f, K::Crate, 0, 1);
+    let plates = put(&mut f, K::Crate, 2, 1);
+    for c in [wires, plates] {
+        wire(&mut f, c, machine);
+    }
+    f.disconnect(machine, bench, LinkKind::Belt).unwrap();
+    f.insert(wires, CopperWire, 4).unwrap();
+    f.insert(plates, SteelPlate, 1).unwrap();
+    run(&mut f, 22);
+    f.collect(machine).unwrap();
+    let spare = put(&mut f, K::Crate, 1, 3);
+    f.insert(spare, Coil, 1).unwrap();
+    wire(&mut f, spare, bench);
+    f = reload(&f);
+    run(&mut f, 10);
+    assert_eq!(f.progress.coils, 0);
+    assert_eq!(f.stations[&spare].output.get(Coil), 1);
+    assert!(f.read_trace(bench).is_err());
+
+    // Automatic delivery earns a single receipt and stops at the requested six.
+    f.disconnect(spare, bench, LinkKind::Belt).unwrap();
+    wire(&mut f, machine, bench);
+    f.insert(wires, CopperWire, 28).unwrap();
+    f.insert(plates, SteelPlate, 7).unwrap();
+    run(&mut f, 100);
+    assert_eq!(f.progress.coils, 6);
+    assert_eq!(f.stations[&machine].output.get(Coil), 1);
+    assert!(f.read_trace(bench).is_err()); // still missing production proofs
+    assert_eq!(reload(&f).progress.receipts.len(), 6);
+}
+
+fn reject(f: &Factory, path: &str, bad_value: serde_json::Value) {
+    let mut json = serde_json::to_value(f).unwrap();
+    *json
+        .pointer_mut(path)
+        .unwrap_or_else(|| panic!("unknown field {path}")) = bad_value;
+    let corrupted: Factory = serde_json::from_value(json).unwrap();
+    assert!(corrupted.validate().is_err(), "accepted invalid {path}");
+}
+
+#[test]
+fn reject_impossible_saves_before_spending_or_resuming() {
+    use serde_json::json;
+    let mut f = lab();
+    let drill = put(&mut f, K::Drill, 0, 0);
+    f.set_deposit(drill, RawCopper, 10).unwrap();
+    let a = put(&mut f, K::Crate, 1, 0);
+    let b = put(&mut f, K::Crate, 10, 0);
+    f.insert(a, Coil, 4).unwrap();
+    wire(&mut f, a, b);
+    run(&mut f, 4);
+    let valid = reload(&f);
+    reject(
+        &valid,
+        &format!("/stations/{drill}/deposit/0"),
+        json!("Coil"),
+    );
+    reject(
+        &valid,
+        &format!("/stations/{drill}/power_used"),
+        json!(u64::MAX),
+    );
+    reject(&valid, "/inventory/Stone/count", json!(u32::MAX));
+    reject(&valid, "/links/0/cargo/0/arrival", json!(40));
+    reject(&valid, "/links/0/cargo/0/proof", json!({"Receipt":0}));
+    reject(&valid, "/links/0/cargo/0/proof", json!("Mined"));
+    reject(&valid, "/links/0/cargo/0/proof", json!({"Receipt":99}));
+    reject(&valid, "/links/0/sections", json!(0));
+    reject(&valid, "/links/0/transfers", json!(0));
+    reject(&valid, "/progress/copper_trial", json!(false));
+    reject(&valid, "/progress/electric_plates", json!(0));
+    let mut invalid = valid.clone();
+    let cargo = invalid.links[0].cargo.clone();
+    invalid.links[0].cargo.extend(cargo);
+    assert!(invalid.validate().is_err());
+}
+
+#[test]
+fn reject_study_save_without_prerequisite_and_return_samples_on_cancellation() {
+    let mut f = Factory::default();
+    for &i in Item::ALL {
+        f.inventory.add(i, 32);
+    }
+    put(&mut f, K::Workbench, 0, 0);
+    let bench = put(&mut f, K::ResearchBench, 0, 1);
+    f.progress.copper_trial = true;
+    f.insert(bench, RedSample, 2).unwrap();
+    f.study(bench, Study::BasicMechanics).unwrap();
+    run(&mut f, 5);
+    f = reload(&f);
+    reject(&f, "/progress/copper_trial", serde_json::json!(false));
+    f.unload(bench).unwrap();
+    assert_eq!(f.inventory.get(RedSample), 32);
+    f.progress.studies.extend([
+        Study::BasicMechanics,
+        Study::Metalworking,
+        Study::PrimitiveMetallurgy,
+    ]);
+    f.insert(bench, RedSample, 8).unwrap();
+    f.study(bench, Study::ElectricalTheory).unwrap();
+    run(&mut f, 1);
+    reject(
+        &f,
+        "/progress/studies",
+        serde_json::json!(["BasicMechanics"]),
+    );
+    f.dismantle(bench).unwrap();
+    assert_eq!(f.inventory.get(RedSample), 32);
+    assert!(!f.progress.researched(Study::ElectricalTheory));
+}
