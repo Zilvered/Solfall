@@ -38,8 +38,12 @@ Each run uses its own directory in `captures/mcp-*`. It saves `yard.json` with t
 
 For a valley check, run `node tools/mcp/valley.mjs 0` and repeat with 1 and 2. Each run checks the nearest copper vein, crosses the mill site, jumps, resets, wades through the shallow ford and reaches the east bank. Compare the start, water and pause screenshots with the recorded positions in `valley.json`.
 
+## Parallel checks
+
+Hidden clients can run concurrently without a fixed instance limit. Each has its own local port, token, capture directory and game process. Choose parallelism based on available memory and GPU capacity. Run `node tools/mcp/parallel.mjs` to check four simultaneous hidden clients with independent frame counts and clean shutdown.
+
 ## Adding a scenario
 
-Import `withGame` from [session.mjs](session.mjs). Its callback receives `step(frames, keys, mouse)`, `state()`, `capture()` and `perform(action)`. See [the yard scenario](../bevy-mcp.mjs). A step holds virtual keys and applies mouse displacement in pixels **per frame** for 1–600 frames. A subsequent step without keys releases them. The driver advances the gameplay systems only during a step. No input goes to the desktop. It checks the three-instance ceiling before starting one child and closes only the processes it started.
+Import `withGame` from [session.mjs](session.mjs). Its callback receives `step(frames, keys, mouse)`, `state()`, `capture()` and `perform(action)`. See [the yard scenario](../bevy-mcp.mjs). A step holds virtual keys and applies mouse displacement in pixels **per frame** for 1–600 frames. A subsequent step without keys releases them. The driver advances the gameplay systems only during a step. No input goes to the desktop. Each run closes only the processes it started.
 
 [The test driver](../../src/mcp.rs) is compiled only with `dev-mcp`. Even then the server starts only with an explicit test port and a per-run token supplied by the runner. It binds to IPv4 loopback, accepts only `solfall/test`, and exits after 60 seconds without contact. Keep tests on a trusted development PC. Do not distribute this executable. Use `cargo build --locked --profile prototype` for the ordinary game and run `cargo test --locked --profile prototype` both with and without `--features dev-mcp`.
