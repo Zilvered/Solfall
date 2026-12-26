@@ -218,6 +218,10 @@ Record internal and output dimensions for each run. Verify they match throughout
 
 #### Factory scaling targets
 
+The primary long-term test is a working late-game factory with 5,000 active machines on the low-end PC. Aim for at least 30 median FPS at native 720p while sustaining 20 simulation steps per second. Use the 1,000-machine run to track progress and 10,000 machines to probe limits.
+
+Connect production lines through shared power, belts, pipes and storage. Walk through the busiest area, inspect a machine, clear a blockage and return from a distant part of the factory. Check that controls stay responsive and distant lines deliver the expected output. Record frame-time spikes and production totals for each part of the route.
+
 Use median FPS on the same route at 720p Potato and 1080p Low respectively. Log 900p separately. These are long-term stress targets. The [First Shift release checks](../planning/early-access.md#release-gates-and-cut-order) use a smaller playable factory.
 
 | Active machines | Low-end FPS | Reference FPS |
