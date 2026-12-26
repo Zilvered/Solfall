@@ -129,6 +129,14 @@ impl Yard {
         self.box_at(p, size, col);
         self.blocks.push(Block::new(p, size));
     }
+    fn capped_solid(&mut self, p: Vec3, size: Vec3, col: u32, cap: Vec3) {
+        // Keep the full collider. End the body inside the cap so only the
+        // yellow face reaches the top, even at a grazing camera angle.
+        self.blocks.push(Block::new(p, size));
+        let inset = Vec3::Y * (cap.y * 0.5);
+        self.box_at(p - inset * 0.5, size - inset, col);
+        self.box_at(p + Vec3::Y * (size.y * 0.5) - inset, cap, YELLOW);
+    }
     fn sign(&mut self, text: &'static str, p: Vec3, right: Vec3, height: f32, color: u32) {
         self.signs.push(signs::Sign {
             text,
@@ -178,7 +186,12 @@ fn perimeter(y: &mut Yard) {
     y.sign("01", Vec3::new(9., 3., -7.78), Vec3::X, 0.9, CREAM);
     for side in [-1., 1.] {
         let x = 12.1 * side;
-        y.solid(Vec3::new(x, 0.58, 0.), Vec3::new(0.2, 1.16, 16.), INK);
+        y.capped_solid(
+            Vec3::new(x, 0.58, 0.),
+            Vec3::new(0.2, 1.16, 16.),
+            INK,
+            Vec3::new(0.26, 0.08, 16.),
+        );
         for i in -4..4 {
             y.box_at(
                 Vec3::new(x, 0.56, i as f32 * 2. + 1.),
@@ -186,7 +199,6 @@ fn perimeter(y: &mut Yard) {
                 TEAL,
             );
         }
-        y.box_at(Vec3::new(x, 1.12, 0.), Vec3::new(0.26, 0.08, 16.), YELLOW);
     }
     y.solid(Vec3::new(0., 0.56, 8.1), Vec3::new(24., 1.12, 0.20), STEEL);
     for i in -6..=6 {
@@ -254,13 +266,13 @@ fn obstacles(y: &mut Yard) {
     y.sign("2.0 M", Vec3::new(0., 2.24, 2.18), Vec3::X, 0.28, YELLOW);
     for (x, h, label, c) in [(-6., 1., "1 M", TEAL), (5., 0.5, "0.5 M", CLAY)] {
         let w = if h == 1. { 1. } else { 1.6 };
-        y.solid(Vec3::new(x, h * 0.5, 2.), Vec3::new(w, h, 1.), c);
-        y.sign(label, Vec3::new(x, h * 0.5, 2.505), Vec3::X, 0.27, CREAM);
-        y.box_at(
-            Vec3::new(x, h - 0.035, 2.),
+        y.capped_solid(
+            Vec3::new(x, h * 0.5, 2.),
+            Vec3::new(w, h, 1.),
+            c,
             Vec3::new(w + 0.01, 0.07, 1.01),
-            YELLOW,
         );
+        y.sign(label, Vec3::new(x, h * 0.5, 2.505), Vec3::X, 0.27, CREAM);
     }
     // Half metre gap and a thin L-shaped wall.
     for x in [6., 8.] {
@@ -382,6 +394,35 @@ mod tests {
         assert_eq!(data[9][1], 0.);
     }
     use crate::motion::Motion;
+
+    #[test]
+    fn only_one_quad_reaches_each_hurdle_and_side_wall_top() {
+        let mut yard = Yard::default();
+        obstacles(&mut yard);
+        perimeter(&mut yard);
+        for (x, z, h) in [
+            (-6., 2., 1.),
+            (5., 2., 0.5),
+            (-12.1, 0., 1.16),
+            (12.1, 0., 1.16),
+        ] {
+            let block = yard
+                .blocks
+                .iter()
+                .find(|b| b.min.x < x && x < b.max.x && b.min.z < z && z < b.max.z)
+                .unwrap();
+            assert_eq!(block.max.y, h);
+            // Include the trim overhang when counting triangles at collider height.
+            let faces = yard.points.as_chunks::<3>().0.iter().filter(|tri| {
+                tri.iter().all(|&[u, y, v]| {
+                    (y - h).abs() < 0.0001
+                        && (block.min.x - 0.04..=block.max.x + 0.04).contains(&u)
+                        && (block.min.z - 0.04..=block.max.z + 0.04).contains(&v)
+                })
+            });
+            assert_eq!(faces.count(), 2, "overlapping or missing cap at x={x}");
+        }
+    }
 
     #[test]
     fn land_on_the_one_metre_block() {
