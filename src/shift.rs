@@ -20,6 +20,8 @@ use solfall_sim::{HZ, Id, Item, Recipe};
 const REACH: f32 = 6.;
 const FULL: u32 = 1000;
 const PICK_USES: u32 = 192;
+const TAKE_KEY: KeyCode = KeyCode::KeyE;
+const BATCH_KEY: KeyCode = KeyCode::KeyG;
 const PAGE_SIZE: usize = 12;
 
 pub struct ShiftPlugin;
@@ -33,7 +35,7 @@ impl Plugin for ShiftPlugin {
         let mut plant = Plant::default();
         plant.placeholders(false);
         app.insert_resource(plant)
-            .add_plugins(PlantPlugin)
+            .add_plugins((PlantPlugin, solfall::gather_hint::GatherHintPlugin))
             .add_plugins(solfall::console_view::ConsolePlugin)
             .init_resource::<Field>()
             .add_systems(
@@ -67,6 +69,14 @@ enum Target {
     Station(Id),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Method {
+    Gather,
+    Chip,
+    Mine,
+    NeedsPick,
+}
+
 #[derive(Resource)]
 pub struct Field {
     pub works: Installations,
@@ -79,6 +89,7 @@ pub struct Field {
     action: Option<Recipe>,
     message: String,
     message_in_pack: bool,
+    tool_error: bool,
     message_until: u64,
     next_take: Option<u64>,
     revision: u64,
@@ -97,6 +108,7 @@ impl Default for Field {
             action: None,
             message: String::new(),
             message_in_pack: false,
+            tool_error: false,
             message_until: 0,
             next_take: None,
             revision: 0,
@@ -110,6 +122,7 @@ impl Field {
     }
 
     fn tell(&mut self, result: Result<String, String>) {
+        self.tool_error = false;
         self.message = result.unwrap_or_else(|reason| reason);
         self.message_until = self.works.factory.ticks + u64::from(HZ) * 3;
         self.revision += 1;
@@ -154,18 +167,35 @@ impl Field {
         Ok(format!("Made  {}", recipe.output().0.name()))
     }
 
-    fn water(&mut self) -> Result<String, String> {
-        let bag = &mut self.works.factory.inventory;
+    fn method(&self, node: &valley::Node) -> Method {
+        let stone = node.kind == ResourceKind::Stone && node.height > 0.5;
+        if !stone && !node.kind.drillable() {
+            Method::Gather
+        } else if self.works.factory.inventory.get(Item::Pick) > 0 {
+            Method::Mine
+        } else if stone {
+            Method::Chip
+        } else {
+            Method::NeedsPick
+        }
+    }
+
+    fn pail_space(&self) -> Result<u32, &'static str> {
+        let bag = &self.works.factory.inventory;
         let capacity = bag.get(Item::Pail).saturating_mul(4);
         if capacity == 0 {
-            return Err("A pail holds 4 L. Make one from three iron ingots.".into());
+            return Err("A pail holds 4 L. Make one from three iron ingots.");
         }
         let space = capacity.saturating_sub(bag.get(Item::Water));
         if space == 0 {
-            return Err("All pails full".into());
+            return Err("All pails full");
         }
-        let added = space.min(4);
-        bag.add(Item::Water, added);
+        Ok(space)
+    }
+
+    fn water(&mut self) -> Result<String, String> {
+        let added = self.pail_space()?.min(4);
+        self.works.factory.inventory.add(Item::Water, added);
         Ok(format!("Fresh water    +{added} L"))
     }
 
@@ -178,16 +208,14 @@ impl Field {
         };
         let node = valley.node(id).ok_or("Resource unavailable")?;
         let item = node.kind.item();
-        let rock = node.kind.drillable() || (node.kind == ResourceKind::Stone && node.height > 0.5);
-        let chip = node.kind == ResourceKind::Stone
-            && rock
-            && self.works.factory.inventory.get(Item::Pick) == 0
-            && !group;
-        if rock && !chip && self.works.factory.inventory.get(Item::Pick) == 0 {
-            return Err("Needs a stone pick. Open the pack with Tab.".into());
+        let method = self.method(node);
+        let rock = method != Method::Gather;
+        let chip = method == Method::Chip;
+        if method == Method::NeedsPick || (chip && group) {
+            return Err("Make a stone pick in the field pack.".into());
         }
         if group && self.food == 0 {
-            return Err("Eat before gathering a full batch. E still gathers.".into());
+            return Err("Eat before gathering a batch. Single gathers still work.".into());
         }
         let limit = if group {
             64
@@ -278,17 +306,24 @@ fn play(
     mut valley: ResMut<Valley>,
     (mut plant, mut console): (ResMut<Plant>, ResMut<solfall::console_view::ConsoleView>),
 ) {
-    if session.paused || session.pack || !keys.pressed(KeyCode::KeyE) {
+    if session.paused || session.pack || !keys.pressed(TAKE_KEY) {
         field.next_take = None;
     }
+    let f = &mut *field;
     if session.paused {
+        if f.target != Target::Air {
+            f.target = Target::Air;
+            valley.highlight(None);
+            f.revision += 1;
+        }
         return;
     }
-    let f = &mut *field;
-    if f.message_in_pack && !session.pack {
-        f.message.clear();
-        f.message_in_pack = false;
-        f.revision += 1;
+    if f.message_in_pack != session.pack {
+        f.message_in_pack = session.pack;
+        if !f.message.is_empty() {
+            f.message.clear();
+            f.revision += 1;
+        }
     }
     let before = f.works.factory.ticks;
     f.remainder += time.delta_secs_f64().min(0.25) * f64::from(HZ);
@@ -370,12 +405,12 @@ fn play(
         };
         let Some(recipe) = craft else { return };
         f.craft(recipe)
-    } else if keys.just_pressed(KeyG)
-        || keys.just_pressed(KeyE)
+    } else if keys.just_pressed(BATCH_KEY)
+        || keys.just_pressed(TAKE_KEY)
         || (target != Target::Air && f.next_take.is_some_and(|due| f.works.factory.ticks >= due))
     {
-        f.next_take = keys.pressed(KeyE).then_some(f.works.factory.ticks + 7);
-        f.take(&mut valley, keys.just_pressed(KeyG))
+        f.next_take = keys.pressed(TAKE_KEY).then_some(f.works.factory.ticks + 7);
+        f.take(&mut valley, keys.just_pressed(BATCH_KEY))
     } else {
         return;
     };
@@ -386,6 +421,24 @@ fn play(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn filling_pails_obeys_the_same_capacity_as_the_prompt() {
+        let mut f = Field::default();
+        assert!(f.pail_space().is_err());
+        assert!(f.water().is_err());
+        f.works.factory.inventory.add(Item::Pail, 1);
+        f.works.factory.inventory.add(Item::Water, 3);
+        assert_eq!(f.pail_space(), Ok(1));
+        f.water().unwrap();
+        assert_eq!(f.pail_space(), Err("All pails full"));
+        assert!(f.water().is_err());
+        assert_eq!(f.works.factory.inventory.get(Item::Water), 4);
+        f.works.factory.inventory.add(Item::Pail, 1);
+        assert_eq!(f.pail_space(), Ok(4));
+        f.water().unwrap();
+        assert_eq!(f.works.factory.inventory.get(Item::Water), 8);
+    }
 
     #[test]
     fn you_can_replace_the_last_pick_when_loose_stone_runs_out() {

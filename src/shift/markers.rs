@@ -125,7 +125,9 @@ fn refresh(
     let camera = camera
         .single()
         .ok()
-        .filter(|_| !session.paused && !session.pack);
+        // The placement verdict must stay distinct from an installed machine
+        // behind the ghost, especially when that machine is ready to work.
+        .filter(|_| !session.paused && !session.pack && !field.building());
     cache.seen.clear();
     if camera.is_some() {
         cache.sample(f);
@@ -343,6 +345,27 @@ mod marker_checks {
         app.update();
         assert_eq!(app.world().get::<Visibility>(e), Some(&Visibility::Hidden));
         app.world_mut().resource_mut::<Session>().pack = false;
+        let mut keys = ButtonInput::default();
+        keys.press(KeyCode::KeyB);
+        app.world_mut()
+            .resource_scope(|world, mut field: Mut<Field>| {
+                let mut plant = world.resource_mut::<Plant>();
+                field.handle_workshop(
+                    &keys,
+                    &crate::Player::in_valley(),
+                    &mut crate::valley::Valley::new(0),
+                    &mut plant,
+                );
+                assert!(field.building());
+            });
+        app.update();
+        assert_eq!(app.world().get::<Visibility>(e), Some(&Visibility::Hidden));
+        assert!(app.world_mut().resource_mut::<Field>().cancel_tool());
+        app.update();
+        assert_eq!(
+            app.world().get::<Visibility>(e),
+            Some(&Visibility::Inherited)
+        );
         app.world_mut()
             .get_mut::<Transform>(camera)
             .unwrap()

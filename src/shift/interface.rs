@@ -2,6 +2,7 @@
 use super::*;
 use crate::hud::Fonts;
 use bevy::ui::Val::{Percent, Px};
+use solfall::{gather_hint::GatherHint, preferences::key_label};
 
 const AMBER: Color = Color::srgb_u8(248, 185, 105);
 const OFF_WHITE: Color = Color::srgb_u8(244, 242, 230);
@@ -15,7 +16,6 @@ pub(super) struct Craft(Recipe);
 pub(super) enum FieldText {
     Step,
     Status,
-    Prompt,
     Activity,
     Contents,
     Supplies,
@@ -26,11 +26,14 @@ pub(super) enum FieldText {
 pub(super) enum Group {
     Hud,
     Pack,
-    Prompt,
     Toast,
 }
 
-pub(super) fn setup(mut commands: Commands, fonts: Res<Fonts>) {
+pub(super) fn setup(
+    mut commands: Commands,
+    fonts: Res<Fonts>,
+    mut images: Option<ResMut<Assets<Image>>>,
+) {
     let row = |gap: f32| Node {
         column_gap: Px(gap),
         align_items: AlignItems::Center,
@@ -90,40 +93,34 @@ pub(super) fn setup(mut commands: Commands, fonts: Res<Fonts>) {
                     ));
                 });
         });
-    let wide = Node {
-        position_type: PositionType::Absolute,
-        width: Percent(100.),
-        justify_content: JustifyContent::Center,
-        ..default()
-    };
-    for (layer, field, base, color) in [
-        (Group::Prompt, FieldText::Prompt, 32., OFF_WHITE),
-        (Group::Toast, FieldText::Activity, 16., AMBER),
-    ] {
-        commands
-            .spawn((
-                layer,
+    // The focus card sits below the reticle. Leave its lower band clear when feedback wraps.
+    commands
+        .spawn((
+            Group::Toast,
+            Node {
+                position_type: PositionType::Absolute,
+                width: Percent(100.),
+                justify_content: JustifyContent::Center,
+                top: Percent(23.),
+                display: Display::None,
+                ..default()
+            },
+        ))
+        .with_children(|row| {
+            row.spawn((
                 Node {
-                    bottom: Percent(base),
-                    display: Display::None,
-                    ..wide.clone()
+                    max_width: Percent(84.),
+                    padding: UiRect::axes(Px(20.), Px(11.)),
+                    ..default()
                 },
+                BackgroundColor(DARK),
             ))
-            .with_children(|row| {
-                row.spawn((
-                    Node {
-                        padding: UiRect::axes(Px(20.), Px(11.)),
-                        ..default()
-                    },
-                    BackgroundColor(DARK),
-                ))
-                .with_child((
-                    field,
-                    TextLayout::new_with_justify(JustifyText::Center),
-                    fonts.label("", 21., true, color),
-                ));
-            });
-    }
+            .with_child((
+                FieldText::Activity,
+                TextLayout::new_with_justify(JustifyText::Center),
+                fonts.label("", 21., true, AMBER),
+            ));
+        });
     commands
         .spawn((
             Group::Pack,
@@ -195,6 +192,25 @@ pub(super) fn setup(mut commands: Commands, fonts: Res<Fonts>) {
                                         BackgroundColor(PANEL),
                                     ))
                                     .with_children(|button| {
+                                        if let Some(images) = &mut images {
+                                            let item = recipe.output().0;
+                                            let icon = solfall::pictograms::icon(item);
+                                            let handle = images.add(icon);
+                                            button.spawn((
+                                                Node {
+                                                    position_type: PositionType::Absolute,
+                                                    right: Px(18.),
+                                                    top: Px(14.),
+                                                    width: Px(32.),
+                                                    height: Px(32.),
+                                                    ..default()
+                                                },
+                                                BackgroundColor(DARK),
+                                                ImageNode::new(handle)
+                                                    .with_mode(NodeImageMode::Stretch),
+                                                bevy::ui::FocusPolicy::Pass,
+                                            ));
+                                        }
                                         button.spawn(fonts.label(label, 23., true, OFF_WHITE));
                                         button.spawn((
                                             FieldText::Cost(recipe),
@@ -231,110 +247,156 @@ pub(super) fn clicks(
     }
 }
 
-fn prompt(field: &Field, v: &Valley) -> String {
+fn prompt(field: &Field, valley: &Valley, hint: &mut GatherHint) {
+    let key = key_label(TAKE_KEY);
     if let Some(text) = field.workshop.instructions(&field.works, field.target) {
-        return text;
+        let (title, detail) = text.split_once('\n').unwrap_or((&text, ""));
+        hint.describe(title, detail);
+        return;
     }
     match field.target {
-        Target::Air | Target::Station(_) => String::new(),
-        Target::River => "Fresh water     /     E    Fill pail".into(),
+        Target::Air | Target::Station(_) => hint.clear(),
+        Target::River => match field.pail_space() {
+            Ok(_) => hint.show("Fresh water", key, "Fill pail", None),
+            Err(reason) => hint.blocked("Fresh water", reason),
+        },
         Target::Resource(id) => {
-            let Some(n) = v.node(id) else {
-                return String::new();
+            let Some(node) = valley.node(id) else {
+                hint.clear();
+                return;
             };
-            let count = v.remaining(id);
+            let count = valley.remaining(id);
             if count == 0 {
-                return String::new();
+                hint.clear();
+                return;
             }
-            let rock = n.kind.drillable() || (n.kind == ResourceKind::Stone && n.height > 0.5);
-            let verb = if rock
-                && n.kind == ResourceKind::Stone
-                && field.works.factory.inventory.get(Item::Pick) == 0
-            {
-                "E    Chip stone by hand"
-            } else if rock && field.works.factory.inventory.get(Item::Pick) == 0 {
-                "Pick needed    ·    Tab    Tools"
-            } else if rock {
-                "E    Mine     /     G    Mine batch"
-            } else {
-                "E    Gather     /     G    Take batch"
-            };
-            format!("{}     ·     {count} left\n{verb}", n.kind.item().name())
+            let title = format!("{} · {count} left", node.kind.item().name());
+            let group = |label| (field.food > 0).then_some((key_label(BATCH_KEY), label));
+            match field.method(node) {
+                Method::Gather => hint.show(&title, key, "Gather", group("Take batch")),
+                Method::Chip => hint.show(&title, key, "Chip by hand", None),
+                Method::Mine => hint.show(&title, key, "Mine", group("Mine batch")),
+                Method::NeedsPick => hint.blocked(&title, "Stone pick required     [Tab] Craft"),
+            }
         }
     }
 }
 
-pub(super) fn objective(field: &Field) -> &'static str {
-    use solfall_sim::StationKind::*;
+pub(super) fn objective(field: &Field) -> String {
+    use solfall_sim::StationKind::{self, *};
     if let Some(hint) = field.workshop.objective() {
-        return hint;
+        return hint.into();
     }
     let f = &field.works.factory;
     let bag = &f.inventory;
     let has = |item| bag.get(item) > 0;
     let station = |kind| f.stations.values().any(|s| s.kind == kind);
+    let missing = |bill: solfall_sim::Bill| {
+        bill.iter().find_map(|&(item, need)| {
+            let n = need.saturating_sub(bag.get(item));
+            (n > 0).then_some((item, n))
+        })
+    };
+    let build = |kind: StationKind| {
+        let name = kind.name().to_lowercase();
+        if let Some((item, n)) = missing(kind.cost()) {
+            let material = item.name().to_lowercase();
+            return format!("Gather {n} more {material} for a {name}");
+        }
+        format!("B    Build a {name}")
+    };
     if !field.can_sprint() {
-        return "Berries restore sprinting";
+        return "Berries restore sprinting".into();
     }
     if f.progress.order_active {
-        return f.progress.order_hint();
+        return f.progress.order_hint().into();
     }
+    let hearths = || f.stations.values().filter(|s| s.kind == Hearth);
     if f.progress.copper_trial {
         if !f.progress.studies.is_empty() {
-            return "F at the bench   ·   Research and orders";
+            return "F at the bench   ·   Research and orders".into();
         }
-        return "The research bench takes samples";
+        return "The research bench takes samples".into();
     }
     if station(Crusher) {
-        return "Crush ore, then smelt both halves";
-    }
-    if f.progress.bronze > 0 || has(Item::Bronze) {
-        return "Steam needs a boiler and a crusher";
-    }
-    if has(Item::BronzeBlend) {
-        return "Smelt the bronze blend";
-    }
-    if has(Item::Copper) && has(Item::Tin) {
-        return "Blend three copper with one tin at a bench";
+        return "Crush ore, then smelt both halves".into();
     }
     if f.stations
         .values()
         .any(|s| !matches!(s.kind, Crate | Splitter | Merger) && !s.output.is_empty())
     {
-        return "Z    Collect finished goods";
+        return "Z    Collect finished goods".into();
     }
-    if f.stations.values().any(|s| s.kind == Hearth && s.running) {
-        return "Smelting    ·    The hearth runs on its own";
+    if f.progress.bronze > 0 || has(Item::Bronze) {
+        return "Steam needs a boiler and a crusher".into();
     }
-    if f.stations.values().any(|s| s.kind == Hearth && s.paused) {
-        return "P    Resume the paused hearth";
+    let running = hearths().filter(|s| s.running).count();
+    if running > 0 {
+        let total = hearths().count();
+        if total > 1 {
+            return format!("Smelting    ·    {running} of {total} hearths running");
+        }
+        return "Smelting    ·    The hearth runs on its own".into();
     }
-    if has(Item::Copper) {
-        return if has(Item::RawTin) {
-            "Copper smelted   ·   Smelt tin ore"
-        } else {
-            "Copper smelted   ·   Look for tin"
-        };
+    if station(Hearth) && hearths().all(|s| s.paused) {
+        return "P    Resume the hearth".into();
     }
-    if station(Hearth) {
-        return "E    Load the hearth with ore and fuel";
+    let blend = missing(Recipe::BronzeBlend.inputs());
+    // Auto-feed transfers ingredients out of the pack, including the last ore.
+    let supplied = |item| has(item) || hearths().any(|s| s.input.get(item) > 0);
+    let blended = supplied(Item::BronzeBlend);
+    if !blended && blend.is_none() {
+        if !station(Workbench) {
+            return build(Workbench);
+        }
+        return "Blend bronze at the workbench".into();
     }
-    if has(Item::RawCopper) && !has(Item::Coal) {
-        return "Dark seams hold coal";
+    if !blended {
+        match blend {
+            Some((Item::Tin, _)) if !supplied(Item::RawTin) => {
+                return "Mine tin for the bronze blend".into();
+            }
+            Some((Item::Copper, n))
+                if !supplied(Item::RawCopper) && (has(Item::Tin) || has(Item::Copper)) =>
+            {
+                return format!("Smelt {n} more copper for bronze");
+            }
+            _ => {}
+        }
     }
-    if has(Item::RawCopper) {
-        return "B    Build a hearth for smelting";
+    if blended || supplied(Item::RawCopper) || supplied(Item::RawTin) {
+        if !station(Hearth) {
+            return build(Hearth);
+        }
+        if hearths().all(|s| s.blocked_vent || s.paused) {
+            return "Clear the hearth vent".into();
+        }
+        if !hearths().any(|s| s.smelts_left() > 0)
+            && ![Item::Coal, Item::Charcoal, Item::Wood]
+                .into_iter()
+                .any(supplied)
+        {
+            return "Gather wood or coal for the hearth".into();
+        }
+        if blended {
+            return "Smelt the bronze blend".into();
+        }
+        if matches!(blend, Some((Item::Tin, _))) {
+            return "Smelt tin at the hearth".into();
+        }
+        return "E    Feed the hearth".into();
     }
     if has(Item::Pick) {
-        return "Copper lies in the green seams";
+        return "Copper lies in the green seams".into();
     }
-    if !has(Item::Wood) || !has(Item::Stone) {
-        return "Look for fallen wood and loose stone";
+    if bag.is_empty() {
+        return "Look for fallen wood and loose stone".into();
     }
-    if !has(Item::Fiber) {
-        return "Tall grass yields fiber";
+    match missing(Recipe::Pick.inputs()) {
+        None => "Tab    Craft a stone pick".into(),
+        Some((Item::Fiber, _)) => "Tall grass yields fiber".into(),
+        Some((item, n)) => format!("Gather {n} more {} for a pick", item.name().to_lowercase()),
     }
-    "A stone pick opens the ore seams"
 }
 
 pub(super) fn refresh(
@@ -343,8 +405,8 @@ pub(super) fn refresh(
         Res<solfall::console_view::ConsoleView>,
         Option<Res<saves::Report>>,
     ),
-    f: Res<Field>,
-    valley: Res<Valley>,
+    (f, valley): (Res<Field>, Res<Valley>),
+    mut hint: ResMut<GatherHint>,
     mut panels: Query<(&Group, &mut Node)>,
     mut fields: Query<(&FieldText, &mut Text)>,
     mut last: Local<Option<(u64, u32, bool, bool)>>,
@@ -359,20 +421,31 @@ pub(super) fn refresh(
         return;
     }
     *last = Some(stamp);
-    let prompt = prompt(&f, &valley);
+    if session.paused
+        || session.pack
+        || console.is_open()
+        || saves.as_ref().is_some_and(|report| report.recovery != 0)
+    {
+        hint.clear();
+    } else {
+        prompt(&f, &valley, &mut hint);
+    }
     for (kind, mut panel) in &mut panels {
         let show = !session.paused
             && !console.is_open()
             && match kind {
                 Group::Hud => !session.pack,
                 Group::Pack => session.pack,
-                Group::Prompt => {
-                    !session.pack
-                        && !prompt.is_empty()
-                        && saves.as_ref().is_none_or(|report| report.recovery == 0)
-                }
                 Group::Toast => !session.pack && !f.message.is_empty(),
             };
+        if matches!(kind, Group::Toast) {
+            // Leave the station plate clear of save and placement messages.
+            panel.top = Percent(if matches!(f.target, Target::Station(_)) || f.building() {
+                15.
+            } else {
+                23.
+            });
+        }
         panel.display = if show { Display::Flex } else { Display::None };
     }
     let bag = &f.works.factory.inventory;
@@ -401,9 +474,8 @@ pub(super) fn refresh(
                 }
             }
             FieldText::Status => format!("Food    {}%", f.food.div_ceil(10)),
-            FieldText::Step => objective(&f).to_owned(),
+            FieldText::Step => objective(&f),
             FieldText::Activity => f.message.clone(),
-            FieldText::Prompt => prompt.clone(),
             FieldText::Supplies => {
                 if bag.get(Item::Pick) > 0 {
                     format!("Pick    {} / {PICK_USES} uses left", PICK_USES - f.wear)
@@ -438,5 +510,150 @@ pub(super) fn refresh(
         if text.0 != value {
             text.0 = value;
         }
+    }
+}
+
+#[cfg(test)]
+mod objective_tests {
+    use super::*;
+    use solfall_sim::{StationKind, Tile};
+
+    #[test]
+    fn hearth_counts_materials_and_recognizes_fuel_credit() {
+        let mut field = Field::default();
+        let f = &mut field.works.factory;
+        f.inventory.add(Item::RawCopper, 1);
+        f.inventory.add(Item::Stone, 1);
+        assert_eq!(objective(&field), "Gather 7 more stone for a hearth");
+        field.works.factory.inventory.add(Item::Stone, 7);
+        assert_eq!(objective(&field), "B    Build a hearth");
+
+        let f = &mut field.works.factory;
+        let id = f.place(StationKind::Hearth, Tile::default()).unwrap();
+        assert_eq!(objective(&field), "Gather wood or coal for the hearth");
+        field.works.factory.inventory.add(Item::Wood, 1);
+        assert!(objective(&field).contains("Feed the hearth"));
+        let f = &mut field.works.factory;
+        f.auto_feed(id).unwrap();
+        f.tick();
+        assert!(objective(&field).starts_with("Smelting"));
+        field.works.factory.set_paused(id, true).unwrap();
+        assert_eq!(objective(&field), "P    Resume the hearth");
+        // A complete blend in the pack must not hide a paused batch.
+        field.works.factory.inventory.add(Item::Copper, 3);
+        field.works.factory.inventory.add(Item::Tin, 1);
+        assert_eq!(objective(&field), "P    Resume the hearth");
+        assert!(field.works.factory.inventory.take(Item::Copper, 3));
+        assert!(field.works.factory.inventory.take(Item::Tin, 1));
+        let f = &mut field.works.factory;
+        f.set_paused(id, false).unwrap();
+        for _ in 0..Recipe::Copper.seconds() * HZ {
+            f.tick();
+        }
+        assert!(objective(&field).contains("Collect"));
+        let f = &mut field.works.factory;
+        f.collect(id).unwrap();
+        f.inventory.add(Item::RawCopper, 1);
+        assert!(objective(&field).contains("Feed the hearth"));
+    }
+
+    #[test]
+    fn a_paused_hearth_does_not_hide_other_work_or_finished_goods() {
+        let mut field = Field::default();
+        let f = &mut field.works.factory;
+        f.inventory.add(Item::Stone, 16);
+        let idle = f.place(StationKind::Hearth, Tile::default()).unwrap();
+        let active = f.place(StationKind::Hearth, Tile::new(4, 0, 0)).unwrap();
+        f.inventory.add(Item::Wood, 1);
+        f.auto_feed(idle).unwrap();
+        f.set_paused(idle, true).unwrap();
+        f.inventory.add(Item::RawCopper, 1);
+        f.inventory.add(Item::Wood, 1);
+        f.auto_feed(active).unwrap();
+        f.tick();
+        assert_eq!(objective(&field), "Smelting    ·    1 of 2 hearths running");
+        for _ in 0..Recipe::Copper.seconds() * HZ {
+            field.works.factory.tick();
+        }
+        assert!(objective(&field).contains("Collect"));
+        field.works.factory.progress.copper_trial = true;
+        assert!(objective(&field).contains("research bench"));
+    }
+
+    #[test]
+    fn bronze_needs_a_complete_bill_and_only_one_workbench() {
+        let mut field = Field::default();
+        let bag = &mut field.works.factory.inventory;
+        bag.add(Item::Copper, 1);
+        bag.add(Item::Tin, 1);
+        bag.add(Item::Wood, 3);
+        assert_eq!(objective(&field), "Smelt 2 more copper for bronze");
+        field.works.factory.inventory.add(Item::Copper, 2);
+        assert_eq!(objective(&field), "Gather 1 more wood for a workbench");
+        field.works.factory.inventory.add(Item::Wood, 1);
+        assert_eq!(objective(&field), "B    Build a workbench");
+        let f = &mut field.works.factory;
+        f.place(StationKind::Workbench, Tile::default()).unwrap();
+        assert_eq!(objective(&field), "Blend bronze at the workbench");
+        field.works.factory.craft(Recipe::BronzeBlend, 1).unwrap();
+        assert_eq!(objective(&field), "Gather 8 more stone for a hearth");
+    }
+}
+
+#[cfg(test)]
+mod pack_icon_tests {
+    use super::*;
+    use bevy::ui::FocusPolicy;
+
+    #[test]
+    fn tool_images_match_outputs_and_leave_clicks_on_the_buttons() {
+        let mut app = App::new();
+        app.init_resource::<Fonts>()
+            .init_resource::<Assets<Image>>()
+            .init_resource::<Field>()
+            .insert_resource(Session {
+                pack: true,
+                ..default()
+            })
+            .add_systems(PostStartup, setup)
+            .add_systems(Update, clicks);
+        app.update();
+
+        let mut handles = Vec::new();
+        for (recipe, item) in [(Recipe::Pick, Item::Pick), (Recipe::Hammer, Item::Hammer)] {
+            let world = app.world_mut();
+            let button = world
+                .query_filtered::<(Entity, &Craft), With<Button>>()
+                .iter(world)
+                .find(|(_, craft)| craft.0 == recipe)
+                .expect("missing tool button")
+                .0;
+            let mut images = world.query::<(Entity, &ChildOf, &ImageNode)>();
+            let mut icons = images
+                .iter(world)
+                .filter(|(_, parent, _)| parent.parent() == button);
+            let (icon, _, node) = icons.next().expect("missing tool image");
+            assert!(icons.next().is_none());
+            assert_eq!(world.get::<FocusPolicy>(icon), Some(&FocusPolicy::Pass));
+            assert!(world.get::<Interaction>(icon).is_none());
+
+            assert_eq!(recipe.output(), (item, 1));
+            let image = world.resource::<Assets<Image>>().get(&node.image).unwrap();
+            let expected = solfall::pictograms::icon(item);
+            assert!(
+                image.data.is_some() && image.data == expected.data,
+                "wrong image for {item:?}"
+            );
+            handles.push(node.image.id());
+
+            // Simulate the parent's Interaction exactly as the other input tests do.
+            *world.get_mut::<Interaction>(button).unwrap() = Interaction::Pressed;
+            app.update();
+            assert_eq!(
+                app.world_mut().resource_mut::<Field>().action.take(),
+                Some(recipe)
+            );
+        }
+        assert_ne!(handles[0], handles[1]);
     }
 }
