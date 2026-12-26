@@ -1,6 +1,6 @@
 # Prototype 0.0.1 · The Workshop Yard
 
-**Implemented prototype.** Windows PC, Rust and Bevy, single player, first person. [Build and test notes](../TESTING.md). Values below are starting points to tune with a playable test. Record actual results in the test card at the end.
+**Implemented prototype.** Windows PC, Rust and Bevy, single player, first person. See [Run the game](../README.md#run-the-game) for build instructions and controls. Values below are starting points to tune with a playable test. Record actual results in the test card at the end.
 
 ## What this prototype must answer
 

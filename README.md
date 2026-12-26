@@ -18,13 +18,7 @@ Use WASD, Shift, Space and the mouse. R resets the route. F3 shows timing and in
 
 ## Review a build
 
-| Start here | What to look for |
-| --- | --- |
-| [Changes by version](CHANGELOG.md) | Scope, known issues and the previous build |
-| [Code map](ARCHITECTURE.md) | Entry points, frame order, coordinates, collisions and rendering costs |
-| [Build and test guide](TESTING.md) | Rust checks, manual route and unattended video capture |
-| [Current test card](planning/prototype-0.0.1.md) | Results and remaining hands-on checks |
-| [Project status](planning/README.md) | Decisions and milestones beyond the playable yard |
+See the [Workshop Yard test card](planning/prototype-0.0.1.md) for results and remaining hands-on checks. [Project status](planning/README.md) covers upcoming milestones.
 
 Start with [src/main.rs](src/main.rs). The runtime and its tests live in [src](src). [tools](tools) holds the recording script. Local builds and captures stay out of Git. Source changes are grouped by purpose so a reviewer can read one commit at a time. For a bug report, include the revision, steps to reproduce, expected and observed behavior and relevant test output.
 
