@@ -142,6 +142,7 @@ fn tile(i: usize, j: usize) -> [u8; 3] {
 }
 pub fn pad(y: &Yard) -> (Mesh, Image, Image) {
     let heights = shadow_heights(y);
+    let visibility = crate::occlusion::floor_visibility(&y.blocks, W, H, RES);
     let mask: Vec<u8> = heights.iter().map(|&h| u8::from(h != 0)).collect();
     let mut pixels = Vec::with_capacity(W * H * 4);
     for j in 0..H {
@@ -153,10 +154,7 @@ pub fn pad(y: &Yard) -> (Mesh, Image, Image) {
             } else {
                 mask[k] as f32
             };
-            // Contact falloff keeps the heavy cast bases anchored in direct sun.
-            let dx = ((i as f32 / RES as f32 - 12.).abs() - 2.).abs();
-            let dz = (j as f32 / RES as f32 - 6.).abs();
-            let ao = 1. - 0.38 * (1. - (dx.max(dz) - 0.97) / 0.19).clamp(0., 1.).powi(2);
+            let ao = visibility[k] as f32 / 255.;
             for (v, dim) in rgb.into_iter().zip([0.53, 0.43, 0.30]) {
                 pixels.push((v as f32 * ao * (1. - m * dim)) as u8);
             }

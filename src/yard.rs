@@ -294,7 +294,9 @@ pub fn setup(
     let mut y = Yard::default();
     obstacles(&mut y);
     perimeter(&mut y);
+    let first_machine = y.points.len();
     machines::machines(&mut y);
+    let clearance = crate::occlusion::clearance(&y.points[first_machine..]);
     let (floor, mut paint, shadows) = platform::pad(&y);
     surface::mipmaps(&mut paint);
     commands.spawn((
@@ -319,7 +321,7 @@ pub fn setup(
     commands.insert_resource(Walls(std::mem::take(&mut y.blocks)));
     commands.spawn((
         Mesh3d(meshes.add(y.into_mesh())),
-        MeshMaterial3d(finishes.add(surface::Finish::new(shadows, &mut images))),
+        MeshMaterial3d(finishes.add(surface::Finish::new(shadows, clearance, &mut images))),
     ));
 
     let mut world = Yard::default();
