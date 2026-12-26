@@ -16,6 +16,8 @@ cargo run --locked --profile prototype
 
 Use WASD to walk, Shift to sprint, Space to jump and the mouse to look around. R resets the route and Escape opens the pause menu. Press F3 for diagnostics, F4 to switch between smooth and raw mouse input, or hold F5 for a constant-speed turn independent of the mouse.
 
+Explore the first river valley with `cargo run --locked --profile prototype -- --valley=0`. Choose 0, 1 or 2 for different ore locations on the same 1 km² terrain. Walk west onto a level mill site or cross the shallow ford to the east. R returns to the terrace. This exploration build supports walking, collision and jumping. Harvesting and building are under development.
+
 The 3D view uses 4× multisample anti-aliasing and two 2048-pixel sun shadow maps. Launch with `--low-graphics` to disable multisampling and use smaller 1024-pixel maps with simpler filtering. Hold F5 in each mode and compare the flywheel, railings and shadows on the floor.
 
 The executable embeds the artwork and fonts. Include both license notices from [assets/fonts](assets/fonts) when distributing a build.
@@ -29,6 +31,8 @@ For a hidden visual check, run the executable with `--review` from an empty writ
 Run `--review-shadows` in both graphics modes to check live sunlight. A hidden window measures the light on two patches of the sprint lane before a test block appears, after it moves and after it disappears. A missed shadow or a patch that stays dark returns a nonzero exit code.
 
 Run [Bevy MCP gameplay checks](tools/mcp/README.md) to drive a hidden development build through the real input systems. The ordinary game has no remote server.
+
+For a 16-second camera tour, launch with `--demo=valley`. The window closes automatically and never grabs the cursor. Use `--review-valley` from a separate empty folder for six hidden stills, including the outer river and ridge. Terrain generation, resource reserves and rendering live in [src/valley](src/valley.rs).
 
 Start with [src/main.rs](src/main.rs). The runtime and its tests live in [src](src). [tools](tools) holds the recording script. Local builds and captures stay out of Git. Source changes are grouped by purpose so a reviewer can read one commit at a time. For a bug report, include the revision, steps to reproduce, expected and observed behavior and relevant test output.
 

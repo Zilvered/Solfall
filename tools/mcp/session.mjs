@@ -98,7 +98,7 @@ function connect(server) {
   };
 }
 
-export async function withGame(run) {
+export async function withGame(run, { layout } = {}) {
   const port = await freePort();
   const token = randomBytes(24).toString('hex');
   const local = join(root, 'scratch/ea/mcp/bin/bevy_brp_mcp' + exe);
@@ -121,6 +121,10 @@ export async function withGame(run) {
   try {
     const command = await connect(server)(port, token);
     const args = ['--mcp-test=' + port];
+    if (layout !== undefined) {
+      if (![0, 1, 2].includes(layout)) throw new Error('Unknown valley layout.');
+      args.push('--valley=' + layout);
+    }
     if (!process.argv.includes('--default-graphics')) args.push('--low-graphics');
     child = await startGame(game, args, { ...opts, env: { ...process.env, SOLFALL_MCP_TOKEN: token } });
     child.stderr.pipe(log, { end: false });

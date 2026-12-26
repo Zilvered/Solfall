@@ -5,10 +5,10 @@ edition = "2024"
 publish = false
 
 [features]
-dev-mcp = ["bevy/bevy_remote", "dep:serde", "dep:serde_json"]
+dev-mcp = ["bevy/bevy_remote", "dep:serde_json"]
 
 [dependencies]
-serde = { version = "1", features = ["derive"], optional = true }
+serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", optional = true }
 swash = "=0.2.11"
 bevy = { version = "=0.16.1", default-features = false, features = [

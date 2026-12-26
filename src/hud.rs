@@ -233,7 +233,12 @@ impl Action {
     }
 }
 
-fn menu(panel: &mut ChildSpawnerCommands, f: &Type, images: &mut Option<ResMut<Assets<Image>>>) {
+fn menu(
+    panel: &mut ChildSpawnerCommands,
+    f: &Type,
+    images: &mut Option<ResMut<Assets<Image>>>,
+    site: &'static str,
+) {
     panel.spawn((at(0., 0., 584., 3.), BackgroundColor(rgb(0xecac5b))));
     panel.spawn((
         at(38., 45., 53., 53.),
@@ -252,7 +257,7 @@ fn menu(panel: &mut ChildSpawnerCommands, f: &Type, images: &mut Option<ResMut<A
     );
     let place = rgb(0xb8c5c4);
     panel.spawn(at(38., 112., 508., 30.)).with_children(|bar| {
-        bar.spawn(f.label("Workshop Yard", 18.5, false, place));
+        bar.spawn(f.label(site, 18.5, false, place));
         bar.spawn((
             Node {
                 margin: UiRect::horizontal(Px(16.)),
@@ -365,6 +370,7 @@ fn menu(panel: &mut ChildSpawnerCommands, f: &Type, images: &mut Option<ResMut<A
 
 pub fn setup(
     mut commands: Commands,
+    valley: Option<Res<crate::valley::Valley>>,
     fonts: Option<ResMut<Assets<Font>>>,
     mut images: Option<ResMut<Assets<Image>>>,
 ) {
@@ -490,7 +496,12 @@ pub fn setup(
             ))
             .with_children(|panel| {
                 panel.spawn((at(0., 0., 584., 784.), paint));
-                menu(panel, &f, &mut images);
+                let site = if valley.is_some() {
+                    "River Valley"
+                } else {
+                    "Workshop Yard"
+                };
+                menu(panel, &f, &mut images, site);
             });
         });
 }

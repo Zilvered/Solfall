@@ -14,6 +14,7 @@ mod platform;
 mod playtest;
 mod signs;
 mod surface;
+pub mod valley;
 mod yard;
 
 use bevy::{
@@ -100,6 +101,15 @@ impl Default for Player {
 }
 
 impl Player {
+    fn in_valley() -> Self {
+        Self {
+            motion: Motion::new(valley::SPAWN),
+            prior: valley::SPAWN,
+            yaw: 0.,
+            ..Self::default()
+        }
+    }
+
     fn turn(&mut self, delta: Vec2, dt: f32, s: &Session) {
         let angle = self.mouse_filter.next(delta, dt, s.smooth) * s.sensitivity.to_radians();
         self.yaw = (self.yaw - angle.x).rem_euclid(std::f32::consts::TAU);
@@ -146,7 +156,7 @@ struct Graphics {
     low: bool,
 }
 
-fn setup(mut commands: Commands, graphics: Res<Graphics>) {
+fn setup(mut commands: Commands, graphics: Res<Graphics>, valley: Option<Res<valley::Valley>>) {
     let (msaa, filter, size) = if graphics.low {
         (Msaa::Off, ShadowFilteringMethod::Hardware2x2, 1024)
     } else {
@@ -171,7 +181,7 @@ fn setup(mut commands: Commands, graphics: Res<Graphics>) {
         }
         .build(),
     ));
-    commands.spawn((
+    let mut camera = commands.spawn((
         Camera3d::default(),
         Tonemapping::None,
         msaa,
@@ -179,11 +189,14 @@ fn setup(mut commands: Commands, graphics: Res<Graphics>) {
         Projection::Perspective(PerspectiveProjection {
             fov: 70_f32.to_radians(),
             near: 0.035,
-            far: 500.,
+            far: if valley.is_some() { 4000. } else { 500. },
             ..default()
         }),
         Transform::from_translation(SPAWN + Vec3::Y * EYE_HEIGHT).looking_to(Vec3::X, Vec3::Y),
     ));
+    if valley.is_some() {
+        camera.insert(valley::fog());
+    }
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
@@ -192,6 +205,8 @@ struct PlayerInput<'w, 's> {
     mouse: Res<'w, AccumulatedMouseMotion>,
     focus: EventReader<'w, 's, bevy::window::WindowFocused>,
     virtual_grab: Local<'s, CursorGrabMode>,
+    valley: Option<Res<'w, valley::Valley>>,
+    nearby: Local<'s, Vec<motion::Block>>,
 }
 
 fn controls(
@@ -230,7 +245,11 @@ fn controls(
         }
     }
     if s.reset {
-        *p = Player::default();
+        *p = if input.valley.is_some() {
+            Player::in_valley()
+        } else {
+            Player::default()
+        };
         s.reset = false;
     }
     let mode = if s.paused {
@@ -273,21 +292,20 @@ fn controls(
         }
     }
     let movement = [KeyW, KeyS, KeyA, KeyD, Space, ShiftLeft, F5];
-    if p.waiting_for_release && keys.any_pressed(movement) {
-        p.advance(dt, Vec3::ZERO, false, false, &walls.0);
-        return;
-    }
-    p.waiting_for_release = false;
-    let down = |k| f32::from(keys.pressed(k) as u8);
+    p.waiting_for_release &= keys.any_pressed(movement);
+    let ready = !p.waiting_for_release;
+    let down = |k| f32::from((ready && keys.pressed(k)) as u8);
     let dir = Quat::from_rotation_y(p.yaw)
         * Vec3::new(down(KeyD) - down(KeyA), 0., down(KeyS) - down(KeyW));
-    p.advance(
-        dt,
-        dir,
-        keys.pressed(ShiftLeft),
-        keys.just_pressed(Space),
-        &walls.0,
-    );
+    let sprint = ready && keys.pressed(ShiftLeft);
+    let jump = ready && keys.just_pressed(Space);
+    if let Some(region) = input.valley.as_deref() {
+        input.nearby.clear();
+        region.blocks(p.motion.feet, 2., &mut input.nearby);
+        p.walk_valley(dt, dir, sprint, jump, &input.nearby);
+    } else {
+        p.advance(dt, dir, sprint, jump, &walls.0);
+    }
 }
 
 fn camera(
@@ -313,9 +331,28 @@ fn camera(
 
 fn main() -> AppExit {
     let record = std::env::args().any(|v| v == "--playtest");
+    let demo = std::env::args().any(|v| v == "--demo=valley");
+    let valley_review = std::env::args().any(|v| v == "--review-valley");
+    let layout = std::env::args()
+        .find_map(|v| v.strip_prefix("--valley=")?.parse::<u8>().ok())
+        .filter(|n| *n < 3);
     let remote = std::env::args().any(|v| v.starts_with("--mcp-test"));
     let shadows = std::env::args().any(|v| v == "--review-shadows");
-    let test = remote || record || shadows || std::env::args().any(|v| v == "--review");
+    let yard_review = shadows || std::env::args().any(|v| v == "--review");
+    let test = remote || record || yard_review || valley_review;
+    let tour = (demo || valley_review) && !remote && !yard_review && !record;
+    let layout = if tour {
+        Some(layout.unwrap_or(0))
+    } else if record || yard_review {
+        None
+    } else {
+        layout
+    };
+    let site = if layout.is_some() {
+        "River Valley"
+    } else {
+        "Workshop Yard"
+    };
     #[cfg(not(feature = "dev-mcp"))]
     if remote {
         std::process::exit(2);
@@ -328,10 +365,10 @@ fn main() -> AppExit {
     });
     app.add_plugins(plugins.set(WindowPlugin {
         primary_window: Some(Window {
-            title: format!("Solfall {VERSION}  |  Workshop Yard"),
+            title: format!("Solfall {VERSION}  |  {site}"),
             present_mode: bevy::window::PresentMode::Fifo,
-            visible: !test,
-            focused: !test,
+            visible: !test && !tour,
+            focused: !test && !tour,
             skip_taskbar: test,
             resolution: WindowResolution::new(size.0, size.1).with_scale_factor_override(1.),
             resize_constraints: WindowResizeConstraints {
@@ -349,13 +386,26 @@ fn main() -> AppExit {
     })
     .init_resource::<Player>()
     .init_resource::<Session>()
-    .add_systems(Startup, (setup, yard::setup, hud::setup));
-    if test {
+    .add_systems(Startup, setup);
+    if let Some(n) = layout {
+        app.add_plugins(valley::ValleyPlugin)
+            .insert_resource(valley::Valley::new(n))
+            .insert_resource(Walls(vec![]))
+            .insert_resource(Player::in_valley());
+    } else {
+        app.add_systems(Startup, yard::setup);
+    }
+    if !tour {
+        app.add_systems(Startup, hud::setup);
+    }
+    if test || tour {
         app.insert_resource(WinitSettings {
             focused_mode: UpdateMode::Continuous,
             unfocused_mode: UpdateMode::Continuous,
         });
-        if remote {
+        if tour {
+            valley::tour::install(&mut app, valley_review);
+        } else if remote {
             #[cfg(feature = "dev-mcp")]
             mcp::install(&mut app);
         } else if shadows {

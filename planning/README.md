@@ -1,10 +1,10 @@
 # Project status
 
-**Phase** — Prototype 0.0.1c is implemented. Local binaries stay out of Git.
+**Phase** — River valley exploration is playable alongside Workshop Yard 0.0.1c. Local binaries stay out of Git.
 
 ## Immediate milestone
 
-[Prototype 0.0.1 · The Workshop Yard](prototype-0.0.1.md) covers a first-person controller, camera, collision and a fixed scale test. The first walk confirmed movement and machine scale. The remaining playtest covers uneven turning, the one-metre jump and the new workshop art before placement work begins in 0.0.2.
+[The Workshop Yard](prototype-0.0.1.md) remains the movement and rendering test scene. The [river valley preview](../README.md#run-the-game) adds three resource layouts on one terrain. The next playable work connects harvesting, the workshop inventory, construction and the first working machines.
 
 ## First Early Access release
 
