@@ -2,6 +2,7 @@
 use super::{Area, Field, Plant, Player, Target, Valley, blocks_spawn, ground};
 use bevy::prelude::*;
 use solfall::console_view::{ConsoleView, Intent};
+use solfall::sound::Cue;
 use solfall_console::{Action, routing::Command as Route, station::Command as Station};
 
 impl Field {
@@ -44,6 +45,7 @@ impl Field {
                 view.input_with(&self.works.factory, &ButtonInput::default(), check);
             }
             self.cancel_tool();
+            self.cue = Some(Cue::Button);
             self.action = None;
             self.message.clear();
             self.revision += 1;
@@ -53,7 +55,7 @@ impl Field {
         let intent = view.input_with(&self.works.factory, keys, check);
         match intent {
             None => return true,
-            Some(Intent::Close) => {}
+            Some(Intent::Close) => self.cue = Some(Cue::Button),
             Some(Intent::PickDestination(id)) => {
                 self.workshop.source = Some(id);
                 self.note("Aim at a destination and press F to inspect".into());
@@ -80,6 +82,11 @@ impl Field {
                 if result.is_ok() {
                     self.works.sync(plant);
                 }
+                self.cue = Some(if result.is_ok() {
+                    Cue::Resolve
+                } else {
+                    Cue::Reject
+                });
                 view.feedback(&self.works.factory, result);
             }
         }
