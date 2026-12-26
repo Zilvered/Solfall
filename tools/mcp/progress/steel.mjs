@@ -1,5 +1,5 @@
 // Six hearths share the work. Two fire clay while the others supply bronze,
-// iron and charcoal. Retrofit the first hearth while the others stay hot.
+// iron and charcoal. Retrofitting three of the hearths keeps steel moving.
 import assert from 'node:assert/strict';
 import { controls } from '../field-kit.mjs';
 import { checkpoint, face, feed, machine } from './kit.mjs';
@@ -9,7 +9,7 @@ export async function steel(game) {
   const start = await press('R');
   const { items, workshop } = start.field;
   assert.ok(items.Stone >= 40 && items.Clay >= 96 && items.Wood >= 64);
-  assert.ok(items['Iron ore'] >= 36 && items['Copper ore'] >= 21 && items['Tin ore'] >= 17);
+  assert.ok(items['Iron ore'] >= 36 && items['Copper ore'] >= 49 && items['Tin ore'] >= 17);
   assert.ok(items.Bronze >= 4 && items.Coal >= 48);
   const bench = workshop.stations.find(m => m.kind === 'Workbench').id;
   const kiln = workshop.stations.find(m => m.kind === 'Hearth').id;
@@ -34,7 +34,7 @@ export async function steel(game) {
   async function collect(id, item, count, stop = true) {
     let s = await face(game, id);
     const before = s.field.items[item] ?? 0;
-    const cycle = 300; // Five seconds per hearth batch at 60 frames per second.
+    const cycle = item === 'Steel' ? 1800 : 300;
     const limit = s.frame + cycle * count + 3;
     while ((machine(s, id).output[item] ?? 0) < count) {
       const m = machine(s, id);
@@ -102,8 +102,8 @@ export async function steel(game) {
   await game.capture();
   await checkpoint(game, 'first-furnace');
 
-  // Reclaim the charcoal hearth and collect the next iron stock while the
-  // 30-second steel cycle runs. Leave the first ingot in the furnace.
+  // Return the auxiliary hearth, keep one reusable hearth, and bank the
+  // copper, tin and bronze needed for wire, pipe and the electrical machines.
   await collect(charcoal, 'Charcoal', 20);
   await press('Q');
   await collect(iron, 'Iron', 24);
@@ -112,4 +112,39 @@ export async function steel(game) {
   assert.match(first.field.workshop.instructions, /Rated +2 \/ min/);
   await game.capture();
   await checkpoint(game, 'first-steel');
+  await collect(copper, 'Copper', 28);
+  await press('Q');
+  await collect(tin, 'Bronze', 28);
+  await collect(kiln, 'Firebrick', 54);
+  await retrofit(kiln);
+  await retrofit(iron);
+
+  // The first two loadable rows after Fill are charcoal and iron. Split
+  // both stacks evenly. A small surplus of iron is reclaimed at the end.
+  await face(game, kiln);
+  await press('F');
+  await press('2');
+  for (let i = 0; i < 2; i++) {
+    await press('Down');
+    await press('Right');
+    await press('Enter');
+  }
+  await press('Escape');
+  await startJob(iron, 'Forge steel');
+  const busy = await checkpoint(game, 'furnaces');
+  for (const id of [kiln, iron]) {
+    assert.deepEqual(machine(busy, id).input, { Charcoal: 10, Iron: 12 });
+    assert.ok(machine(busy, id).running);
+  }
+  assert.ok(machine(busy, second).produced >= 1);
+  await game.capture();
+  await collect(second, 'Steel', 12);
+  await collect(kiln, 'Steel', 10);
+  await collect(iron, 'Steel', 10);
+  const ready = await checkpoint(game, 'steel');
+  assert.equal(ready.field.items.Steel, 32);
+  assert.equal(ready.field.items.Iron, 4);
+  assert.ok(ready.field.items.Copper >= 28 && ready.field.items.Tin >= 10);
+  assert.ok(ready.field.items.Bronze >= 21);
+  await game.capture();
 }
