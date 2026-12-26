@@ -388,6 +388,9 @@ fn camera(
 }
 
 fn main() -> AppExit {
+    let mut movies = std::env::args().filter(|v| v.starts_with("--record"));
+    let movie = movies.next();
+    let recording = movie.is_some();
     let record = std::env::args().any(|v| v == "--playtest");
     let demo = std::env::args().any(|v| v == "--demo=valley");
     let workshop_review = std::env::args().any(|v| v == "--review-workshop");
@@ -399,8 +402,25 @@ fn main() -> AppExit {
     let remote = std::env::args().any(|v| v.starts_with("--mcp-test"));
     let shadows = std::env::args().any(|v| v == "--review-shadows");
     let yard_review = shadows || std::env::args().any(|v| v == "--review");
-    let test = remote || record || yard_review || valley_review || workshop_review;
-    let tour = (demo || valley_review || workshop) && !remote && !yard_review && !record;
+    let review = valley_review || workshop_review;
+    let test = remote || record || yard_review || review;
+    // Reject malformed or conflicting captures before creating any window.
+    if recording
+        && (!matches!(
+            movie.as_deref(),
+            Some("--record=workshop" | "--record=valley")
+        ) || movies.next().is_some()
+            || test
+            || demo
+            || workshop)
+    {
+        eprintln!("Use --record=workshop or --record=valley without other playback modes.");
+        return AppExit::error();
+    }
+    let test = test || recording;
+    let workshop = workshop || movie.as_deref() == Some("--record=workshop");
+    let tour =
+        recording || (demo || valley_review || workshop) && !remote && !yard_review && !record;
     let layout = if tour && workshop {
         Some(0)
     } else if tour {
@@ -421,10 +441,16 @@ fn main() -> AppExit {
     if remote {
         std::process::exit(2);
     }
-    let size = if test { (960., 540.) } else { (1280., 720.) };
+    let size = if recording {
+        (1920., 1080.)
+    } else if test {
+        (960., 540.)
+    } else {
+        (1280., 720.)
+    };
     let mut app = App::new();
     let plugins = DefaultPlugins.set(bevy::render::RenderPlugin {
-        synchronous_pipeline_compilation: shadows,
+        synchronous_pipeline_compilation: shadows || recording,
         ..default()
     });
     app.add_plugins(plugins.set(WindowPlugin {
@@ -446,7 +472,8 @@ fn main() -> AppExit {
     }))
     .insert_resource(ClearColor(yard::SKY))
     .insert_resource(Graphics {
-        low: (tour && workshop) || std::env::args_os().any(|arg| arg == "--low-graphics"),
+        low: (tour && workshop && !recording)
+            || std::env::args_os().any(|arg| arg == "--low-graphics"),
     })
     .init_resource::<Player>()
     .init_resource::<Session>()
@@ -471,11 +498,20 @@ fn main() -> AppExit {
             focused_mode: UpdateMode::Continuous,
             unfocused_mode: UpdateMode::Continuous,
         });
-        if tour && workshop {
-            app.add_plugins(plant::PlantPlugin);
-            shift::showcase::install(&mut app, workshop_review || valley_review);
-        } else if tour {
-            valley::tour::install(&mut app, valley_review);
+        if tour {
+            let output = if recording {
+                playtest::TourOutput::Movie
+            } else if review {
+                playtest::TourOutput::Stills
+            } else {
+                playtest::TourOutput::Demo
+            };
+            if workshop {
+                app.add_plugins(plant::PlantPlugin);
+                shift::showcase::install(&mut app, output);
+            } else {
+                valley::tour::install(&mut app, output);
+            }
         } else if remote {
             #[cfg(feature = "dev-mcp")]
             mcp::install(&mut app);

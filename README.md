@@ -4,6 +4,8 @@
 
 The prototype starts in River Valley with an empty pack. Gather supplies, make a pick, mine ore and build a workshop. Machines keep working while you explore. The original movement test yard is still available with `--yard`.
 
+[View the First Shift playtest gallery on GitHub](https://github.com/Zilvered/Solfall/releases/tag/first-shift-preview-20261226)
+
 The long-term goal is to grow a riverside steam workshop into an industrial network across the solar system, then escape before the Sun fails.
 
 ## Run the game
@@ -72,6 +74,8 @@ Use `--demo=workshop` for a 12-second camera pass over a working boiler, crusher
 See the [Workshop Yard test card](planning/prototype-0.0.1.md) for results and remaining hands-on checks. [Project status](planning/README.md) covers upcoming milestones.
 
 For a hidden visual check, run the executable with `--review` from an empty writable directory. It saves five PNGs and exits. With FFmpeg and ffprobe on PATH, run `.\tools\record-playtest.ps1 -Exe .\target\prototype\solfall.exe` from the project root to create a 15-second game-only MP4 and a test report under `captures`.
+
+Add `-Scene workshop` for a 12-second view of the steam line or `-Scene valley` for a 16-second flight over the river, ore and ford. Both tours record 1080p at 30 fps without opening a visible window or reading saves. The script checks the silent H.264 video before removing the source frames. Use `-KeepFrames` to retain them. To capture PNGs alone, start the game with `--record=workshop` or `--record=valley` in a fresh empty directory.
 
 Run `--review-shadows` in both graphics modes to check live sunlight. A hidden window measures the light on two patches of the sprint lane before a test block appears, after it moves and after it disappears. A missed shadow or a patch that stays dark returns a nonzero exit code.
 

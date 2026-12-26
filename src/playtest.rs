@@ -1,9 +1,23 @@
 //! Scripted route rendered inside the game. No desktop capture, real input or audio.
 use super::*;
-use bevy::render::view::screenshot::{Screenshot, save_to_disk};
-use std::{f32::consts::FRAC_PI_2, fs};
+use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk};
+use std::{
+    f32::consts::FRAC_PI_2,
+    fs,
+    io::{self, Seek, Write},
+    path::Path,
+};
 
 pub(super) mod shadows;
+
+pub(super) const FPS: u32 = 30;
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum TourOutput {
+    Demo,
+    Stills,
+    Movie,
+}
 
 // Bevy removes each Screenshot after its readback observer runs.
 // Every hidden mode must wait for the actual captures, even on a slow GPU.
@@ -11,20 +25,21 @@ pub(super) mod shadows;
 pub(super) struct Capture<'w, 's> {
     commands: Commands<'w, 's>,
     pending: Query<'w, 's, (), With<Screenshot>>,
-    time: Res<'w, Time<Real>>,
+    pub(super) time: Res<'w, Time<Real>>,
     last_request: Local<'s, f32>,
-    exit: EventWriter<'w, AppExit>,
+    movie_index: Local<'s, u32>,
+    pub(super) exit: EventWriter<'w, AppExit>,
 }
 
 impl Capture<'_, '_> {
-    fn save(&mut self, path: String) {
+    pub(super) fn save(&mut self, path: String) {
         *self.last_request = self.time.elapsed_secs();
         self.commands
             .spawn(Screenshot::primary_window())
             .observe(save_to_disk(path));
     }
 
-    fn finished(&mut self) -> bool {
+    pub(super) fn finished(&mut self) -> bool {
         if self.pending.is_empty() {
             return true;
         }
@@ -34,6 +49,75 @@ impl Capture<'_, '_> {
         }
         false
     }
+
+    /// Only advance the tour when the previous frame has reached disk.
+    /// One outstanding screenshot bounds memory even if a GPU or disk stalls.
+    pub(super) fn movie_frame(&mut self, count: u32) -> Option<u32> {
+        if !self.finished() {
+            return None;
+        }
+        let path = |i| format!("frame-{i:04}.png");
+        let i = *self.movie_index;
+        if i == 0 && (0..count).any(|n| fs::symlink_metadata(path(n)).is_ok()) {
+            error!("Record the tour in a new directory to avoid replacing frames");
+            self.exit.write(AppExit::error());
+            return None;
+        }
+        if i == count {
+            self.exit.write(AppExit::Success);
+            return None;
+        }
+        *self.last_request = self.time.elapsed_secs();
+        let name = path(i);
+        self.commands.spawn(Screenshot::primary_window()).observe(
+            move |frame: Trigger<ScreenshotCaptured>, mut exit: EventWriter<AppExit>| {
+                if let Err(e) = save_frame(Path::new(&name), &frame.event().0) {
+                    error!("Cannot save {name}: {e}");
+                    exit.write(AppExit::error());
+                }
+            },
+        );
+        *self.movie_index += 1;
+        Some(i)
+    }
+}
+
+fn save_frame(path: &Path, frame: &Image) -> io::Result<()> {
+    // A file or link can appear after the initial directory check.
+    let file = fs::File::create_new(path)?;
+    encode_frame(frame, io::BufWriter::new(file))
+}
+
+fn encode_frame(frame: &Image, mut writer: impl Write + Seek) -> io::Result<()> {
+    // Bevy stores brightness in HDR alpha. Match its still exporter by dropping it.
+    let rgb = frame
+        .clone()
+        .try_into_dynamic()
+        .map_err(io::Error::other)?
+        .into_rgb8();
+    let png = bevy::image::ImageFormat::Png
+        .as_image_crate_format()
+        .ok_or_else(|| io::Error::other("PNG encoder unavailable"))?;
+    rgb.write_to(&mut writer, png).map_err(io::Error::other)?;
+    writer.flush()
+}
+
+#[cfg(test)]
+#[test]
+fn movie_writer_rejects_an_occupied_path_and_propagates_io_failures() {
+    let path = std::env::temp_dir().join(format!("solfall-frame-{}.png", std::process::id()));
+    let image = Image::default();
+    save_frame(&path, &image).unwrap();
+    let original = fs::read(&path).unwrap();
+    assert!(original.starts_with(b"\x89PNG\r\n\x1a\n"));
+    let err = save_frame(&path, &image).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+    assert!(encode_frame(&image, io::Cursor::new(&mut [0u8; 8][..])).is_err());
+    // Buffer the tiny image so the read-only handle fails at the final flush.
+    let read_only = fs::File::open(&path).unwrap();
+    assert!(encode_frame(&image, io::BufWriter::new(read_only)).is_err());
+    assert_eq!(fs::read(&path).unwrap(), original);
+    fs::remove_file(path).unwrap();
 }
 
 // Developer-only visual checks use an invisible, unfocused window. Never grab the mouse.
@@ -94,7 +178,7 @@ pub(super) fn review(
     capture.save(format!("solfall-{name}.png"));
 }
 
-const STEP_VIDEO: f32 = 1. / 30.;
+const STEP_VIDEO: f32 = 1. / FPS as f32;
 const FRAMES: u32 = 450;
 #[derive(Default)]
 pub struct Run {
