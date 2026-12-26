@@ -50,6 +50,14 @@ Run `node tools/mcp/field-kit.mjs 0` with the development build above. Repeat wi
 
 For a follow-on test, import `stockWorkshop` from [field-kit.mjs](field-kit.mjs) and call `await stockWorkshop(game, layout)` inside a fresh `withGame` callback with the same layout. It returns the live state at the terrace with a stocked pack, raw mouse input and no menu open. Only virtual controls are used. Remove this helper and its callers when the development scenarios retire.
 
+## Steam workshop playtest
+
+Run `node tools/mcp/steam.mjs` with the development build. It gathers the stock above, runs two hearths, fills a pail at the river, casts bronze and pipes steam to a crusher. The boiler warms up for two simulated minutes. The run checks that one ore yields two ingots, writes `steam.json` and records three manual slots under its own `captures/mcp-*/saves` folder.
+
+For a short hands-on test, copy only the three `manual-*.sav` files from that run to a new `Playtest/Solfall/saves` folder beside a matching **ordinary** game executable. Leave the normal game saves untouched. In PowerShell 7.4 or newer, run `./tools/mcp/play-workshop.ps1 -Game ./target/prototype/solfall.exe` with the path to that executable. The game keeps progress in this separate profile.
+
+Press F9 to load the operating crusher. Collect with Z, turn to the brick hearth behind you and press E to smelt the crushed ore. Press Z after ten seconds to collect two ingots. For two working hearths press F7 once before loading, or twice for a stocked pack and an empty site.
+
 ## Parallel checks
 
 Hidden clients can run concurrently without a fixed instance limit. Each has its own local port, token, capture directory and game process. Choose parallelism based on available memory and GPU capacity. Run `node tools/mcp/parallel.mjs` to check four simultaneous hidden clients with independent frame counts and clean shutdown.
