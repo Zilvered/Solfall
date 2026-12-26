@@ -1,4 +1,5 @@
 pub mod cargo_models;
+pub mod console_view;
 pub mod gather_hint;
 pub mod indicators;
 pub mod palette;
