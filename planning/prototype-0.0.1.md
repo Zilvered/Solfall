@@ -19,7 +19,8 @@ The finished artifact for this milestone is a small local Windows build that ope
 | Escape | Pause movement and release the pointer. Show Resume, Reset and Quit in a minimal panel |
 | Click Resume | Capture the pointer, clear stale input and continue without a camera jump |
 | R | Return to the marked starting point with the same view and zero velocity. Also available while paused |
-| F3 | Toggle version, FPS, position, horizontal speed, grounded state and camera field of view |
+| F3 | Toggle version, FPS, position, horizontal speed, grounded state, field of view, look mode, peak frame time and horizontal mouse samples |
+| F4 | Switch between smooth and raw mouse look during play |
 | Window loses focus | Pause, release pointer and clear held keys. Stay paused on return until explicitly resumed |
 
 Keep a small center dot. No hotbar, player body, hands, head bob, sprint zoom, motion blur, shake or forced camera tilt. Silence is fine. Include standard window close behavior. Start with low graphics, simple flat materials, one daylight direction and no extra shader effects. Let the tester adjust sensitivity and field of view in session. A full options screen and persistent preferences can wait.
@@ -33,7 +34,7 @@ Keep a small center dot. No hotbar, player body, hands, head bob, sprint zoom, m
 | Camera | 1.65 m above feet, level at reset | A horizontal line at eye height meets the center dot |
 | Field of view | 70° vertical initially. Try 60° and 75° | Choose the narrowest comfortable view that keeps nearby work legible. Record aspect ratio |
 | Walk and sprint | 5 and 8 m/s | Rolling 10 m takes 2.00 and 1.25 seconds |
-| Jump | About 0.75 m rise, about half a second airborne on level ground | Clear a 0.5 m block. A 1 m block remains too tall |
+| Jump | About 0.90 m rise, about half a second airborne on level ground | Clear a 0.5 m block. A 1 m block remains too tall |
 | Controller | Start with a 60 Hz movement step and smooth the camera between steps | Compare a frame-limited 30 FPS run to 60 FPS. The future 20 Hz production simulation is separate |
 
 Use a simple upright character controller against stationary collision shapes. If evaluating an existing controller, check compatibility with the chosen Bevy release before adopting it. Choose one method and keep it behind the movement controls. No custom general-purpose physics engine. Keep camera responsiveness independent of rendering speed. Tune movement for precise stops near machinery.
@@ -86,7 +87,7 @@ Record build commit, Windows version, CPU, GPU, resolution, aspect ratio, graphi
 | Check | Expected behavior | Result |
 | --- | --- | --- |
 | Cold launch and idle | Versioned window, correct orientation, no drift or jitter for 30 seconds | Idle simulation passed. Launch captured in hidden mode |
-| Look | Turn twice and look up and down. No roll, flip, unwanted bob or view through solid walls | Pitch clamp and movement passed. Inspect mouse feel |
+| Look | Turn twice and look up and down. No roll, flip, unwanted bob or view through solid walls | 0.0.1 felt choppy around 160 FPS. Compare smooth and raw look in 0.0.1b with F4 |
 | Speed | Walk 10 m after a running start in 2.0 ± 0.1 s. Sprint in 1.25 ± 0.1 s. Repeat with diagonal keys aimed along the lane. Use crossing timestamps or captured frames for timing | Passed at 30, 60 and 144 simulated FPS |
 | Doorway | Pass five times in both directions. The narrow slot always blocks. Jump under the header without clipping | Controller and yard tests passed |
 | Contact | Sprint at the thin wall. Hold into the corner for 3 seconds, slide along the wall and back out without sticking | Controller tests passed |
