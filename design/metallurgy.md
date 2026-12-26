@@ -58,6 +58,8 @@ Animation follows completed work. Show machine state through shape, movement, so
 
 ## Building the foundry
 
+Modularity applies at every scale under the [construction plan](06-construction.md). For example, place a steam crusher with jaws, frame, drive and hand-feed tray as one paid assembly. Later fit a belt hopper or swap the steam drive for an electric motor while keeping the jaws and output chute. A second crushing lane needs space and additional power. For a furnace, start with the integrated tray and add a ladle outlet when the casting hall opens. These retrofits are examples for review.
+
 Start with adjacent machines and belt-fed solids. From MV, offer a configurable furnace with charge hatch, replaceable lining, heating coils, power inputs, service port and output. The build preview identifies missing parts. The previous grade can make the next coil, lining and controller. An integrated casting tray keeps a compact plant viable.
 
 A larger hall can use covered ladles, short heated channels, buffers, continuous casters and overhead cranes. Keep molten stock local. Rail normally carries slabs, billets or concentrates. Simulate a heat band and stored energy per connected vessel. Long unheated holds can leave a solid charge. Reheat in place or unload solid stock for remelting. No permanent blocked pipes or ruined machines after a blackout.

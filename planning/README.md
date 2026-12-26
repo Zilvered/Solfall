@@ -4,6 +4,8 @@
 
 ## Next design session • Processing and metallurgy
 
+Modular machinery is approved across all tiers. Apply the [construction principles](../design/06-construction.md) to every new machine, utility and transport system.
+
 Option E is approved. Review [the foundry proposal](../design/metallurgy.md) and choose fixed recipes, manual heats or a combination with saved automation.
 
 ## Terrain review

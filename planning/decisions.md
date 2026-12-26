@@ -18,3 +18,4 @@ Record the reason for each accepted change. Keep proposals in their design volum
 | 012 | Hybrid ore generation (C/D) | Shape mineable deposits with geology. Allow surface excavation and compact drills to work the same reserves. |
 | 013 | Finite surface stock and sustainable deep resources (D) | Beginning at HV, serviced deep drills share a regional production limit. Surface mines retain their value for high throughput. |
 | 014 | Extensive materials with optional scientific depth (Option E) | Build a broad industrial economy with element discovery, a periodic table, selective separation and optional advanced chemistry and isotope research. Group intermediate products where separation would add repetition. |
+| 015 | Modular machinery throughout Solfall | Design every machine family and supporting infrastructure for modular construction, expansion and upgrades from the first workshop through the Ark. |

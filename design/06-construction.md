@@ -1,5 +1,15 @@
 # Volume 06 — Architecture and districts
 
+## Modular machinery throughout Solfall
+
+Every machine family supports modular construction and upgrades. Apply the same principle to power generation, utilities, transport, research, orbital installations and the Ark. The implementation details below are proposals.
+
+- Give each family a working starter layout. Placement can assemble the included parts in one action for their normal cost. Players can inspect or change the assembly later. Keep hand-built tools and early machines simple.
+- Show what each part does in the world. A drive changes how the machine draws power, a working head changes its task and a feed attachment changes how it connects to the factory. Larger machines can add whole bays. Define compatible parts per family.
+- Preview changed capacity, power, clearance and connections. Preserve compatible parts, settings and links. Pause safely and account for in-flight material before replacing a module. Return removed parts for reuse.
+- Save module choices and port orientation in blueprints. Count the assembled machine once for district ratings. Simulate its combined performance as one unit where possible.
+- For every new machine design, show the smallest working assembly, a useful retrofit and the limit that requires a larger frame. Test the retrofit inside a working factory.
+
 ### A kit for building a home
 
 #### Construction feels good at three scales
