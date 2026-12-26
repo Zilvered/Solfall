@@ -375,6 +375,8 @@ fn camera(
 fn main() -> AppExit {
     let record = std::env::args().any(|v| v == "--playtest");
     let demo = std::env::args().any(|v| v == "--demo=valley");
+    let workshop_review = std::env::args().any(|v| v == "--review-workshop");
+    let workshop = workshop_review || std::env::args().any(|v| v == "--demo=workshop");
     let valley_review = std::env::args().any(|v| v == "--review-valley");
     let layout = std::env::args()
         .find_map(|v| v.strip_prefix("--valley=")?.parse::<u8>().ok())
@@ -382,9 +384,11 @@ fn main() -> AppExit {
     let remote = std::env::args().any(|v| v.starts_with("--mcp-test"));
     let shadows = std::env::args().any(|v| v == "--review-shadows");
     let yard_review = shadows || std::env::args().any(|v| v == "--review");
-    let test = remote || record || yard_review || valley_review;
-    let tour = (demo || valley_review) && !remote && !yard_review && !record;
-    let layout = if tour {
+    let test = remote || record || yard_review || valley_review || workshop_review;
+    let tour = (demo || valley_review || workshop) && !remote && !yard_review && !record;
+    let layout = if tour && workshop {
+        Some(0)
+    } else if tour {
         Some(layout.unwrap_or(0))
     } else if record || yard_review || std::env::args().any(|v| v == "--yard") {
         None
@@ -427,7 +431,7 @@ fn main() -> AppExit {
     }))
     .insert_resource(ClearColor(yard::SKY))
     .insert_resource(Graphics {
-        low: std::env::args_os().any(|arg| arg == "--low-graphics"),
+        low: (tour && workshop) || std::env::args_os().any(|arg| arg == "--low-graphics"),
     })
     .init_resource::<Player>()
     .init_resource::<Session>()
@@ -452,7 +456,10 @@ fn main() -> AppExit {
             focused_mode: UpdateMode::Continuous,
             unfocused_mode: UpdateMode::Continuous,
         });
-        if tour {
+        if tour && workshop {
+            app.add_plugins(plant::PlantPlugin);
+            shift::showcase::install(&mut app, workshop_review || valley_review);
+        } else if tour {
             valley::tour::install(&mut app, valley_review);
         } else if remote {
             #[cfg(feature = "dev-mcp")]

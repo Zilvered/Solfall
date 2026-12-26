@@ -47,6 +47,8 @@ The executable embeds the artwork and fonts. Include both license notices from [
 
 ## Review a build
 
+Use `--demo=workshop` for a 12-second camera pass over a working boiler, crusher, belt and hearth. This prepared scene uses the same factory simulation, skips live controls and saves, and exits automatically. Use `--review-workshop` in a separate empty directory for four hidden stills at fixed times. Both use low graphics.
+
 See the [Workshop Yard test card](planning/prototype-0.0.1.md) for results and remaining hands-on checks. [Project status](planning/README.md) covers upcoming milestones.
 
 For a hidden visual check, run the executable with `--review` from an empty writable directory. It saves five PNGs and exits. With FFmpeg and ffprobe on PATH, run `.\tools\record-playtest.ps1 -Exe .\target\prototype\solfall.exe` from the project root to create a 15-second game-only MP4 and a test report under `captures`.

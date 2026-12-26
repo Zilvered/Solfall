@@ -1,0 +1,193 @@
+//! A self-contained workshop tour. Neither player controls nor live saves run here.
+use crate::{
+    install::{Area, Installations, blocks_spawn},
+    plant::Plant,
+    valley::{self, Valley},
+};
+use bevy::{
+    prelude::*,
+    render::view::screenshot::{Screenshot, save_to_disk},
+};
+use solfall_sim::{HZ, Item, LinkKind, Recipe, StationKind, Study};
+
+const LENGTH: f32 = 12.;
+const WARMUP: u32 = 100;
+const STILLS: [f32; 4] = [0., 4.3, 8.7, 11.2];
+
+#[derive(Resource)]
+struct Showcase {
+    works: Installations,
+    start: u64,
+    stills: bool,
+    frame: u32,
+    elapsed: f32,
+}
+
+pub fn install(app: &mut App, stills: bool) {
+    let works = workshop().expect("the workshop tour must fit the home terrace");
+    let mut plant = app.world_mut().resource_mut::<Plant>();
+    plant.placeholders(false);
+    works.sync(&mut plant);
+    app.insert_resource(Showcase {
+        start: works.factory.ticks,
+        works,
+        stills,
+        frame: 0,
+        elapsed: 0.,
+    })
+    .add_systems(Update, show)
+    .add_systems(
+        PostUpdate,
+        super::cargo
+            .before(bevy::transform::TransformSystem::TransformPropagate)
+            .before(bevy::render::view::VisibilitySystems::CalculateBounds),
+    );
+}
+
+fn workshop() -> Result<Installations, String> {
+    use Item::*;
+    use StationKind::*;
+    let mut valley = Valley::new(0);
+    let mut works = Installations::default();
+    let f = &mut works.factory;
+    f.progress.copper_trial = true;
+    f.progress.electric_plates = 1;
+    f.progress.studies.extend(Study::ALL);
+    for (item, count) in [
+        (Wood, 4),
+        (Stone, 18),
+        (Bronze, 12),
+        (Belt, 4),
+        (Pipe, 2),
+        (RawCopper, 8),
+        (Coal, 3),
+        (Water, 2),
+    ] {
+        f.inventory.add(item, count);
+    }
+    let area = Area {
+        feet: Vec3::new(-10., 0., 1.8),
+        ground: &|p| valley::height(p.x, p.z),
+        blocked: &blocks_spawn,
+    };
+    let mut place = |kind, x, z| works.place(&mut valley, area, kind, Vec3::new(x, 0., z), 2);
+    place(Workbench, -8., -2.)?;
+    let boiler = place(Boiler, -12., -2.)?;
+    let crusher = place(Crusher, -14., 0.)?;
+    let hearth = place(Hearth, -6., 0.)?;
+    works.connect(&valley, area, boiler, crusher, LinkKind::Steam)?;
+    works.factory.insert(boiler, Water, 2)?;
+    works.factory.insert(boiler, Coal, 2)?;
+    works.factory.insert(crusher, RawCopper, 8)?;
+    works.factory.select(hearth, Recipe::SmeltCrushed)?;
+    works.factory.insert(hearth, Coal, 1)?;
+
+    // Heat the boiler and bank four genuine batches before opening the belt.
+    // Roll through the first delivery so every machine is busy at frame one.
+    for _ in 0..160 * HZ {
+        works.tick(&mut valley);
+    }
+    works.connect(&valley, area, crusher, hearth, LinkKind::Belt)?;
+    for _ in 0..4 * HZ + HZ / 2 {
+        works.tick(&mut valley);
+    }
+    works.validate(&mut valley, area)?;
+    Ok(works)
+}
+
+fn view(seconds: f32) -> Transform {
+    let t = seconds / LENGTH;
+    let x = t * t * (3. - 2. * t) * 2. - 1.;
+    Transform::from_xyz(-10. + x * 1.45, 2.55 - x * 0.45, 5.75 + 0.22 * x * x)
+        .looking_at(Vec3::new(-10. + 0.45 * x, 1.12, 0.), Vec3::Y)
+}
+
+fn show(
+    (mut tour, mut plant): (ResMut<Showcase>, ResMut<Plant>),
+    mut camera: Single<&mut Transform, With<Camera3d>>,
+    mut window: Single<&mut Window>,
+    mut commands: Commands,
+    pending: Query<(), With<Screenshot>>,
+    time: Res<Time<Real>>,
+    mut exit: EventWriter<AppExit>,
+) {
+    tour.frame += 1;
+    if time.elapsed_secs() > 45. {
+        exit.write(AppExit::error());
+        return;
+    }
+    if tour.frame < WARMUP {
+        **camera = view(0.);
+        return;
+    }
+    if tour.stills {
+        // Hold the exact same simulation tick and pose while the renderer settles.
+        let frame = tour.frame - WARMUP;
+        let i = (frame / 12) as usize;
+        let Some(&seconds) = STILLS.get(i) else {
+            if pending.is_empty() {
+                exit.write(AppExit::Success);
+            }
+            return;
+        };
+        tour.elapsed = seconds;
+        if frame % 12 == 8 {
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk(format!("workshop-{i}.png")));
+        }
+    } else if tour.frame == WARMUP {
+        window.visible = true;
+    } else {
+        tour.elapsed += time.delta_secs();
+        if tour.elapsed >= LENGTH {
+            exit.write(AppExit::Success);
+            return;
+        }
+    }
+    **camera = view(tour.elapsed);
+    let target = tour.start + (tour.elapsed * HZ as f32) as u64;
+    // This line has no drills, so its fixed ticks never touch the live valley.
+    if tour.works.factory.ticks < target {
+        while tour.works.factory.ticks < target {
+            tour.works.factory.tick();
+        }
+        tour.works.sync(&mut plant);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_entire_take_has_moving_copper_and_three_active_machines() {
+        let mut works = workshop().unwrap();
+        let mut plant = Plant::default();
+        let mut last = None;
+        let mut crossings = 0;
+        for _ in 0..(LENGTH as u32 * HZ) {
+            assert_eq!(
+                works
+                    .factory
+                    .stations
+                    .values()
+                    .filter(|s| s.running)
+                    .count(),
+                3
+            );
+            works.sync(&mut plant);
+            let (item, pose) = plant.cargo_poses().next().unwrap();
+            assert_eq!(item, Item::CrushedCopper);
+            let x = pose.translation.x;
+            if let Some(prev) = last {
+                assert_ne!(prev, x);
+                crossings += u32::from(x < prev);
+            }
+            last = Some(x);
+            works.factory.tick();
+        }
+        assert_eq!(crossings, 6);
+        works.factory.validate().unwrap();
+    }
+}
