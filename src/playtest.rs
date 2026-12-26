@@ -3,8 +3,10 @@ use super::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use std::{f32::consts::FRAC_PI_2, fs};
 
-// Bevy removes each Screenshot after its render readback and save observer.
-// Both hidden modes must wait for the actual captures, even on a slow GPU.
+pub(super) mod shadows;
+
+// Bevy removes each Screenshot after its readback observer runs.
+// Every hidden mode must wait for the actual captures, even on a slow GPU.
 #[derive(bevy::ecs::system::SystemParam)]
 pub(super) struct Capture<'w, 's> {
     commands: Commands<'w, 's>,

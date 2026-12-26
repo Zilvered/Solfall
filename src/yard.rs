@@ -1,6 +1,7 @@
 //! Build the fixed workshop yard, its signs, and the distant panorama at startup.
 use crate::{backdrop, machines, motion::Block, platform, signs, surface};
 use bevy::{
+    pbr::NotShadowCaster,
     prelude::*,
     render::{render_asset::RenderAssetUsages, render_resource::PrimitiveTopology},
 };
@@ -297,20 +298,19 @@ pub fn setup(
     let first_machine = y.points.len();
     machines::machines(&mut y);
     let clearance = crate::occlusion::clearance(&y.points[first_machine..]);
-    let (floor, mut paint, shadows) = platform::pad(&y);
+    let (floor, mut paint) = platform::pad(&y.blocks);
     surface::mipmaps(&mut paint);
+    let finish = finishes.add(surface::Finish::new(paint, clearance, &mut images));
     commands.spawn((
         Mesh3d(meshes.add(floor)),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color_texture: Some(images.add(paint)),
-            unlit: true,
-            ..default()
-        })),
+        MeshMaterial3d(finish.clone()),
+        NotShadowCaster,
     ));
     let (sign_mesh, mut atlas) = signs::lettering(&y.signs);
     surface::mipmaps(&mut atlas);
     commands.spawn((
         Mesh3d(meshes.add(sign_mesh)),
+        NotShadowCaster,
         MeshMaterial3d(materials.add(StandardMaterial {
             base_color_texture: Some(images.add(atlas)),
             alpha_mode: AlphaMode::Blend,
@@ -319,15 +319,13 @@ pub fn setup(
         })),
     ));
     commands.insert_resource(Walls(std::mem::take(&mut y.blocks)));
-    commands.spawn((
-        Mesh3d(meshes.add(y.into_mesh())),
-        MeshMaterial3d(finishes.add(surface::Finish::new(shadows, clearance, &mut images))),
-    ));
+    commands.spawn((Mesh3d(meshes.add(y.into_mesh())), MeshMaterial3d(finish)));
 
     let mut world = Yard::default();
     backdrop::backdrop(&mut world);
     commands.spawn((
         Mesh3d(meshes.add(world.into_mesh())),
+        NotShadowCaster,
         MeshMaterial3d(materials.add(StandardMaterial {
             unlit: true,
             cull_mode: None,
@@ -355,6 +353,7 @@ mod tests {
         perimeter(&mut props);
         machines::machines(&mut props);
         assert_eq!(props.finishes.len(), props.points.len());
+        assert!(props.into_mesh().contains_attribute(Mesh::ATTRIBUTE_COLOR));
         let mut scenery = Yard::default();
         backdrop::backdrop(&mut scenery);
         assert!(scenery.finishes.is_empty());

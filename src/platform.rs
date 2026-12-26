@@ -1,5 +1,5 @@
-//! Paint one static slab and project the yard onto it once. Reuse a projected height map to shade the static props.
-use crate::yard::{SUN, Yard};
+//! Static deck markings and contact shading. The sun is evaluated per frame.
+use crate::motion::Block;
 use bevy::{
     prelude::*,
     render::{
@@ -8,44 +8,9 @@ use bevy::{
     },
 };
 const RES: usize = 64;
-// Encode the height of this four-metre yard into an 8-bit shadow texture.
-pub const HEIGHT_SCALE: f32 = 60.;
 const W: usize = 24 * RES;
 const H: usize = 16 * RES;
-fn shadow_heights(y: &Yard) -> Vec<u8> {
-    let mut map = vec![0; W * H];
-    let project = |v: [f32; 3]| {
-        let p = Vec3::from_array(v);
-        ((p - SUN * p.y).xz() + Vec2::new(12., 8.)) * RES as f32
-    };
-    let (triangles, leftover) = y.points.as_chunks::<3>();
-    debug_assert!(leftover.is_empty());
-    for tri in triangles {
-        let [a, b, c] = tri.map(project);
-        let lo = a.min(b).min(c).max(Vec2::ZERO);
-        let hi = a.max(b).max(c).ceil().min(Vec2::new(W as f32, H as f32));
-        let ab = b - a;
-        let ac = c - a;
-        let area = ab.perp_dot(ac);
-        if area.abs() < 0.001 {
-            continue;
-        }
-        for j in lo.y as usize..hi.y as usize {
-            for i in lo.x as usize..hi.x as usize {
-                let d = Vec2::new(i as f32 + 0.5, j as f32 + 0.5) - a;
-                let s = d.perp_dot(ac) / area;
-                let t = ab.perp_dot(d) / area;
-                if s >= 0. && t >= 0. && s + t <= 1. {
-                    let [ya, yb, yc] = tri.map(|p| p[1]);
-                    let height = ya + s * (yb - ya) + t * (yc - ya);
-                    let pixel = &mut map[j * W + i];
-                    *pixel = (*pixel).max((height * HEIGHT_SCALE).round() as u8);
-                }
-            }
-        }
-    }
-    map
-}
+
 // Smooth, seeded patches in texture space. The smallest patch is several
 // texels across so that scuffed paint stays quiet in motion at eye level.
 fn mottling(i: usize, j: usize, size: usize, seed: u32) -> f32 {
@@ -140,26 +105,14 @@ fn tile(i: usize, j: usize) -> [u8; 3] {
         (132. + tone - 14. * patina) as u8,
     ]
 }
-pub fn pad(y: &Yard) -> (Mesh, Image, Image) {
-    let heights = shadow_heights(y);
-    let visibility = crate::occlusion::floor_visibility(&y.blocks, W, H, RES);
-    let mask: Vec<u8> = heights.iter().map(|&h| u8::from(h != 0)).collect();
+
+pub fn pad(blocks: &[Block]) -> (Mesh, Image) {
+    let visibility = crate::occlusion::floor_visibility(blocks, W, H, RES);
     let mut pixels = Vec::with_capacity(W * H * 4);
-    for j in 0..H {
-        for i in 0..W {
-            let rgb = tile(i, j);
-            let k = j * W + i;
-            let m = if i > 0 && i < W - 1 && j > 0 && j < H - 1 {
-                (mask[k] + mask[k - 1] + mask[k + 1] + mask[k - W] + mask[k + W]) as f32 / 5.
-            } else {
-                mask[k] as f32
-            };
-            let ao = visibility[k] as f32 / 255.;
-            for (v, dim) in rgb.into_iter().zip([0.53, 0.43, 0.30]) {
-                pixels.push((v as f32 * ao * (1. - m * dim)) as u8);
-            }
-            pixels.push(255);
-        }
+    for (k, ao) in visibility.into_iter().enumerate() {
+        let rgb = tile(k % W, k / W);
+        pixels.extend(rgb.map(|v| (u16::from(v) * u16::from(ao) / 255) as u8));
+        pixels.push(255);
     }
     let usage = RenderAssetUsages::RENDER_WORLD;
     let tex = Image::new(
@@ -190,12 +143,5 @@ pub fn pad(y: &Yard) -> (Mesh, Image, Image) {
             Mesh::ATTRIBUTE_UV_0,
             vec![[0., 0.], [0., 1.], [1., 1.], [0., 0.], [1., 1.], [1., 0.]],
         );
-    let shadows = Image::new(
-        tex.texture_descriptor.size,
-        TextureDimension::D2,
-        heights,
-        TextureFormat::R8Unorm,
-        usage,
-    );
-    (mesh, tex, shadows)
+    (mesh, tex)
 }

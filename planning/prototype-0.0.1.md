@@ -24,7 +24,7 @@ The finished artifact for this milestone is a small local Windows build that ope
 | Hold F5 | Turn at 45° per second with mouse input bypassed |
 | Window loses focus | Pause, release pointer and clear held keys. Stay paused on return until explicitly resumed |
 
-Keep a small center dot. No hotbar, player body, hands, head bob, sprint zoom, motion blur, shake or forced camera tilt. Silence is fine. Include standard window close behavior. Use one daylight direction and bake shadow heights at startup for the floor and workshop materials. Let the tester adjust sensitivity and field of view in session. A full options screen and persistent preferences can wait.
+Keep a small center dot. No hotbar, player body, hands, head bob, sprint zoom, motion blur, shake or forced camera tilt. Silence is fine. Include standard window close behavior. Use one sun direction with live shadows on the floor and workshop materials. Compute contact shading for the fixed machines at startup. Let the tester adjust sensitivity and field of view in session. A full options screen and persistent preferences can wait.
 
 ### Tuning sheet
 
