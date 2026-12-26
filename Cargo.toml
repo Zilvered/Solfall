@@ -4,7 +4,12 @@ version = "0.0.1"
 edition = "2024"
 publish = false
 
+[features]
+dev-mcp = ["bevy/bevy_remote", "dep:serde", "dep:serde_json"]
+
 [dependencies]
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
 swash = "=0.2.11"
 bevy = { version = "=0.16.1", default-features = false, features = [
     "bevy_winit", "bevy_pbr", "bevy_ui", "default_font", "multi_threaded",

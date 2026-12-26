@@ -1,0 +1,24 @@
+# Hidden gameplay checks
+
+Use a Windows x64 development checkout with Node.js 20 or later, Cargo and MSVC. The runner launches [Bevy BRP MCP](https://github.com/natepiano/bevy_brp) over stdio and calls its `brp_execute` tool. Pin 0.1.4 for Bevy 0.16.1. Install once in the ignored scratch directory.
+
+```powershell
+cargo install bevy_brp_mcp --version 0.1.4 --locked --root .\scratch\ea\mcp
+```
+
+From the same checkout, build and run both commands after changing game code. Build the development executable last, since an ordinary build replaces it.
+
+```powershell
+cargo build --locked --profile prototype --features dev-mcp
+node tools/bevy-mcp.mjs
+```
+
+The first run uses low graphics. For graphics changes, also run `node tools/bevy-mcp.mjs --default-graphics`. Use `SOLFALL_BEVY_MCP` to share an installed bridge between worktrees, and `SOLFALL_EXE` to point to an independently built development candidate. Supply absolute paths to the executables. Only use a freshly compiled Solfall dev build. The runner refuses binaries missing the token marker.
+
+Each run uses its own directory in `captures/mcp-*`. It saves `yard.json` with the executable SHA-256 and checkpoints, a PNG from Bevy, and `test.log`. A failed assertion exits nonzero. Keep these artifacts out of Git. The test checks hidden mode, anti-aliasing, the one-metre jump, sprint timing, reset, camera pan, raw mouse input, diagnostics, pause and held keys on resume. It checks game state with a fixed timestep, so it cannot measure display smoothness or frame rates.
+
+## Adding a scenario
+
+Import `withGame` from [session.mjs](session.mjs). Its callback receives `step(frames, keys, mouse)`, `state()`, `capture()` and `perform(action)`. See [the yard scenario](../bevy-mcp.mjs). A step holds virtual keys and applies mouse displacement in pixels **per frame** for 1–600 frames. A subsequent step without keys releases them. The driver advances the gameplay systems only during a step. No input goes to the desktop. It checks the three-instance ceiling before starting one child and closes only the processes it started.
+
+[The test driver](../../src/mcp.rs) is compiled only with `dev-mcp`. Even then the server starts only with an explicit test port and a per-run token supplied by the runner. It binds to IPv4 loopback, accepts only `solfall/test`, and exits after 60 seconds without contact. Keep tests on a trusted development PC. Do not distribute this executable. Use `cargo build --locked --profile prototype` for the ordinary game and run `cargo test --locked --profile prototype` both with and without `--features dev-mcp`.
