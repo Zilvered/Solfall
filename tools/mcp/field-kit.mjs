@@ -1,0 +1,137 @@
+// Temporary development helper. Replay from a fresh valley with player controls only.
+import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { withGame } from './session.mjs';
+
+// Near seams in src/valley/layout.rs. The optional approach X skirts a resin tree.
+const routes = [
+  { Coal: [-15, -22], 'Iron ore': [6, -14], 'Tin ore': [-3, -21] },
+  { Coal: [-5, -14, -3.2], 'Iron ore': [-10, -16], 'Tin ore': [1, -24] },
+  { Coal: [-7, -24], 'Iron ore': [6, -12], 'Tin ore': [-12, -18] },
+];
+
+function controls({ step, state }) {
+  async function press(key) {
+    await step(1, [key]);
+    return step(3);
+  }
+  async function aim(x, y, z) {
+    const s = await state();
+    const [a, b, c] = s.feet;
+    const yaw = Math.atan2(a - x, c - z) * 180 / Math.PI;
+    const pitch = Math.atan2(y - b - 1.65, Math.hypot(x - a, z - c)) * 180 / Math.PI;
+    // Two frames at 0.12 degrees per pixel, with smoothing off.
+    return step(2, [], [((s.yaw - yaw + 540) % 360 - 180) / 0.24, (s.pitch - pitch) / 0.24]);
+  }
+  async function trip(x, z, approach = x) {
+    await press('R');
+    // Sprint at 8 m/s on the fixed 60 Hz test clock. Stop four metres short.
+    await step(Math.round(Math.abs(approach) * 7.5), ['Shift', approach < 0 ? 'A' : 'D']);
+    await step(Math.round((-z - 4) * 7.5), ['Shift', 'W']);
+    return aim(x, 0.68, z);
+  }
+  async function take(item, count, key = 'G') {
+    const s = await press(key);
+    assert.equal(s.field.items[item], count, `Expected ${count} ${item} at ${s.feet}. ${s.field.message}`);
+    return s;
+  }
+  return { press, aim, trip, take };
+}
+
+async function start(game, layout, batch) {
+  const { press, aim, take } = controls(game);
+  const s = await game.step(30);
+  assert.equal(s.frame, 30, 'Start the field kit in a fresh game');
+  assert.ok(s.hidden && s.field && !s.pack && !s.paused);
+  assert.deepEqual(s.field.items, {});
+  if (s.smooth) assert.equal((await press('F4')).smooth, false);
+  const offset = (layout - 1) * 0.48;
+  for (const [name, count, x, y, z] of [
+    ['Wood', 12, 2.2, 0.16, -3.3], ['Stone', 32, -0.68, 0.18, -4.6],
+    ['Berries', 8, -3.41, 0.46, -3.2], ['Fiber', 16, 3.6, 0.42, -6.9],
+  ]) {
+    if (name === 'Fiber') {
+      await press('R');
+      await game.step(35, ['W']);
+    }
+    await aim(x + offset, y, z);
+    await take(name, batch ? count : 4, batch ? 'G' : 'E');
+  }
+  await press('Tab');
+  await take('Stone pick', 1, '1');
+  if (batch) {
+    await take('Hammer', 1, '2');
+    await take('Stone pick', 2, '1');
+  }
+  await press('Escape');
+  return s.copper;
+}
+
+// Leaves the live game at the terrace with the pack closed for follow-on tests.
+export async function stockWorkshop(game, layout) {
+  assert.ok(Number.isInteger(layout) && routes[layout], 'Expected valley layout 0, 1 or 2');
+  const { press, trip, take } = controls(game);
+  const copper = await start(game, layout, true);
+  for (const [item, route] of Object.entries({ 'Copper ore': copper, ...routes[layout] })) {
+    await trip(...route);
+    await take(item, 64);
+  }
+  const s = await press('R');
+  assert.deepEqual(s.field.items, {
+    Wood: 6, Stone: 26, Berries: 8, Fiber: 13, Hammer: 1, 'Stone pick': 1,
+    'Copper ore': 64, Coal: 64, 'Iron ore': 64, 'Tin ore': 64,
+  });
+  assert.equal(s.field.wear, 64);
+  assert.deepEqual(s.feet, [0, 0, 0]);
+  assert.equal(s.grounded, true);
+  assert.equal(s.smooth, false);
+  assert.ok(!s.pack && !s.paused);
+  return s;
+}
+
+async function recover(game) {
+  const { press, trip, take } = controls(game);
+  const copper = await start(game, 0, false);
+  await trip(...copper);
+  for (const total of [64, 128, 192]) await take('Copper ore', total);
+  const broken = await game.state();
+  assert.ok(!broken.field.items['Stone pick']);
+  assert.deepEqual((await press('E')).field.items, broken.field.items);
+  await trip(-23, -18);
+  await game.capture();
+  assert.equal((await press('G')).field.items.Stone, 1);
+  const chipped = await game.step(26, ['E']);
+  assert.equal(chipped.field.items.Stone, 3);
+  assert.equal(chipped.field.wear, 0);
+  await game.step(3);
+  await press('Tab');
+  await take('Stone pick', 1, '1');
+  await press('Escape');
+  await take('Stone', 1, 'E');
+  await trip(...copper);
+  // One use spent on stone leaves a final partial batch of 63.
+  for (const total of [256, 320, 383]) await take('Copper ore', total);
+  const s = await game.state();
+  assert.ok(!s.field.items['Stone pick']);
+  assert.equal(s.field.wear, 0);
+  return s;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2).filter(arg => arg !== '--default-graphics');
+  if (args.length !== 1 || !['0', '1', '2', 'recovery'].includes(args[0])) {
+    throw new Error('Usage: node tools/mcp/field-kit.mjs 0|1|2|recovery [--default-graphics]');
+  }
+  const recovery = args[0] === 'recovery';
+  const layout = recovery ? 0 : Number(args[0]);
+  await withGame(async game => {
+    const s = recovery ? await recover(game) : await stockWorkshop(game, layout);
+    if (!recovery) await controls(game).press('Tab');
+    await game.capture();
+    const result = { sha256: game.sha256, layout, recovery, frame: s.frame, field: s.field };
+    writeFileSync(join(game.cwd, 'field-kit.json'), JSON.stringify(result, null, 2));
+    console.log('Field kit passed', args[0], s.field.items);
+  }, { layout });
+}
