@@ -41,11 +41,16 @@ fn normal([a, b, c]: [Vec3; 3]) -> Vec3 {
 }
 
 pub fn backdrop(y: &mut Yard) {
+    panorama(y);
+    foothills(y);
+}
+
+/// Sky and high peaks shared by the yard and the valley.
+pub(crate) fn panorama(y: &mut Yard) {
     sky(y);
     clouds(y);
     range(y, 282., 0x2dce);
     range(y, 150., 0x889e);
-    foothills(y);
 }
 
 fn air(direction: Vec3) -> Vec3 {

@@ -1,4 +1,4 @@
-//! Fixed-step, upright player on a flat yard with stationary box obstacles.
+//! Fixed-step upright player, terrain support and stationary box obstacles.
 use bevy::prelude::{Vec2, Vec3};
 
 pub const HEIGHT: f32 = 1.80;
@@ -64,6 +64,18 @@ impl Motion {
         jump_pressed: bool,
         blocks: &[Block],
     ) {
+        self.step_on(dt, direction, sprint, jump_pressed, blocks, |_| 0.);
+    }
+
+    pub fn step_on(
+        &mut self,
+        dt: f32,
+        direction: Vec3,
+        sprint: bool,
+        jump_pressed: bool,
+        blocks: &[Block],
+        floor_at: impl Fn(Vec3) -> f32,
+    ) {
         if dt <= 0.0 {
             return;
         }
@@ -82,7 +94,7 @@ impl Motion {
             if wish != Vec2::ZERO {
                 self.slide(wish * h, blocks);
             }
-            self.vertical(h, blocks);
+            self.vertical(h, blocks, floor_at(self.feet));
         }
         // Display actual motion, including sliding or a full stop at a wall.
         self.velocity.x = (self.feet.x - before.x) / dt;
@@ -114,9 +126,8 @@ impl Motion {
         }
     }
 
-    fn vertical(&mut self, dt: f32, blocks: &[Block]) {
+    fn vertical(&mut self, dt: f32, blocks: &[Block], mut floor: f32) {
         let pos = Vec2::new(self.feet.x, self.feet.z);
-        let mut floor = 0.0_f32;
         let mut ceiling = f32::INFINITY;
         for block in blocks {
             if block.offset(pos).length_squared() >= (RADIUS - CONTACT).powi(2) {
@@ -131,7 +142,9 @@ impl Motion {
 
         // Integrate the exact constant-acceleration trajectory between contacts.
         let y = self.feet.y + (self.velocity.y - 0.5 * GRAVITY * dt) * dt;
-        self.grounded = y <= floor + CONTACT;
+        // Stay grounded when walking down a slope, but retain gravity over ledges.
+        let descending = self.grounded && self.velocity.y <= 0. && self.feet.y - floor <= 0.25;
+        self.grounded = descending || y <= floor + CONTACT;
         if self.grounded {
             self.feet.y = floor;
             self.velocity.y = 0.0;

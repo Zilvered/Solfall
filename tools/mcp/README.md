@@ -17,6 +17,10 @@ The first run uses low graphics. For graphics changes, also run `node tools/bevy
 
 Each run uses its own directory in `captures/mcp-*`. It saves `yard.json` with the executable SHA-256 and checkpoints, a PNG from Bevy, and `test.log`. A failed assertion exits nonzero. Keep these artifacts out of Git. The test checks hidden mode, anti-aliasing, the one-metre jump, sprint timing, reset, camera pan, raw mouse input, diagnostics, pause and held keys on resume. It checks game state with a fixed timestep, so it cannot measure display smoothness or frame rates.
 
+## Valley traversal
+
+For a valley check, run `node tools/mcp/valley.mjs 0` and repeat with 1 and 2. Each run checks the nearest copper vein, crosses the mill site, jumps, resets, wades through the shallow ford and reaches the east bank. Compare the start, water and pause screenshots with the recorded positions in `valley.json`.
+
 ## Adding a scenario
 
 Import `withGame` from [session.mjs](session.mjs). Its callback receives `step(frames, keys, mouse)`, `state()`, `capture()` and `perform(action)`. See [the yard scenario](../bevy-mcp.mjs). A step holds virtual keys and applies mouse displacement in pixels **per frame** for 1–600 frames. A subsequent step without keys releases them. The driver advances the gameplay systems only during a step. No input goes to the desktop. It checks the three-instance ceiling before starting one child and closes only the processes it started.

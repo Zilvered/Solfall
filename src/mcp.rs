@@ -91,6 +91,7 @@ fn allow_only_test_method(app: &mut App) {
 
 #[derive(bevy::ecs::system::SystemParam)]
 struct View<'w, 's> {
+    valley: Option<Res<'w, valley::Valley>>,
     player: Res<'w, Player>,
     session: Res<'w, Session>,
     windows: Query<'w, 's, &'static Window>,
@@ -171,7 +172,13 @@ fn request(
     }
     let window = view.windows.single().map_err(BrpError::internal)?;
     let (p, s) = (&view.player, &view.session);
+    let copper = view
+        .valley
+        .as_deref()
+        .and_then(|world| world.nearest(valley::ResourceKind::Copper, valley::SPAWN))
+        .map(|node| node.position.xz().to_array());
     Ok(json!({
+        "copper": copper,
         "hidden": !window.visible && window.cursor_options.grab_mode == CursorGrabMode::None,
         "low": view.graphics.low,
         "samples": view.cameras.single().map_err(BrpError::internal)?.samples(),

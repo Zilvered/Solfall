@@ -1,0 +1,416 @@
+//! One terrain, three resource layouts. Simulation state is independent of
+//! render entities. Save only the layout and sparse changes in HarvestState.
+mod geography;
+mod layout;
+mod render;
+#[cfg(test)]
+mod tests;
+pub(crate) mod tour;
+
+use crate::motion::Block;
+use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+pub use geography::{LIMIT, SPAWN, WATER_Y, height, in_bounds, water};
+pub use render::{ValleyPlugin, fog};
+
+const ACROSS: usize = 10;
+const CHUNK: f32 = LIMIT * 2. / ACROSS as f32;
+const COUNT: usize = ACROSS * ACROSS;
+// Bump when changing positions, yields, node order or generation rules.
+const GENERATOR: u32 = 1;
+
+impl crate::Player {
+    /// Simulation uses the same fixed steps as the yard, including queued jump edges.
+    fn walk_ground(&mut self, dir: Vec3, sprint: bool, jump: bool, blocks: &[Block]) {
+        let edge = LIMIT - crate::motion::RADIUS;
+        self.prior = self.motion.feet;
+        self.motion
+            .step_on(crate::STEP, dir, sprint, jump, blocks, |p| {
+                height(p.x.clamp(-edge, edge), p.z.clamp(-edge, edge))
+            });
+        let feet = &mut self.motion.feet;
+        for (axis, speed) in [
+            (&mut feet.x, &mut self.motion.velocity.x),
+            (&mut feet.z, &mut self.motion.velocity.z),
+        ] {
+            if axis.abs() > edge {
+                *axis = axis.clamp(-edge, edge);
+                *speed = 0.;
+            }
+        }
+    }
+
+    pub(crate) fn walk_valley(
+        &mut self,
+        dt: f32,
+        dir: Vec3,
+        sprint: bool,
+        jump: bool,
+        blocks: &[Block],
+    ) {
+        self.accumulator += dt.min(0.1);
+        self.jump |= jump;
+        while self.accumulator >= crate::STEP {
+            let jump = std::mem::take(&mut self.jump);
+            self.walk_ground(dir, sprint, jump, blocks);
+            self.accumulator -= crate::STEP;
+            if !self.motion.feet.is_finite() {
+                *self = Self::in_valley();
+                break;
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum ResourceKind {
+    Wood,
+    Fiber,
+    Resin,
+    Stone,
+    Clay,
+    Sand,
+    Coal,
+    Copper,
+    Tin,
+    Iron,
+    Water,
+    Berries,
+    Roots,
+}
+
+impl ResourceKind {
+    pub fn drillable(self) -> bool {
+        matches!(self, Self::Copper | Self::Iron | Self::Tin | Self::Coal)
+    }
+
+    fn renewal(self) -> Option<u64> {
+        match self {
+            Self::Berries | Self::Roots => Some(180),
+            Self::Fiber => Some(120),
+            Self::Resin => Some(300),
+            Self::Wood => Some(600),
+            _ => None,
+        }
+    }
+}
+
+/// One exposed seam, loose rock, plant or tree. The same id is used by
+/// hand and by drill. Radius is the trunk radius for a tree.
+#[derive(Debug, Clone, Copy)]
+pub struct Node {
+    pub id: u32,
+    pub position: Vec3,
+    pub kind: ResourceKind,
+    pub capacity: u32,
+    pub radius: f32,
+    pub height: f32,
+}
+
+impl Node {
+    fn solid(&self) -> bool {
+        (self.height > 1. && matches!(self.kind, ResourceKind::Wood | ResourceKind::Resin))
+            || self.kind.drillable()
+            || (self.kind == ResourceKind::Stone && self.height > 0.5)
+    }
+
+    fn block(&self) -> Block {
+        let r = self.radius * 0.82;
+        Block {
+            min: self.position - Vec3::new(r, 0.4, r),
+            max: self.position + Vec3::new(r, self.height, r),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Change {
+    remaining: u32,
+    returns_at: Option<u64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HarvestState {
+    generator: u32,
+    layout: u8,
+    changes: BTreeMap<u32, Change>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Hit {
+    pub id: u32,
+    pub distance: f32,
+}
+
+#[derive(Default)]
+struct Chunk {
+    ids: Vec<u32>,
+    revision: u64,
+}
+
+/// Default is inactive. Replace this resource to start, load or close a game.
+#[derive(Resource, Default)]
+pub struct Valley {
+    nodes: Vec<Node>,
+    chunks: Vec<Chunk>,
+    drilled: Vec<bool>,
+    selected: Option<u32>,
+    state: HarvestState,
+    generation: u64,
+}
+
+fn cell(x: f32) -> usize {
+    (((x + LIMIT) / CHUNK) as usize).min(ACROSS - 1)
+}
+
+fn index(p: Vec3) -> usize {
+    cell(p.x) + ACROSS * cell(p.z)
+}
+
+impl Valley {
+    /// Deterministic layouts 0, 1 and 2. An invalid new-game choice starts layout 0.
+    pub fn new(layout: u8) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        // Render cache key only. Saves never depend on the creation order.
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let layout = if layout < 3 { layout } else { 0 };
+        let nodes = layout::generate(layout);
+        let mut chunks: Vec<_> = (0..COUNT).map(|_| Chunk::default()).collect();
+        for n in &nodes {
+            chunks[index(n.position)].ids.push(n.id);
+        }
+        Self {
+            drilled: vec![false; nodes.len()],
+            nodes,
+            chunks,
+            state: HarvestState {
+                generator: GENERATOR,
+                layout,
+                ..default()
+            },
+            generation: NEXT.fetch_add(1, Ordering::Relaxed),
+            selected: None,
+        }
+    }
+
+    /// Validate all persisted deltas before replacing the live world.
+    /// Reapply drill claims from saved machine associations after restore.
+    pub fn restore(layout: u8, state: HarvestState) -> Result<Self, &'static str> {
+        if layout > 2 || state.layout != layout || state.generator != GENERATOR {
+            return Err("Incompatible valley layout or generator");
+        }
+        let mut v = Self::new(layout);
+        for (&id, change) in &state.changes {
+            let n = v.node(id).ok_or("Unknown resource id")?;
+            let renewable = change.remaining == 0 && n.kind.renewal().is_some();
+            if change.remaining >= n.capacity || renewable != change.returns_at.is_some() {
+                return Err("Invalid resource reserve or regrowth time");
+            }
+        }
+        v.state = state;
+        Ok(v)
+    }
+
+    pub fn state(&self) -> &HarvestState {
+        &self.state
+    }
+
+    /// Includes spent and drilled locations. Check remaining before planning a route.
+    pub fn nodes(&self) -> &[Node] {
+        &self.nodes
+    }
+
+    pub fn node(&self, id: u32) -> Option<&Node> {
+        self.nodes.get(id as usize)
+    }
+
+    pub fn remaining(&self, id: u32) -> u32 {
+        self.state
+            .changes
+            .get(&id)
+            .map_or_else(|| self.node(id).map_or(0, |n| n.capacity), |c| c.remaining)
+    }
+
+    fn exposed(&self, id: u32) -> bool {
+        self.remaining(id) > 0 && !self.drilled[id as usize]
+    }
+
+    fn changed(&mut self, n: Node) {
+        self.chunks[index(n.position)].revision += 1;
+        if self.selected == Some(n.id) {
+            self.selected = None;
+        }
+    }
+
+    /// Shared withdrawal. Limit the request to inventory or output space
+    /// before calling. Charge only the returned amount. Time is elapsed
+    /// unpaused whole seconds, preserved across save and load.
+    pub fn harvest(&mut self, id: u32, quantity: u32, now: u64) -> u32 {
+        let Some(&n) = self.node(id) else { return 0 };
+        let available = self.remaining(id);
+        let take = quantity.min(available);
+        if take == 0 {
+            return 0;
+        }
+        let remaining = available - take;
+        let mut returns_at = None;
+        if remaining == 0 {
+            self.changed(n);
+            returns_at = n.kind.renewal().map(|delay| now.saturating_add(delay));
+        }
+        self.state.changes.insert(
+            id,
+            Change {
+                remaining,
+                returns_at,
+            },
+        );
+        take
+    }
+
+    /// Call once per game second. Defer covered plants until the footprint
+    /// is clear of buildings and the player. Minerals never regrow.
+    pub fn regrow(&mut self, now: u64, mut blocked: impl FnMut(Vec3) -> bool) {
+        self.state.changes.retain(|&id, change| {
+            if change.returns_at.is_none_or(|at| now < at) {
+                return true;
+            }
+            let pos = self.nodes[id as usize].position;
+            if blocked(pos) {
+                return true;
+            }
+            self.chunks[index(pos)].revision += 1;
+            false
+        });
+    }
+
+    /// Find the closest free, unspent seam from a snapped drill center.
+    pub fn drill_site(&self, x: f32, z: f32) -> Option<&Node> {
+        let p = Vec2::new(x, z);
+        self.nearby(p, 1.5)
+            .filter(|n| n.kind.drillable() && n.position.xz().distance_squared(p) <= 1.5 * 1.5)
+            .min_by(|a, b| {
+                a.position
+                    .xz()
+                    .distance_squared(p)
+                    .total_cmp(&b.position.xz().distance_squared(p))
+            })
+    }
+
+    /// Claim exactly once, removing hand interaction, collision and rock
+    /// geometry. Also accepts exhausted seams to restore existing drills.
+    /// For *new* placements, obtain the id from drill_site first.
+    pub fn set_drilled(&mut self, id: u32, active: bool) -> bool {
+        let Some(&n) = self.node(id) else {
+            return false;
+        };
+        if !n.kind.drillable() || self.drilled[id as usize] == active {
+            return false;
+        }
+        self.drilled[id as usize] = active;
+        self.changed(n);
+        true
+    }
+
+    /// Nearest available point by horizontal distance. Water uses water(x,z).
+    pub fn nearest(&self, kind: ResourceKind, origin: Vec3) -> Option<&Node> {
+        self.nodes
+            .iter()
+            .filter(|n| n.kind == kind && self.exposed(n.id))
+            .min_by(|a, b| {
+                a.position
+                    .xz()
+                    .distance_squared(origin.xz())
+                    .total_cmp(&b.position.xz().distance_squared(origin.xz()))
+            })
+    }
+
+    fn nearby(&self, p: Vec2, radius: f32) -> impl Iterator<Item = &Node> {
+        (cell(p.y - radius)..=cell(p.y + radius))
+            .flat_map(move |z| {
+                (cell(p.x - radius)..=cell(p.x + radius)).map(move |x| z * ACROSS + x)
+            })
+            .filter_map(|i| self.chunks.get(i))
+            .flat_map(|c| c.ids.iter().copied())
+            .filter(|&id| self.exposed(id))
+            .map(|id| &self.nodes[id as usize])
+    }
+
+    /// Append local trunk and rock obstacles. The caller owns boundary
+    /// clamping and ground collision via height(x,z).
+    pub fn blocks(&self, position: Vec3, radius: f32, out: &mut Vec<Block>) {
+        for n in self.nearby(position.xz(), radius + 2.) {
+            let r = radius + n.radius * 1.5;
+            if n.solid() && position.xz().distance_squared(n.position.xz()) <= r * r {
+                out.push(n.block());
+            }
+        }
+    }
+
+    /// Ray cast against visible nodes, checking occlusion by terrain.
+    /// Limit reach to the nearest building or prop hit before calling.
+    pub fn pick(&self, origin: Vec3, dir: Vec3, reach: f32) -> Option<Hit> {
+        if reach <= 0. || !reach.is_finite() || !origin.is_finite() {
+            return None;
+        }
+        let dir = dir.try_normalize()?;
+        let hit = self
+            .nearby(origin.xz(), reach + 2.)
+            .filter_map(|n| {
+                let distance = ray_distance(origin, dir, n)?;
+                (distance <= reach).then_some(Hit { id: n.id, distance })
+            })
+            .min_by(|a, b| a.distance.total_cmp(&b.distance))?;
+        let mut t = 0.;
+        while t < hit.distance {
+            let v = origin + dir * t;
+            if v.y + 0.025 < height(v.x, v.z) {
+                return None;
+            }
+            t += 0.16;
+        }
+        Some(hit)
+    }
+
+    /// Select one exposed target. Passing None clears the marker.
+    pub fn highlight(&mut self, id: Option<u32>) {
+        self.selected = id.filter(|&i| self.exposed(i));
+    }
+}
+
+// Intersect a vertical cylinder. Its radius includes a small interaction margin
+// so slender trunks and stems are forgiving from standing height.
+fn ray_distance(origin: Vec3, dir: Vec3, n: &Node) -> Option<f32> {
+    let o = origin - n.position;
+    let r = n.radius + 0.075;
+    let d = dir.xz();
+    let a = d.length_squared();
+    let b = o.xz().dot(d);
+    let c = o.xz().length_squared() - r * r;
+    let mut low = 0_f32;
+    let mut high = f32::INFINITY;
+    if a < 1e-8 {
+        if c > 0. {
+            return None;
+        }
+    } else {
+        let root = (b * b - a * c).sqrt();
+        if !root.is_finite() {
+            return None;
+        }
+        low = low.max((-b - root) / a);
+        high = high.min((-b + root) / a);
+    }
+    let top = n.height.max(0.24);
+    if dir.y.abs() > 1e-6 {
+        let y0 = (-0.035 - o.y) / dir.y;
+        let y1 = (top - o.y) / dir.y;
+        low = low.max(y0.min(y1));
+        high = high.min(y0.max(y1));
+    } else if !(0.0..=top).contains(&o.y) {
+        return None;
+    }
+    (low <= high).then_some(low)
+}

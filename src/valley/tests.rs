@@ -1,0 +1,253 @@
+use super::{ResourceKind::*, *};
+
+#[test]
+fn valley_can_cross_the_shallows_reach_a_bank_and_walk_to_the_boundary() {
+    let mut player = crate::Player::in_valley();
+    player.motion.feet.z = 12.;
+    let mut low = 0f32;
+    for _ in 0..610 {
+        player.walk_valley(1. / 60., Vec3::X, true, false, &[]);
+        let p = player.motion.feet;
+        assert!((p.y - height(p.x, p.z)).abs() < 0.002 && player.motion.grounded);
+        low = low.min(p.y);
+    }
+    assert!(low < WATER_Y && player.motion.feet.y == 1.);
+    player.motion.feet.x = LIMIT - 0.31;
+    player.walk_valley(1. / 60., Vec3::X, true, false, &[]);
+    assert_eq!(player.motion.feet.x, LIMIT - crate::motion::RADIUS);
+    assert_eq!(player.motion.velocity.x, 0.);
+}
+
+#[test]
+fn node_identity_matches_generator_revision() {
+    // Persisted reserves are addressed by node ordinal. Any change here requires
+    // a generator revision and a migration decision before shipping.
+    let signatures = [0, 1, 2].map(|layout| {
+        let valley = Valley::new(layout);
+        let mut h: u64 = 0xcbf29ce484222325;
+        for n in valley.nodes() {
+            for word in [
+                n.id,
+                n.kind as u32,
+                n.capacity,
+                (n.position.x * 100.).round() as i32 as u32,
+                (n.position.z * 100.).round() as i32 as u32,
+            ] {
+                h = (h ^ u64::from(word)).wrapping_mul(0x100000001b3);
+            }
+        }
+        h
+    });
+    assert_eq!(
+        (GENERATOR, signatures),
+        (
+            1,
+            [
+                3763656365828524388,
+                13475169528947157449,
+                6929061431030749725
+            ]
+        )
+    );
+}
+
+#[test]
+fn two_level_mill_sites_and_a_walkable_ford() {
+    assert_eq!(height(SPAWN.x, SPAWN.z), SPAWN.y);
+    assert!(in_bounds(-500., 500.));
+    assert!(!in_bounds(501., 0.) && !water(24., 512.));
+    let mut wet = 0;
+    for x in 0..=160 {
+        let x = x as f32 * 0.5;
+        let y = height(x, 12.);
+        if water(x, 12.) {
+            wet += 1;
+            assert!((WATER_Y - y) < 0.25);
+        }
+        assert!((height(x + 0.5, 12.) - y).abs() < 0.22);
+    }
+    assert!(wet > 20);
+    for layout in 0..=2 {
+        let valley = Valley::new(layout);
+        for (x0, z0, y) in [(-54, -8, 0.), (72, -24, 1.)] {
+            let (dx, dz) = if x0 < 0 { (48, 32) } else { (32, 48) };
+            for x in x0..=x0 + dx {
+                for z in z0..=z0 + dz {
+                    assert!((height(x as f32, z as f32) - y).abs() < 0.01, "x={x} z={z}");
+                }
+            }
+            for n in valley.nodes().iter().filter(|n| n.solid()) {
+                let q = n.position.xz().clamp(
+                    Vec2::new(x0 as f32, z0 as f32),
+                    Vec2::new((x0 + dx) as f32, (z0 + dz) as f32),
+                );
+                assert!(q.distance(n.position.xz()) > n.radius, "{n:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn guaranteed_opening_and_alternate_seams_in_every_layout() {
+    let mut positions = Vec::new();
+    for layout in 0..=2 {
+        let v = Valley::new(layout);
+        let second = Valley::new(layout);
+        assert!(v.nodes.len() > 3000);
+        assert_eq!(v.nodes.len(), second.nodes.len());
+        for (id, n) in v.nodes().iter().enumerate() {
+            assert_eq!(n.id as usize, id);
+            assert_eq!(n.position, second.nodes()[id].position);
+            assert_eq!(n.kind, second.nodes()[id].kind);
+            assert!(in_bounds(n.position.x, n.position.z));
+            assert!(!water(n.position.x, n.position.z), "wet node {n:?}");
+        }
+        for (kind, budget) in [
+            (Wood, 8),
+            (Fiber, 6),
+            (Resin, 8),
+            (Roots, 2),
+            (Berries, 2),
+            (Stone, 21),
+            (Copper, 7200),
+            (Iron, 7200),
+            (Coal, 64),
+            (Tin, 8),
+            (Sand, 8),
+            (Clay, 27),
+        ] {
+            let n = v.nearest(kind, SPAWN).unwrap();
+            assert!(n.capacity >= budget);
+            assert!(n.position.length() < 30., "distant {n:?}");
+            if kind.drillable() {
+                let p = (n.position.xz() * 0.5).round() * 2.;
+                assert_eq!(v.drill_site(p.x, p.y).unwrap().id, n.id);
+                assert!(
+                    v.nodes()
+                        .iter()
+                        .filter(|o| o.kind == kind && o.position.length() < 90.)
+                        .count()
+                        >= 2
+                );
+                if kind == Copper {
+                    positions.push(n.position);
+                }
+            }
+        }
+    }
+    positions.dedup();
+    assert_eq!(positions.len(), 3);
+}
+
+#[test]
+fn one_reserve_for_drill_and_hand_survives_reload_and_exhaustion() {
+    let mut v = Valley::new(0);
+    let rock = *v.drill_site(-8., -14.).unwrap();
+    let p = rock.position;
+    let cast = |v: &Valley| v.pick(p + Vec3::Y * 3., Vec3::NEG_Y, 4.).map(|hit| hit.id);
+    assert_eq!(cast(&v), Some(rock.id));
+    assert!(v.pick(p + Vec3::Y * 3., Vec3::ZERO, 4.).is_none());
+    assert!(v.pick(p + Vec3::Y * 3., Vec3::NEG_Y, 0.2).is_none());
+    assert_eq!(v.harvest(rock.id, 64, 0), 64);
+    let mut walls = Vec::new();
+    v.blocks(p, 0.5, &mut walls);
+    assert_eq!(walls.len(), 1);
+    assert!(v.set_drilled(rock.id, true));
+    assert!(!v.set_drilled(rock.id, true));
+    assert!(v.drill_site(p.x, p.z).is_none());
+    assert_eq!(cast(&v), None);
+    walls.clear();
+    v.blocks(p, 0.5, &mut walls);
+    assert!(walls.is_empty());
+    assert_eq!(v.harvest(rock.id, 1, 1), 1);
+    assert!(v.set_drilled(rock.id, false));
+    assert_eq!(cast(&v), Some(rock.id));
+    let mut v = Valley::restore(0, v.state().clone()).unwrap();
+    assert_eq!(v.remaining(rock.id), rock.capacity - 65);
+    assert_eq!(v.harvest(rock.id, u32::MAX, 2), rock.capacity - 65);
+    assert_eq!(v.harvest(rock.id, 1, 3), 0);
+    v.regrow(100000, |_| false);
+    assert_eq!(v.remaining(rock.id), 0);
+    assert!(v.drill_site(p.x, p.z).is_none());
+    assert_eq!(cast(&v), None);
+}
+
+#[test]
+fn a_blocked_regrowth_remains_due_across_reload() {
+    let mut v = Valley::new(2);
+    let n = *v.nearest(Berries, SPAWN).unwrap();
+    assert!(!v.set_drilled(n.id, true));
+    v.highlight(Some(n.id));
+    assert_eq!(v.selected, Some(n.id));
+    assert_eq!(v.harvest(n.id, 2, 2), 2);
+    v.regrow(500, |_| false);
+    assert_eq!(v.remaining(n.id), n.capacity - 2);
+    v.harvest(n.id, n.capacity, 500);
+    assert_eq!(v.selected, None);
+    v.regrow(679, |_| false);
+    assert_eq!(v.remaining(n.id), 0);
+    v.regrow(680, |p| p == n.position);
+    let mut v = Valley::restore(2, v.state().clone()).unwrap();
+    assert_eq!(v.remaining(n.id), 0);
+    v.regrow(681, |_| false);
+    assert_eq!(v.remaining(n.id), n.capacity);
+    assert!(v.state().changes.is_empty());
+}
+
+#[test]
+fn invalid_reserves_do_not_enter_a_loaded_game() {
+    let v = Valley::new(0);
+    let mut state = v.state().clone();
+    assert!(Valley::restore(1, state.clone()).is_err());
+    for (id, count, time) in [(u32::MAX, 0, None), (0, u32::MAX, None), (0, 0, Some(88))] {
+        state.changes.clear();
+        state.changes.insert(
+            id,
+            Change {
+                remaining: count,
+                returns_at: time,
+            },
+        );
+        assert!(Valley::restore(0, state.clone()).is_err());
+    }
+    assert_eq!(v.remaining(u32::MAX), 0);
+}
+
+#[test]
+fn mesh_lifetime_tracks_the_play_session_without_a_window() {
+    use std::time::Instant;
+    let mut app = App::new();
+    app.init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<StandardMaterial>>()
+        .add_plugins(ValleyPlugin);
+    let count = |app: &mut App| app.world_mut().query::<&Mesh3d>().iter(app.world()).count();
+    app.update();
+    assert_eq!(count(&mut app), 0);
+    let start = Instant::now();
+    app.insert_resource(Valley::new(0));
+    app.update();
+    let batches = count(&mut app);
+    let triangles = app
+        .world()
+        .resource::<Assets<Mesh>>()
+        .iter()
+        .map(|(_, mesh)| mesh.count_vertices() / 3)
+        .sum::<usize>();
+    eprintln!(
+        "Valley build {:?}, {batches} meshes, {triangles} triangles",
+        start.elapsed()
+    );
+    assert!(batches > COUNT && batches <= COUNT * 2 + 2);
+    assert!((150000..700000).contains(&triangles));
+    app.world_mut().resource_mut::<Valley>().highlight(Some(0));
+    app.update();
+    assert_eq!(count(&mut app), batches + 1);
+    app.world_mut()
+        .resource_mut::<Valley>()
+        .harvest(0, u32::MAX, 1);
+    app.update();
+    assert_eq!(count(&mut app), batches);
+    app.insert_resource(Valley::default());
+    app.update();
+    assert_eq!(count(&mut app), 0);
+}

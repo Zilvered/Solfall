@@ -47,7 +47,7 @@ impl Yard {
         self.normals.extend([normal; 3]);
     }
 
-    fn into_mesh(self) -> Mesh {
+    pub(crate) fn into_mesh(self) -> Mesh {
         let mut mesh = Mesh::new(
             PrimitiveTopology::TriangleList,
             RenderAssetUsages::RENDER_WORLD,
