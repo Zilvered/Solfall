@@ -4,10 +4,12 @@
 
 ## Before development resumes
 
-**Pending.** Complete the [Nanolize trial](../design/10-roadmap.md#nanolize-trial) before starting the UI and simulation overhauls. Decision 023 approves evaluation only.
+**Phase 0 · Pending until the weekly reset.** Complete the [Nanolize trial](../design/10-roadmap.md#nanolize-trial) before starting the UI and simulation overhauls. Decision 023 covers evaluation only.
 
 - [ ] Verify Windows and Codex setup in isolation.
 - [ ] Compare one Rust task with and without Nano Coding. Test a separate Nanolize rewrite on a small copy.
+- [ ] If the pilot passes, [compare both game builds](../design/10-roadmap.md#phase-0-game-comparison) from the same pinned revision. Check gameplay, frame times, build costs and agent usage.
+- [ ] Share the comparison table, reviewed visual evidence and estimated tasks needed to recover the rewrite cost. Document any skipped tests.
 - [ ] Record the tested versions, results, missing evidence and adoption decision for each tool here. Restore the original setup for any tool we defer.
 
 ## Project identity
