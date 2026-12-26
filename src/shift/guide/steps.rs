@@ -486,8 +486,35 @@ impl<'a> Steam<'a> {
             done: f.progress.copper_trial,
         };
         if e.done {
-            e.action = "Both ingots collected from one ore. Build a research bench next.".into();
-            e.detail = "B then 5 · Place the bench and open its research panel with F.".into();
+            e.costs.clear();
+            e.targets.clear();
+            if let Some((kind, hint)) = crate::shift::interface::production_goal(&f.progress) {
+                e.action = hint.into();
+                e.detail = match kind {
+                    StationKind::FirebrickFurnace => {
+                        "Use one iron ingot and one charcoal for each steel ingot."
+                    }
+                    StationKind::Wiremill => "Connect steam and load a copper or tin ingot.",
+                    _ => "Power the bender with a turbine. Hammered plates do not count.",
+                }
+                .into();
+                e.targets.push(Station(kind));
+            } else if let Some(bench) = station(f, StationKind::ResearchBench) {
+                e.targets.push(Unit(bench.id));
+                e.action = "Both ingots collected from one ore. Visit the research bench.".into();
+                e.detail = if f.progress.order_active {
+                    f.progress.order_hint()
+                } else if f.progress.studies.is_empty() {
+                    "F at the research bench · Open Research with 4 to see the samples."
+                } else {
+                    "F at the bench   ·   Research and orders"
+                }
+                .into();
+            } else {
+                e.action =
+                    "Both ingots collected from one ore. Build a research bench next.".into();
+                e.detail = "B then 5 · Place the bench and open its research panel with F.".into();
+            }
             return e;
         }
         if let Some(s) = trial_output(f) {
@@ -899,5 +926,28 @@ mod tests {
             assert_eq!(field.works.factory.progress.copper_trial, n == 2);
         }
         assert!(entries(&field).iter().all(|e| e.done));
+        let complete = next(&field);
+        assert!(complete.costs.is_empty() && complete.targets.is_empty());
+        assert!(complete.action.contains("Build a research bench"));
+
+        let f = &mut field.works.factory;
+        let kind = StationKind::ResearchBench;
+        for &(item, count) in kind.cost() {
+            f.inventory.add(item, count);
+        }
+        let bench = f.place(kind, Tile::new(8, 0, 0)).unwrap();
+        let complete = next(&field);
+        assert_eq!(complete.targets, [Unit(bench)]);
+        assert!(complete.costs.is_empty());
+        assert!(complete.action.contains("Visit the research bench"));
+        field
+            .works
+            .factory
+            .progress
+            .studies
+            .extend(solfall_sim::Study::ALL.iter().copied().take(4));
+        let complete = next(&field);
+        assert_eq!(complete.targets, [Station(StationKind::FirebrickFurnace)]);
+        assert_eq!(complete.action, crate::shift::interface::objective(&field));
     }
 }

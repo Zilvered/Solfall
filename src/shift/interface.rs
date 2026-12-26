@@ -286,6 +286,24 @@ fn prompt(field: &Field, valley: &Valley, hint: &mut GatherHint) {
     }
 }
 
+/// Material Handling requires a plate made by the electric bender.
+pub(super) fn production_goal(
+    p: &solfall_sim::Progress,
+) -> Option<(solfall_sim::StationKind, &'static str)> {
+    use solfall_sim::StationKind::*;
+    if p.order_active
+        || !p.researched(solfall_sim::Study::ElectricalTheory)
+        || p.electric_plates > 0
+    {
+        return None;
+    }
+    Some(match (p.steel, p.wire) {
+        (0, _) => (FirebrickFurnace, "Forge steel in a firebrick furnace"),
+        (_, 0) => (Wiremill, "Draw wire in a steam wiremill"),
+        _ => (Bender, "Press steel in a powered LV bender"),
+    })
+}
+
 pub(super) fn objective(field: &Field) -> String {
     use solfall_sim::StationKind::{self, *};
     if let Some(hint) = field.workshop.objective() {
@@ -317,6 +335,9 @@ pub(super) fn objective(field: &Field) -> String {
     }
     let hearths = || f.stations.values().filter(|s| s.kind == Hearth);
     if f.progress.copper_trial {
+        if let Some((_, hint)) = production_goal(&f.progress) {
+            return hint.into();
+        }
         if !f.progress.studies.is_empty() {
             return "F at the bench   ·   Research and orders".into();
         }
@@ -523,6 +544,32 @@ pub(super) fn refresh(
 mod objective_tests {
     use super::*;
     use solfall_sim::{StationKind, Tile};
+
+    #[test]
+    fn electrical_theory_points_to_production_until_the_first_electric_plate() {
+        use solfall_sim::Study::*;
+
+        let mut field = Field::default();
+        let progress = &mut field.works.factory.progress;
+        progress.copper_trial = true;
+        progress
+            .studies
+            .extend([BasicMechanics, PrimitiveMetallurgy, Metalworking]);
+        assert!(objective(&field).contains("Research"));
+        field
+            .works
+            .factory
+            .progress
+            .studies
+            .insert(ElectricalTheory);
+        assert_eq!(objective(&field), "Forge steel in a firebrick furnace");
+        field.works.factory.progress.steel = 1;
+        assert_eq!(objective(&field), "Draw wire in a steam wiremill");
+        field.works.factory.progress.wire = 2;
+        assert_eq!(objective(&field), "Press steel in a powered LV bender");
+        field.works.factory.progress.electric_plates = 1;
+        assert!(objective(&field).contains("Research"));
+    }
 
     #[test]
     fn hearth_counts_materials_and_recognizes_fuel_credit() {
