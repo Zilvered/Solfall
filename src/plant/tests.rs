@@ -11,6 +11,42 @@ fn factory() -> Factory {
 }
 
 #[test]
+fn exhaust_warning_retints_the_ghost_and_resets_at_the_next_site() {
+    let mut app = App::new();
+    app.init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<StandardMaterial>>()
+        .add_plugins(PlantPlugin);
+    let mut preview = |valid, warning| {
+        let mut plant = app.world_mut().resource_mut::<Plant>();
+        plant.preview(Some(Preview {
+            kind: StationKind::Hearth,
+            base: Vec3::Z * 3.,
+            turns: 0,
+            valid,
+        }));
+        if warning {
+            plant.warn_preview();
+        }
+        app.update();
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &MeshMaterial3d<StandardMaterial>)>()
+            .iter(world)
+            .map(|(e, material)| (e, material.0.id()))
+            .collect::<BTreeMap<_, _>>()
+    };
+    let clear = preview(true, false);
+    let covered = preview(true, true);
+    assert!(!clear.is_empty());
+    assert!(clear.keys().eq(covered.keys()));
+    assert_ne!(covered, clear);
+    assert_eq!(preview(true, false), clear);
+    let invalid = preview(false, false);
+    assert_eq!(preview(false, true), invalid);
+    assert_ne!(invalid.values().next(), covered.values().next());
+}
+
+#[test]
 fn public_turns_follow_the_building_grid() {
     let mut f = factory();
     let id = f
