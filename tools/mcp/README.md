@@ -42,6 +42,8 @@ For a valley check, run `node tools/mcp/valley.mjs 0` and repeat with 1 and 2. E
 
 Run `node tools/mcp/pack.mjs` for an empty start, a pick and hammer, drag and drop, locked and cancelled moves, search, shortcuts, a pinned recipe, sorting and reloading. Repeat with `$env:SOLFALL_MCP_SMALL = "1"` in PowerShell to test the minimum window. Check both private captures for legible counts, wear, locks and recipe costs. The replay checks for unchanged stock after every move and after the hotbar reopens the pack.
 
+Run `node tools/mcp/field-hud.mjs` and repeat with `--small` for the workshop HUD. Inspect the private screenshots for shortcut stock, wear, recipe shortages, objective and F3 clearance. The replay mines through one pick, restores it with 128 uses, refills a depleted shortcut and checks placement, panel and menu priority. It also tracks a workbench, loads a hearth, pauses and resumes smelting and collects copper. Check the last two images for the rated output, progress, pause state and tracked direction.
+
 The existing `step` request also accepts `pointer: [x, y]` in normalized window coordinates from the top left. Include `left: true` or `right: true` on every held step. Omitting the button releases it at the last position. The hidden test client clears the virtual cursor before the window backend runs.
 
 ## First production and saves

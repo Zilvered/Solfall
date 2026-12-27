@@ -66,7 +66,8 @@ pub(crate) struct Guide {
     preview: Option<Fix>,
     pin: Option<Destination>,
     route: Option<Fix>,
-    show_compass: bool,
+    show_heading: bool,
+    pub(super) show_compass: bool,
     aimed: bool,
     click: Option<Choice>,
     opening: bool,
@@ -249,12 +250,15 @@ pub(super) fn update(
     if blocked && guide.open {
         guide.close();
     }
-    let show = guide.pin.is_some()
-        && !session.debug
+    let heading = !session.debug
         && !blocked
         && !guide.open
         && !field.build.active()
         && field.workshop.objective().is_none();
+    if guide.show_heading != heading {
+        guide.show_heading = heading;
+    }
+    let show = guide.pin.is_some() && heading;
     if show != guide.show_compass {
         guide.show_compass = show;
     }

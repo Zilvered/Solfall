@@ -32,6 +32,7 @@ await withGame(async game => {
   const { target, routes } = ready.field.workshop;
   const crusher = s => machine(s, target);
   const initial = crusher(ready);
+  assert.ok(ready.field.hud.visible && !ready.field.hud.packVisible);
   assert.equal(initial.kind, 'Steam crusher');
   assert.equal(initial.job, 'Crush copper');
   assert.deepEqual(initial.input, { 'Copper ore': 51 });
@@ -74,6 +75,8 @@ await withGame(async game => {
     assert.ok(s.hidden && s.console.open && !s.paused && !s.pack, key);
     assert.equal(s.console.id, target, key);
     assert.equal(s.console.tab, tab, key);
+    assert.ok(!s.field.hud.visible, key);
+    assert.equal(s.field.hud.packVisible, tab === 'Station', key);
     assert.deepEqual(s.feet, ready.feet, key);
     return s;
   }
@@ -149,6 +152,7 @@ await withGame(async game => {
   assert.ok(!full.field.items['Copper ore']);
   const closed = await press('Escape');
   assert.ok(!closed.console.open && !closed.paused && !closed.pack);
+  assert.ok(closed.field.hud.visible && !closed.field.hud.packVisible);
   const done = await press('U');
   assert.deepEqual(done.field.items, expected);
   assert.deepEqual(crusher(done).input, {});

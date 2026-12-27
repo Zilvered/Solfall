@@ -31,6 +31,10 @@ Open or close the pack with **Tab**. Each stack shows the total you carry. Craft
 - **Inspect** a stack to see its source, recipe and live ingredient counts. U switches between its recipe and a preview of uses. P toggles a recipe pin on the HUD.
 - **Bind a shortcut** by dragging to the hotbar or pressing Shift and a number from 1 through 0. Right-click the shortcut to clear it. While exploring, press that number to open the corresponding stack. Construction modes keep their own number keys.
 
+Back in the field, the gold outline marks the last shortcut you opened. A faded icon with a red zero means the stack ran out. The binding stays in place for your next pickup. A bar under the pick shows its remaining uses. Pinned recipes compare what you carry with the cost of one batch and mark shortages with **!**.
+
+Aim at a production machine to check its job, progress, supplies and output. The controls below it change with the machine. Building and connecting take priority while those tools are active.
+
 [Saving a shift](#saving-a-shift) preserves the layout, locks, auto-sort preference, shortcuts and recipe pin. Older saves use the default layout. Sorting or binding a shortcut never changes your stock.
 
 ### Field guide
@@ -39,7 +43,7 @@ Press **J** while exploring to open the field guide. It starts on a suggested ne
 
 Use **↑ / ↓** to select a step and **← / →** to cycle through its destinations. **Home** returns to the suggested step. Press **Enter** to track the displayed destination and return to the valley. You can also click the rows and controls.
 
-Follow the heading and distance, then aim at the object for its controls. The compass points straight toward the target, so walk around obstacles. Open the guide and press **Backspace** to clear tracking. **J** or **Escape** closes the guide. Before opening it, close other panels and press **Escape** to put away any active B, H or X tool. Save shortcuts close the guide. Loading a save clears the pin.
+Follow the heading and distance, then aim at the object for its controls. The compass points straight toward the target, so walk around obstacles. Open the guide and press **Backspace** to clear tracking. **J** or **Escape** closes the guide. Before opening it, close other panels and press **Escape** to put away any active B, H or X tool. Save shortcuts close the guide. Loading a save clears the tracked destination and restores the saved recipe pin.
 
 ### First workshop
 

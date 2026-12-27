@@ -5,7 +5,7 @@ use super::*;
 use crate::hud::Fonts;
 use crate::shift::{
     PICK_USES,
-    interface::{Craft, Group},
+    interface::{Craft, Group, HudIcons},
 };
 use bevy::{
     ecs::hierarchy::ChildSpawnerCommands,
@@ -15,7 +15,6 @@ use bevy::{
     },
 };
 use machine::{Readout, Section};
-use std::collections::HashMap;
 
 const fn rgb(c: u32) -> Color {
     Color::srgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8)
@@ -574,20 +573,6 @@ impl Pack {
     }
 }
 
-pub(in crate::shift) fn pinned(field: &Field) -> String {
-    let Some(r) = field.pack.layout.pinned else {
-        return String::new();
-    };
-    let bag = &field.works.factory.inventory;
-    let costs = r
-        .inputs()
-        .iter()
-        .map(|&(k, n)| format!("{}  {}/{}", k.name(), bag.get(k), n))
-        .collect::<Vec<_>>()
-        .join("    ");
-    format!("Pinned   /   {}\n{costs}", r.name())
-}
-
 fn caption(f: &Field, label: Label) -> (String, Color) {
     let p = &f.pack;
     let bag = &f.works.factory.inventory;
@@ -806,7 +791,7 @@ pub(in crate::shift) fn refresh(
     console: Res<ConsoleView>,
     mut field: ResMut<Field>,
     mut images: Option<ResMut<Assets<Image>>>,
-    mut cache: Local<HashMap<Item, Handle<Image>>>,
+    mut cache: ResMut<HudIcons>,
     mut ui: Controls,
     mut previous: Local<Option<u64>>,
 ) {
@@ -910,9 +895,7 @@ pub(in crate::shift) fn refresh(
         let color = if let Some(k) = p.shown(place)
             && let Some(assets) = images.as_deref_mut()
         {
-            let handle = cache
-                .entry(k)
-                .or_insert_with(|| assets.add(solfall::pictograms::icon(k)));
+            let handle = cache.load(assets, k);
             if image.image != *handle {
                 image.image = handle.clone();
             }
