@@ -458,6 +458,31 @@ fn blocked_crusher_refuses_a_batch_without_spending_the_last_ore() {
 }
 
 #[test]
+fn a_supplied_line_still_reports_the_local_fault_instead_of_suggesting_bulk_load() {
+    use Item::*;
+    let (mut field, ..) = opening_batch(&[(Bronze, 6), (Stone, 2), (RawCopper, 2)]);
+    let f = &mut field.works.factory;
+    let id = f.place(Kind::Crusher, Tile::new(0, 0, 1)).unwrap();
+    f.insert(id, RawCopper, 1).unwrap();
+    f.inventory.add(CrushedCopper, 2);
+    field.pack.layout.reconcile(&f.inventory);
+    let g = input(KeyCode::KeyG);
+    assert!(field.operate(id, &g).unwrap_err().contains("supplied"));
+    field
+        .works
+        .factory
+        .stations
+        .get_mut(&id)
+        .unwrap()
+        .blocked_vent = true;
+    let before = field.works.factory.clone();
+    assert_eq!(field.operate(id, &g).unwrap_err(), "Vent blocked");
+    assert_eq!(field.works.factory, before);
+    field.works.factory.set_paused(id, true).unwrap();
+    assert!(field.operate(id, &g).unwrap_err().contains("Resume"));
+}
+
+#[test]
 fn batch_never_switches_recipe_or_loads_a_stopped_hearth_and_bulk_still_works() {
     use Item::*;
     let (mut field, _, a, _) = opening_batch(&[(RawCopper, 20), (Coal, 9), (Wood, 5)]);
