@@ -292,6 +292,8 @@ fn smelt(f: &Factory, title: &'static str, r: Recipe, goal: u32) -> Entry {
     } else if s.recipe != Some(r) && s.fraction() > 0. {
         entry.action =
             "Finish the current batch or return its inputs with U before switching.".into();
+    } else if f.station_state(s.id) == StationState::OutputFull {
+        entry.action = "Z · Empty the hearth output to make room.".into();
     } else if !fueled && !stocked {
         entry.action = "Gather coal or wood for the hearth, then press C to feed it.".into();
         entry.targets = vec![Resource(Item::Coal), Resource(Item::Wood), Unit(s.id)];
@@ -299,11 +301,8 @@ fn smelt(f: &Factory, title: &'static str, r: Recipe, goal: u32) -> Entry {
             entry.targets.swap(0, 1)
         }
     } else if s.input.get(item) > 0 && fueled {
-        entry.action = format!(
-            "{} loaded · {}% through this batch · Collect with Z.",
-            s.input.get(item),
-            (s.fraction() * 100.) as u32
-        );
+        let seconds = ((1. - s.fraction()) * s.seconds() as f32).ceil() as u32;
+        entry.action = format!("{} loaded · Next in {}s", s.input.get(item), seconds.max(1));
     } else if s.recipe != Some(r) {
         entry.action = format!("[ ] Select {} at the hearth, then press C.", r.name());
     } else {
@@ -650,6 +649,52 @@ pub(super) fn goal(field: &Field, list: &[Entry]) -> usize {
     first
 }
 
+/// Follow only the next unfinished workshop task. The other targets on a
+/// guide page are alternatives for browsing, not necessarily things to fetch.
+pub(super) fn instruction(field: &Field) -> (Option<Instruction>, Option<Destination>) {
+    if field.works.factory.progress.copper_trial {
+        return (None, None);
+    }
+    let mut list = entries(field);
+    let index = goal(field, &list);
+    let mut step = list.swap_remove(index);
+    let mut pin = step.targets.first().copied();
+    if index == 0 && missing(&step.costs).is_none() {
+        step.action = "Tab then 1 · Craft your stone pick".into();
+        pin = None;
+    }
+
+    if let Some(Resource(item)) = pin
+        && needs_pick(item)
+        && !matches!(field.pack.layout.held(), Some(Item::Pick | Item::IronPick))
+    {
+        use crate::shift::{hands::Tool, pack::layout::BAR};
+        step.action = match Tool::Pick.hotbar(field) {
+            Some(slot) => format!(
+                "{} · Equip your pick to mine {}",
+                (slot - BAR + 1) % 10,
+                item.name().to_lowercase()
+            ),
+            None => "Aim at the seam and press T to equip your pick".into(),
+        };
+    }
+    let mut heading = format!("{:02}   {}", index + 1, step.title.to_uppercase());
+    // Count collected ingots separately from loaded ore and finished output.
+    if let Some(c) = step.costs.first()
+        && matches!(c.item, Item::Copper | Item::Tin)
+        && matches!(step.targets.first(), Some(Unit(_) | Resource(_)))
+    {
+        heading.push_str(&format!("   {}/{}", c.have, c.need));
+    }
+    (
+        Some(Instruction {
+            heading,
+            action: step.action,
+        }),
+        pin,
+    )
+}
+
 pub(super) fn entries(field: &Field) -> Vec<Entry> {
     let f = &field.works.factory;
     let steam = Steam::read(f);
@@ -765,6 +810,51 @@ mod tests {
     }
 
     #[test]
+    fn guidance_recovers_after_spending_supplies_or_building_out_of_order() {
+        let mut field = Field::default();
+        let f = &mut field.works.factory;
+        for (item, n) in [(Item::Wood, 4), (Item::Fiber, 2), (Item::Stone, 11)] {
+            f.inventory.add(item, n);
+        }
+        f.craft(Recipe::Hammer, 1).unwrap();
+        assert_eq!(instruction(&field).1, None);
+        field.works.factory.craft(Recipe::Pick, 1).unwrap();
+        field.works.factory.place(Hearth, Tile::default()).unwrap();
+        let (hint, pin) = instruction(&field);
+        assert_eq!(pin, Some(Resource(Item::Wood)));
+        assert!(hint.unwrap().action.contains("4 more wood"));
+        let f = &mut field.works.factory;
+        f.inventory.add(Item::Wood, 4);
+        f.place(Workbench, Tile::new(-4, 0, 0)).unwrap();
+        assert_eq!(instruction(&field).1, Some(Resource(Item::RawCopper)));
+        field.works.factory.progress.copper_trial = true;
+        assert_eq!(instruction(&field), (None, None));
+    }
+
+    #[test]
+    fn an_empty_locked_shortcut_is_not_a_spare_pick() {
+        use crate::shift::{hands::Tool, pack::layout::BAR};
+        let (mut field, _) = workshop();
+        let l = &mut field.pack.layout;
+        let bag = &mut field.works.factory.inventory;
+        bag.add(Item::Pick, 1);
+        l.reconcile(bag);
+        l.equip(Item::Pick);
+        l.toggle_lock(BAR);
+        l.remove(BAR, 1);
+        bag.take(Item::Pick, 1);
+        let spare = l.find(Item::Pick).unwrap();
+        l.damage(spare, 24);
+        assert!(l.move_slot(spare, BAR + 9));
+        assert!(instruction(&field).0.unwrap().action.starts_with("0 ·"));
+        field.select_tool(Tool::Pick);
+        assert_eq!(field.pack.layout.hand(), BAR + 9);
+        assert_eq!(field.pack.layout.wear(BAR + 9), 24);
+        assert_eq!(field.pack.layout.stock(BAR), None);
+        assert!(instruction(&field).0.unwrap().action.starts_with("Mine"));
+    }
+
+    #[test]
     fn loaded_ore_heat_credit_and_ready_ingots_are_distinct() {
         let (mut field, id) = workshop();
         let e = next(&field);
@@ -778,7 +868,11 @@ mod tests {
         let f = &mut field.works.factory;
         f.inventory.add(Item::Coal, 1);
         f.insert(id, Item::Coal, 1).unwrap();
-        tick(f, Recipe::Copper.seconds());
+        tick(f, 1);
+        let running = next(&field);
+        assert!(running.action.contains("Next in 4s"));
+        assert!(!running.action.contains("Collect"));
+        tick(&mut field.works.factory, Recipe::Copper.seconds() - 1);
         let e = next(&field);
         assert!(e.action.contains("Z"));
         assert_eq!(e.targets[0], Unit(id));

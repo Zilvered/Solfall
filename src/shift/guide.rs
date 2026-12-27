@@ -61,9 +61,16 @@ pub(super) enum Choice {
     Prev,
     Next,
     Goal,
+    Follow,
     Track,
     Clear,
     Close,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Instruction {
+    pub(super) heading: String,
+    pub(super) action: String,
 }
 
 #[derive(Resource, Default)]
@@ -77,6 +84,8 @@ pub(crate) struct Guide {
     focus: usize,
     preview: Option<Fix>,
     pin: Option<Destination>,
+    // A step can require crafting or placement with no compass destination.
+    following: Option<std::sync::Arc<Instruction>>,
     route: Option<Fix>,
     show_heading: bool,
     pub(super) show_compass: bool,
@@ -150,7 +159,14 @@ impl Guide {
                 let step = if choice == Choice::Next { 1 } else { n - 1 };
                 self.focus = (self.focus + step) % n;
             }
+            Choice::Follow => {
+                if !self.industry_unlocked {
+                    self.following = Some(default());
+                    self.close();
+                }
+            }
             Choice::Clear => {
+                self.following = None;
                 self.pin = None;
                 self.route = None;
             }
@@ -158,6 +174,7 @@ impl Guide {
                 if self.preview.is_some()
                     && let Some(pin) = self.destination()
                 {
+                    self.following = None;
                     self.pin = Some(pin);
                     self.route = self.preview.take();
                     self.close();
@@ -186,6 +203,8 @@ impl Guide {
             Some(Choice::Prev)
         } else if keys.just_pressed(ArrowRight) {
             Some(Choice::Next)
+        } else if keys.just_pressed(KeyT) {
+            Some(Choice::Follow)
         } else if keys.just_pressed(Backspace) {
             Some(Choice::Clear)
         } else if keys.any_just_pressed([Enter, NumpadEnter]) {
@@ -193,6 +212,23 @@ impl Guide {
         } else {
             None
         }
+    }
+
+    pub(super) fn instruction(&self) -> Option<std::sync::Arc<Instruction>> {
+        if self.show_heading {
+            self.following.clone()
+        } else {
+            None
+        }
+    }
+
+    fn follow_step(&mut self, field: &Field) {
+        let (action, pin) = steps::instruction(field);
+        if self.pin != pin {
+            self.route = None;
+            self.pin = pin;
+        }
+        self.following = action.map(Into::into);
     }
 
     fn rebuild(&mut self, field: &Field) {
@@ -303,6 +339,19 @@ pub(super) fn update(
     if guide.show_heading != heading {
         guide.show_heading = heading;
     }
+    let tick = field.works.factory.ticks;
+    let changed = last.revision != field.revision;
+    if heading
+        && guide.following.is_some()
+        && (guide.closing || changed || tick.saturating_sub(last.book_tick) >= 10)
+    {
+        guide.follow_step(&field);
+        last.book_tick = tick;
+        last.revision = field.revision;
+    }
+    if guide.pin.is_none() {
+        last.last_pin = None;
+    }
     let show = guide.pin.is_some() && heading;
     if show != guide.show_compass {
         guide.show_compass = show;
@@ -310,8 +359,6 @@ pub(super) fn update(
     if !guide.open && !show {
         return;
     }
-    let tick = field.works.factory.ticks;
-    let changed = last.revision != field.revision;
     last.revision = field.revision;
     if guide.open {
         let rebuild = guide.opening || changed || tick.saturating_sub(last.book_tick) >= 10;
@@ -372,7 +419,7 @@ impl Guide {
             "action": entry.map(|e| &e.action), "costs": costs,
             "detail": entry.map(|e| &e.detail), "done": entry.is_some_and(|e| e.done),
             "preview": self.preview.as_ref().map(mark), "route": self.route.as_ref().map(mark),
-            "tracked": self.pin.is_some(), "aimed": self.show_compass && self.aimed,
+            "following": self.following.as_ref().map(|s| &s.action), "stepHeading": self.following.as_ref().map(|s| &s.heading), "tracked": self.pin.is_some(), "aimed": self.show_compass && self.aimed,
             "visible": self.show_compass
         })
     }

@@ -358,9 +358,18 @@ impl Valley {
 
     /// Nearest available point by horizontal distance. Water uses water(x,z).
     pub fn nearest(&self, kind: ResourceKind, origin: Vec3) -> Option<&Node> {
+        self.nearest_matching(kind, origin, |_| true)
+    }
+
+    pub fn nearest_matching(
+        &self,
+        kind: ResourceKind,
+        origin: Vec3,
+        accept: impl Fn(&Node) -> bool,
+    ) -> Option<&Node> {
         self.nodes()
             .iter()
-            .filter(|n| n.kind == kind && self.exposed(n.id).is_some())
+            .filter(|n| n.kind == kind && accept(n) && self.exposed(n.id).is_some())
             .min_by(|a, b| {
                 a.position
                     .xz()

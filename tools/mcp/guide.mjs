@@ -105,11 +105,16 @@ await withGame(async game => {
   for (let i = 1; i < titles.length; i++) page(await press('Down'), i);
   page(await press('Up'), titles.length - 2);
   assert.equal(page(await press('Home'), 0).preview.name, 'Fallen branch');
+  const follow = screen(await press('T'));
+  assert.match(follow.guide.following, /wood/);
+  bearing(follow, 'Fallen branch');
+  page(await press('J'), 0);
 
   // Pin an actual log and approach it. Opening the guide must gate camera, reset,
   // movement and harvesting while the workshop simulation continues ticking.
   const wood = await track('Fallen branch');
   const first = await sight('Fallen branch', wood);
+  assert.equal(first.guide.following, null);
   await step(12, ['W']);
   const close = await sight('Fallen branch', wood);
   assert.ok(close.guide.route.meters < first.guide.route.meters - 0.5);
@@ -145,11 +150,14 @@ await withGame(async game => {
   const missing = await press('J');
   assert.equal(objective(missing, 0, pick).preview.name, 'Fiber');
   await shot('missing-fiber', missing);
-  const fiber = await track('Fiber');
+  const guided = screen(await press('T'));
+  const fiber = bearing(guided, 'Fiber').position;
   await shot('toward-fiber', await game.state());
   await step(35, ['W']);
   await sight('Fiber', fiber);
-  await take('Fiber', 16);
+  const supplied = await take('Fiber', 16);
+  assert.equal(supplied.guide.route, null);
+  assert.match(supplied.guide.following, /Craft your stone pick/);
   const ready = await press('J');
   assert.match(objective(ready, 0, pick).action, /Tab.*1/);
   await shot('pick-ready', ready);
@@ -162,6 +170,7 @@ await withGame(async game => {
   screen(await press('Escape'));
   await press('R');
   const plans = await press('J');
+  assert.match(plans.guide.following, /B.*1.*E/);
   assert.match(objective(plans, 1, { Wood: 4 }).action, /B.*1.*E/);
   await shot('workbench', plans);
   assert.equal(page(await press('Enter'), 1).preview, null, 'No bench to track before placement');
@@ -182,6 +191,7 @@ await withGame(async game => {
   assert.match(plan.instructions, /Ready to place/);
   const built = await press('E');
   assert.equal(built.field.items.Wood, 6);
+  assert.match(built.guide.following, /B.*2.*E/);
   const [bench] = built.field.workshop.stations;
   assert.equal(bench.kind, 'Workbench');
   assert.equal((await aim(-4, 0.7, 0)).field.workshop.target, bench.id);
@@ -190,9 +200,10 @@ await withGame(async game => {
   screen(await press('Escape'));
 
   screen(await press('I'), 'console');
-  await press('Down');
-  await press('Down');
-  assert.equal(screen(await press('J'), 'console').console.row, 2);
+  // Saw planks follows the six gathering tools and the wooden hammer.
+  await press('PageDown');
+  for (let row = 5; row <= 7; row++) assert.equal((await press('Down')).console.row, row);
+  assert.equal(screen(await press('J'), 'console').console.row, 7);
   const made = screen(await press('Enter'), 'console');
   assert.equal(made.field.items.Plank, 4);
   screen(await press('Escape'));

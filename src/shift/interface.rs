@@ -88,6 +88,7 @@ pub(super) fn icons(
 pub(super) struct Craft(pub(super) Recipe);
 #[derive(Component)]
 pub(super) enum FieldText {
+    Heading,
     Step,
     Activity,
 }
@@ -139,7 +140,10 @@ fn goal(parent: &mut ChildSpawnerCommands, fonts: &Fonts) {
                 BorderColor(GOLD),
                 Transform::from_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_4)),
             ));
-            panel.spawn(fonts.label("THE FIRST SHIFT", 19., true, GOLD));
+            panel.spawn((
+                FieldText::Heading,
+                fonts.label("THE FIRST SHIFT", 19., true, GOLD),
+            ));
             panel.spawn((FieldText::Step, fonts.label("", 23., true, CREAM)));
         });
 }
@@ -328,7 +332,11 @@ fn prompt(field: &Field, valley: &Valley, hint: &mut GatherHint) {
                     group("Batch"),
                 ),
                 Method::Needs(tool) => {
-                    hint.blocked(&title, &format!("Equip a {tool}     [E] Craft"))
+                    if tool.available(field) {
+                        hint.show(&title, "T", &format!("Equip {}", tool.label()), None)
+                    } else {
+                        hint.blocked(&title, &format!("[E] Craft {}", tool.label()))
+                    }
                 }
             }
         }
@@ -455,13 +463,13 @@ pub(super) fn objective(field: &Field) -> String {
         if matches!(blend, Some((Item::Tin, _))) {
             return "Smelt tin at the hearth".into();
         }
-        return "E    Feed the hearth".into();
+        return "C    Feed the hearth".into();
     }
     if has(Item::Pick) || has(Item::IronPick) {
         return "Copper lies in the green seams".into();
     }
     if bag.is_empty() {
-        return "Look for fallen wood and loose stone".into();
+        return "Gather fallen wood · J then T for guidance".into();
     }
     match missing(Recipe::Pick.inputs()) {
         None => "Tab    Craft a stone pick".into(),
@@ -478,6 +486,7 @@ pub(super) struct Stamp {
     recovery: bool,
     debug: bool,
     tracking: bool,
+    instruction: Option<std::sync::Arc<guide::Instruction>>,
     unbound: bool,
 }
 
@@ -503,6 +512,7 @@ pub(super) fn refresh(
         recovery: saves.as_ref().is_some_and(|report| report.recovery != 0),
         debug: session.debug,
         tracking: guide.show_compass,
+        instruction: guide.instruction(),
         unbound: f.pack.layout.shortcuts.iter().all(Option::is_none),
     };
     if last.as_ref() == Some(&state) {
@@ -543,7 +553,14 @@ pub(super) fn refresh(
     }
     for (field, mut text) in &mut fields {
         let value = match field {
-            FieldText::Step => objective(&f),
+            FieldText::Heading => state
+                .instruction
+                .as_ref()
+                .map_or_else(|| "THE FIRST SHIFT".into(), |s| s.heading.clone()),
+            FieldText::Step => state
+                .instruction
+                .as_deref()
+                .map_or_else(|| objective(&f), |s| s.action.clone()),
             FieldText::Activity => f.message.clone(),
         };
         if text.0 != value {
