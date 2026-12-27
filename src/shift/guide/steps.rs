@@ -205,10 +205,11 @@ fn stopped(s: &Machine) -> Option<&'static str> {
     }
 }
 
-fn smelt(f: &Factory, title: &'static str, r: Recipe, goal: u32) -> Entry {
+pub(super) fn smelt(f: &Factory, title: &'static str, r: Recipe, goal: u32) -> Entry {
     let (product, yield_count) = r.output();
     let (item, qty) = r.inputs()[0];
     let trial = r == Recipe::SmeltCrushed;
+    let matching_piece = trial && f.progress.other_half(&f.inventory, item);
     let pack = if trial { 0 } else { f.inventory.get(product) };
     let ready = if trial { 0 } else { available(f, product) };
     let need = goal.saturating_sub(ready).div_ceil(yield_count) * qty;
@@ -219,9 +220,10 @@ fn smelt(f: &Factory, title: &'static str, r: Recipe, goal: u32) -> Entry {
         .filter(|s| s.kind == Hearth)
         .max_by_key(|s| {
             (
-                s.input.get(item) > 0,
+                !matching_piece && s.input.get(item) > 0,
                 stopped(s).is_none(),
                 s.fraction() == 0.,
+                s.input.get(item) == 0,
                 s.recipe == Some(r),
             )
         });
@@ -300,6 +302,18 @@ fn smelt(f: &Factory, title: &'static str, r: Recipe, goal: u32) -> Entry {
         if f.inventory.get(Item::Pick) == 0 && f.inventory.get(Item::IronPick) == 0 {
             entry.targets.swap(0, 1)
         }
+    } else if matching_piece {
+        // A partially filled hearth can hold pieces from a different ore.
+        // Load the rest explicitly even if two other pieces are already queued.
+        entry.action = if s.recipe != Some(r) {
+            format!("[ ] Select {} at the hearth, then press C.", r.name())
+        } else if s.space(item) == 0 && !fueled {
+            "C · Add fuel first. Press C again when there is room for the other piece.".into()
+        } else if s.space(item) == 0 {
+            "Wait for room in the hearth, then press C to load the other piece.".into()
+        } else {
+            "C · Load the remaining crushed copper at the hearth.".into()
+        };
     } else if s.input.get(item) > 0 && fueled {
         let seconds = ((1. - s.fraction()) * s.seconds() as f32).ceil() as u32;
         entry.action = format!("{} loaded · Next in {}s", s.input.get(item), seconds.max(1));
@@ -626,16 +640,18 @@ fn trial_output(f: &Factory) -> Option<&Machine> {
     })
 }
 
+pub(super) fn trial_in_shop(f: &Factory) -> bool {
+    trial_output(f).is_some()
+        || available(f, Item::CrushedCopper) > 0
+        || loaded(f, Item::CrushedCopper) > 0
+}
+
 /// Signals from the workshop take priority over replacing a worn-out pick.
 /// In particular, cooling the boiler cannot undo work that already left it.
 pub(super) fn goal(field: &Field, list: &[Entry]) -> usize {
     let f = &field.works.factory;
     let trial = list.len().saturating_sub(1);
-    if f.progress.copper_trial
-        || trial_output(f).is_some()
-        || available(f, Item::CrushedCopper) > 0
-        || loaded(f, Item::CrushedCopper) > 0
-    {
+    if f.progress.copper_trial || trial_in_shop(f) || receipt::pile(field).is_some() {
         return trial;
     }
     let first = list.iter().position(|e| !e.done).unwrap_or(trial);
@@ -740,7 +756,7 @@ pub(super) fn entries(field: &Field) -> Vec<Entry> {
         steam.boiler_step(f),
         build(f, Crusher),
         steam.pipe_step(f),
-        steam.trial(f),
+        receipt::update_entry(field, steam.trial(f)),
     ];
     for e in &mut list {
         // A completed production trial survives dismantling and spending the goods.
@@ -1021,6 +1037,23 @@ mod tests {
             assert!(next(&field).action.starts_with('Z'));
             field.works.factory.collect(hearth).unwrap();
             assert_eq!(field.works.factory.progress.copper_trial, n == 2);
+            if n == 1 {
+                let e = next(&field);
+                assert!(e.action.contains("Second piece"));
+                assert!(e.detail.starts_with("1/2"));
+                assert_eq!(e.targets, [Unit(hearth)]);
+                field.works.factory.set_paused(hearth, true).unwrap();
+                assert!(next(&field).action.contains("Resume"));
+                check_other_hearth(&field.works.factory, hearth, spare, crusher);
+                field.works.factory.set_paused(hearth, false).unwrap();
+                field.works.factory.unload(hearth).unwrap();
+                assert!(next(&field).detail.contains("in your pack"));
+                field
+                    .works
+                    .factory
+                    .insert(hearth, Item::CrushedCopper, 1)
+                    .unwrap();
+            }
         }
         assert!(entries(&field).iter().all(|e| e.done));
         let complete = next(&field);
@@ -1046,5 +1079,54 @@ mod tests {
         let complete = next(&field);
         assert_eq!(complete.targets, [Station(StationKind::FirebrickFurnace)]);
         assert_eq!(complete.action, crate::shift::interface::objective(&field));
+    }
+
+    fn check_other_hearth(original: &Factory, hearth: Id, boiler: Id, crusher: Id) {
+        // Keep the first ore's second piece paused while a new pair goes
+        // through a different hearth. Leave that tray uncollected.
+        let mut field = Field::default();
+        let f = &mut field.works.factory;
+        *f = original.clone();
+        f.inventory.add(Item::RawCopper, 1);
+        f.inventory.add(Item::Stone, 8);
+        f.inventory.add(Item::Coal, 1);
+        f.insert(crusher, Item::RawCopper, 1).unwrap();
+        f.set_paused(boiler, false).unwrap();
+        tick(f, Recipe::CrushedCopper.seconds() + 1);
+        f.collect(crusher).unwrap();
+        let other = f.place(Hearth, Tile::new(9, 0, 0)).unwrap();
+        f.select(other, Recipe::SmeltCrushed).unwrap();
+        f.insert(other, Item::CrushedCopper, 2).unwrap();
+        f.insert(other, Item::Coal, 1).unwrap();
+        f.unload(hearth).unwrap();
+        f.set_paused(hearth, false).unwrap();
+        let queued = next(&field);
+        assert_eq!(queued.targets, [Unit(hearth)]);
+        assert!(queued.action.starts_with('C'), "{}", queued.action);
+        let f = &mut field.works.factory;
+        tick(f, Recipe::SmeltCrushed.seconds());
+        assert_eq!(f.stations[&other].output.get(Item::Copper), 1);
+        let e = next(&field);
+        assert_eq!(e.targets, [Unit(hearth)]);
+        assert!(e.action.starts_with('C'), "{}", e.action);
+        assert!(e.detail.contains("in your pack"));
+        // The only available hearth is full and cold. Loading fuel must
+        // precede waiting for space or the player can wait forever.
+        let f = &mut field.works.factory;
+        f.set_paused(hearth, true).unwrap();
+        f.set_paused(other, true).unwrap();
+        f.inventory.add(Item::Stone, 8);
+        f.inventory.add(Item::Coal, 1);
+        let cold = f.place(Hearth, Tile::new(11, 0, 0)).unwrap();
+        f.select(cold, Recipe::SmeltCrushed).unwrap();
+        let room = f.stations[&cold].space(Item::CrushedCopper);
+        f.stations
+            .get_mut(&cold)
+            .unwrap()
+            .input
+            .add(Item::CrushedCopper, room);
+        assert!(next(&field).action.contains("Add fuel first"));
+        field.works.factory.auto_feed(cold).unwrap();
+        assert!(next(&field).action.starts_with("Wait for room"));
     }
 }

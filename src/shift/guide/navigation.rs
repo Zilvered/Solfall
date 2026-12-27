@@ -12,6 +12,11 @@ pub(super) fn locate(
 ) -> Option<Fix> {
     let feet = player.motion.feet;
     let (name, position, target) = match destination {
+        Destination::DroppedCopper => (
+            "Dropped copper".to_owned(),
+            receipt::pile(field)?,
+            Target::Air,
+        ),
         Destination::Resource(Item::Water) => {
             let p = river_point(player)?;
             (

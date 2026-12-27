@@ -4,6 +4,7 @@ mod industry;
 mod navigation;
 mod order;
 mod panel;
+pub(super) mod receipt;
 mod steps;
 #[cfg(test)]
 mod tests;
@@ -15,6 +16,7 @@ use solfall_sim::{Id, Item, StationKind};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Destination {
     Resource(Item),
+    DroppedCopper,
     Station(StationKind),
     Unit(Id),
 }
@@ -349,6 +351,9 @@ pub(super) fn update(
         last.book_tick = tick;
         last.revision = field.revision;
     }
+    if guide.pin == Some(Destination::DroppedCopper) && receipt::pile(&field).is_none() {
+        guide.choose(Choice::Clear);
+    }
     if guide.pin.is_none() {
         last.last_pin = None;
     }
@@ -389,10 +394,14 @@ pub(super) fn update(
         if let Some(fix) = guide.route.as_mut() {
             navigation::orient(fix, &player);
         }
-        guide.aimed = guide
-            .route
-            .as_ref()
-            .is_some_and(|fix| fix.target == field.target);
+        guide.aimed = guide.route.as_ref().is_some_and(|fix| {
+            if pin == Destination::DroppedCopper {
+                !matches!(field.target, Target::Station(_))
+                    && super::hands::can_recover(player.motion.feet, fix.position)
+            } else {
+                fix.target == field.target
+            }
+        });
     }
 }
 

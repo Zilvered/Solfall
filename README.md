@@ -67,6 +67,8 @@ Press **J** while exploring, then **T** for **Follow steps**. The objective and 
 
 Press **J** while exploring to open the field guide. The Workshop chapter starts with a stone pick and leads to two copper ingots from one ore. Check the live supply counts and missing ingredients before leaving the workshop. Machines keep running while you read.
 
+For **Double copper**, smelt both crushed pieces from the same ore. Collecting the first ingot earns **1/2** even if you spend it. Press **J** to find the matching piece in your pack, in a machine or on the ground. To recover dropped copper, aim away from machines and right-click nearby piles. Collect the second ingot to unlock research.
+
 After you double copper, **J** opens the Industry chapter. It follows the seven studies, your first electrically pressed plate, the factory checks and the six-coil order. A plate made by hand or a coil sitting in your pack won’t count. Use **Page Up** for Workshop and **Page Down** for Industry.
 
 Use **↑ / ↓** to select a step and **← / →** to cycle through its destinations. **Home** returns to the suggested step in the latest chapter. Press **Enter** to replace automatic guidance with a single tracked destination and return to the valley. You can also click the rows and controls.

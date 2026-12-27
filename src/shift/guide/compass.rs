@@ -225,7 +225,8 @@ fn action(target: Target, field: &Field, valley: &Valley) -> &'static str {
             None => "Target unavailable",
         },
         Target::River if field.pail_space().is_ok() => "[LMB] Fill pail",
-        Target::River | Target::Air => "On target",
+        Target::River => "On target",
+        Target::Air => "[RMB] Recover pile",
     }
 }
 

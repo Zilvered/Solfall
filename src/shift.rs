@@ -64,6 +64,7 @@ impl Plugin for ShiftPlugin {
                     play,
                     hands::sync,
                     guide::update,
+                    guide::receipt::notify,
                     interface::refresh,
                     interface::icons,
                     interface::hotbar::refresh,

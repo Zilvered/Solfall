@@ -52,6 +52,8 @@ The [First Shift replay](../tools/mcp/README.md#first-shift-progression) now run
 
 The [opening route](../README.md#field-guide) now follows missing materials, tool selection, placement and ingot collection. Test the first 30 minutes with a new player. Can they recover from spending the last wood, using the wrong tool, choosing the wrong recipe or pausing the hearth? Check whether they can explain how one ore becomes two ingots after crushing. Keep time to first copper and points of confusion separate from scripted replay results.
 
+The [double copper check](../tools/mcp/README.md#crusher-controls) covers a split pair, a dropped piece under another pile, reloading and resuming a paused hearth. In a playtest, check whether the player understands that the first ingot still counts after they spend it.
+
 ## Primitive Industry opening
 
 [Decision 022](decisions.md) applies from the first gathering trip. The player starts empty, makes tools and builds a workshop without personal upkeep. Water still feeds the boiler. See [controls and older saves](../README.md#saving-a-shift).
