@@ -8,6 +8,20 @@ The prototype starts in River Valley with an empty pack. Gather supplies, make a
 
 The long-term goal is to grow a riverside steam workshop into an industrial network across the solar system, then escape before the Sun fails.
 
+## Powered Lines benchmark pilot
+
+Extract the complete Windows ZIP and open **Solfall Benchmark.exe**. Choose Quick or Full and press Enter. The optional extreme stage adds a 5,000-machine test. Each scene fills the primary screen at the Windows desktop resolution. Stay in focus or press Escape to stop. The final scene shows **Benchmark completed** for three seconds before closing automatically. Review the newest Results folder and share only report.json if desired. See the [tester guide](tools/benchmark/Tester%20Guide.txt).
+
+Build with PowerShell 7 in a fresh output directory. Keep these dedicated benchmark binaries separate from the game.
+
+```powershell
+$env:CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/build"+[char]31+"--remap-path-prefix="+$HOME.Replace('\','/')+"=/build"
+cargo build --locked --release --features benchmark --bins
+./tools/benchmark/package.ps1 -ReleaseDir ./target/release -OutputDir './build/Solfall Powered Lines v1'
+```
+
+Adjust ReleaseDir if CARGO_TARGET_DIR is set. Run the extracted launcher with `--hidden-test` for a six-stage diagnostic or `--quick` for one visible fullscreen stage. Hidden scores are unsuitable for comparisons. The JSON fields `engine_fps` and `low_1_fps` measure game-loop updates. Displayed FPS remains unmeasured.
+
 ## Run the game
 
 On the development PC, open `Current Version/Solfall.exe` from the desktop project. To build from a checkout with Rust and the MSVC build tools installed, run this in the project root.

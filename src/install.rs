@@ -44,7 +44,7 @@ pub struct Installations {
     pub deposits: BTreeMap<Id, u32>,
     // The simulation bills whole metres of rise. Keep the actual terrain height
     // separately so an intake on the bank neither floats nor sinks on restore.
-    levels: BTreeMap<Id, f32>,
+    pub(crate) levels: BTreeMap<Id, f32>,
 }
 
 struct Fit {

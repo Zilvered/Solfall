@@ -1,4 +1,6 @@
 //! Valley actions use the same camera, keyboard and fixed clock in a real game and MCP.
+#[cfg(feature = "benchmark")]
+pub(crate) mod benchmark;
 mod construction;
 pub(crate) mod feedback;
 pub(crate) mod guide;

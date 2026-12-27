@@ -403,6 +403,10 @@ fn camera(
 }
 
 fn main() -> AppExit {
+    #[cfg(feature = "benchmark")]
+    if !cfg!(feature = "dev-mcp") || std::env::args().any(|a| a.starts_with("--benchmark-stage=")) {
+        return shift::benchmark::run();
+    }
     let mut movies = std::env::args().filter(|v| v.starts_with("--record"));
     let movie = movies.next();
     let recording = movie.is_some();

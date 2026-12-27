@@ -1,0 +1,35 @@
+SOLFALL   /   POWERED LINES   •   Windows x64   •   Pilot v1
+
+Extract the whole ZIP into a writable folder. Double-click Solfall Benchmark.exe.
+Type a choice and press Enter. No account, game installation or network is required.
+
+1   Quick     30 seconds of production with 50 machines.
+2   Full      3 minutes across the valley, workshop, 50, 250 and 1,000 machines.
+              Choose Y for an additional 30 seconds with 5,000 machines.
+
+Allow extra time for loading and warm-up between scenes. The console stays open
+while each scene starts. The game fills the primary display at the Windows desktop
+resolution. Set Windows to the recommended resolution for a native-resolution run.
+Keep the game in focus. Avoid switching windows, resizing or changing displays.
+Escape stops the test. Finished stages are retained. A successful run shows
+"Benchmark completed" for three seconds and closes automatically.
+
+YOUR RESULTS
+Open the newest folder under Results beside the launcher. If the folder was
+not writable, open %TEMP%\Solfall Benchmark instead. Read report.txt first.
+To help tune the game, review and send only report.json to the person who
+gave you the test, if you choose. Nothing uploads automatically. The file
+includes local run time, Windows build, CPU, installed GPU models, RAM, screen
+size, stage speeds, peak memory and factory totals. No personal saves are used.
+
+HOW TO READ THE NUMBERS
+Engine updates/s measures game-loop speed, not frames delivered to your monitor.
+The slowest 1% rate describes the longest update gaps. Higher is smoother.
+The factory targets 20 simulation steps per second. If a stage is unverified,
+check focus and resolution and retry. A low tick rate can mean production lag.
+For a slower PC, try Quick first and skip the optional extreme stage.
+
+This is a synthetic load test. It uses low graphics with AutoNoVsync, prefills
+materials and bypasses normal build placement. Factories may overlap scenery.
+The valley has no production. The workshop makes ingots. Larger stages make coils.
+Use the same version, resolution and stage when comparing results.

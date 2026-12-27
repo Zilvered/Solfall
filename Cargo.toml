@@ -3,6 +3,12 @@ name = "solfall"
 version = "0.0.1"
 edition = "2024"
 publish = false
+default-run = "solfall"
+
+[[bin]]
+name = "solfall-benchmark"
+path = "tools/benchmark/launcher.rs"
+required-features = ["benchmark"]
 
 [workspace]
 members = ["crates/solfall_sim", "crates/solfall_console"]
@@ -10,6 +16,7 @@ default-members = [".", "crates/solfall_sim", "crates/solfall_console"]
 resolver = "3"
 
 [features]
+benchmark = []
 dev-mcp = ["bevy/bevy_remote"]
 
 [dependencies]

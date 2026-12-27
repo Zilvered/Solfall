@@ -2,15 +2,13 @@
 
 **Phase** — First Shift 0.0.2a opens in the valley with playable gathering, [station panels](../README.md#station-panel) and local saves. Local binaries stay out of Git.
 
-## Before development resumes
+## Powered Lines tester pilot
 
-**Phase 0 · Pending until the weekly reset.** Complete the [Nanolize trial](../design/10-roadmap.md#nanolize-trial) before starting the UI and simulation overhauls. Decision 023 covers evaluation only.
+The [offline Windows benchmark](../README.md#powered-lines-benchmark-pilot) uses the NanoLize simulation with the original renderer and gameplay. The simulation swap applies to this branch. Route powered-v1 uses seed 0. Each line has five processors, three warmed boilers, two turbines, one crate, five belts, three steam links and two power cables. Testing uses preloaded materials, direct placement and a 110-tick head start. Expected measured production for 50, 250, 1,000 and 5,000 processors is 30, 250, 1,000 and 3,000 coils respectively.
 
-- [ ] Verify Windows and Codex setup in isolation.
-- [ ] Compare one Rust task with and without Nano Coding. Test a separate Nanolize rewrite on a small copy.
-- [ ] If the pilot passes, [compare both game builds](../design/10-roadmap.md#phase-0-game-comparison) from the same pinned revision. Check gameplay, frame times, build costs and agent usage.
-- [ ] Share the comparison table, reviewed visual evidence and estimated tasks needed to recover the rewrite cost. Document any skipped tests.
-- [ ] Record the tested versions, results, missing evidence and adoption decision for each tool here. Restore the original setup for any tool we defer.
+Phase 0 compared the full rewrite and the simulation-only hybrid against d31038e. In four local pairs with 5,000 powered processors, the hybrid took 21.55 ms per step versus 21.20 ms for the original. Production and end states matched. The earlier speedup on simpler smelters did not carry over. Weekly usage savings remain unproven. Nano Coding adoption remains undecided.
+
+Pending before public release are the [hardware and simulation checks](../design/09-technology.md#public-factory-benchmark), display timing, individual graphics controls and validation of opt-in submission. The pilot uses only manual sharing.
 
 ## Project identity
 
@@ -42,7 +40,7 @@ The optional [field guide](../README.md#field-guide) follows live supplies and n
 
 ## Next milestone after the UI and inventory overhaul
 
-Build the [public factory benchmark](../design/09-technology.md#public-factory-benchmark) as the first free Windows release under decision 020. Add frame and simulation measurements, build repeatable factory scenes, then package the standalone run. Use volunteer results to fix bottlenecks and rerun the same scenes before the free playable demo and paid Steam Early Access. Implementation is pending.
+Build the [public factory benchmark](../design/09-technology.md#public-factory-benchmark) as the first free Windows release under decision 020. Add frame and simulation measurements, build repeatable factory scenes, then package the standalone run. Use volunteer results to fix bottlenecks and rerun the same scenes before the free playable demo and paid Steam Early Access. The offline tester pilot is available on the benchmark branch. Public release is pending.
 
 ## First Early Access release
 
