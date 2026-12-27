@@ -78,6 +78,18 @@ For a short hands-on test, copy only the three `manual-*.sav` files from that ru
 
 Press F9 to load the operating crusher. Collect with Z, turn to the brick hearth behind you and press E to smelt the crushed ore. Press Z after ten seconds to collect two ingots. For two working hearths press F7 once before loading, or twice for a stocked pack and an empty site.
 
+### Crusher controls
+
+Run the [steam workshop playtest](#steam-workshop-playtest) and replace the example directory below with the test directory it prints. The replay copies that game-generated checkpoint into a new hidden session. Use the test copy only.
+
+~~~powershell
+$env:SOLFALL_CRUSHER_SAVE = "captures/mcp-EXAMPLE/saves/manual-1.sav"
+node tools/mcp/crusher.mjs
+node tools/mcp/crusher.mjs --full-output
+~~~
+
+The short replay loads one ore, checks a rejected recipe change during a batch, pauses, inspects the other tabs and collects two crushed copper exactly once. It also checks keyboard and pointer transfers, an invalid drop, Shift-click, a disconnected pipe and saving with a held stack. Repeat with `$env:SOLFALL_MCP_SMALL = "1"` to inspect the layout at 800×500. The longer check lets 64 crushed copper accumulate, verifies that no additional ore is spent while output is blocked, then collects and confirms the machine restarts.
+
 ## First Shift progression
 
 Use [progress.mjs](progress.mjs) with the hidden low-graphics client. Each command launches a new valley on layout 0. Wait for a successful exit before passing a printed checkpoint path to the next command. The launcher copies that file into a new test directory and uses F9 to load it. Use checkpoints from this sequence only. The separate steam workshop uses a different terrain layout.

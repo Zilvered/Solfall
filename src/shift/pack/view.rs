@@ -1,4 +1,6 @@
 //! The grid, tool recipes and shortcuts share one set of inventory images.
+mod crusher_icon;
+mod machine;
 use super::*;
 use crate::hud::Fonts;
 use crate::shift::{
@@ -12,6 +14,7 @@ use bevy::{
         Val::{Percent, Px},
     },
 };
+use machine::{Readout, Section};
 use std::collections::HashMap;
 
 const fn rgb(c: u32) -> Color {
@@ -34,12 +37,16 @@ enum Place {
     Shortcut(usize),
     Selected,
     Drag,
+    Input,
+    Output,
     Ingredient(usize),
 }
 
 #[derive(Component, Clone, Copy)]
 enum Label {
     Count(Place),
+    Machine(Readout),
+    Batch,
     Search,
     Auto,
     Heading,
@@ -57,9 +64,6 @@ enum Label {
 
 #[derive(Component)]
 struct Padlock(usize);
-
-#[derive(Component)]
-struct Wear(Place);
 
 #[derive(Component)]
 struct DragPreview;
@@ -101,6 +105,7 @@ fn control(
         RelativeCursorPosition::default(),
         Node {
             width: Px(width),
+            max_width: Percent(100.),
             height: Px(40.),
             border: if tab {
                 UiRect::bottom(Px(4.))
@@ -229,7 +234,7 @@ fn slot(p: &mut ChildSpawnerCommands, fonts: &Fonts, place: Place) {
             fonts.label("", 21., true, CREAM),
         ));
         p.spawn((
-            Wear(place),
+            Section::Wear(place),
             Node {
                 position_type: PositionType::Absolute,
                 bottom: Px(0.),
@@ -255,11 +260,14 @@ fn detail(p: &mut ChildSpawnerCommands, fonts: &Fonts, mut images: Option<&mut A
         BorderColor(FRAME),
     ))
     .with_children(|p| {
-        p.spawn(Node {
-            flex_grow: 1.,
-            min_height: Px(70.),
-            ..center()
-        })
+        p.spawn((
+            Section::PackOnly,
+            Node {
+                flex_grow: 1.,
+                min_height: Px(70.),
+                ..center()
+            },
+        ))
         .with_children(|p| {
             icon(p, Place::Selected, Px(126.));
         });
@@ -298,6 +306,7 @@ fn detail(p: &mut ChildSpawnerCommands, fonts: &Fonts, mut images: Option<&mut A
         ] {
             p.spawn((
                 Craft(recipe),
+                Section::PackOnly,
                 Button,
                 Node {
                     height: Px(65.),
@@ -374,6 +383,7 @@ pub(in crate::shift) fn setup(
                 BackgroundColor(INK),
             ))
             .with_children(|p| {
+                machine::setup(p, fonts, images.as_deref_mut());
                 p.spawn((
                     Node {
                         height: Px(63.),
@@ -524,6 +534,8 @@ impl Pack {
             Place::Slot(i) => self.visible(self.cursor / PAGE_SIZE * PAGE_SIZE + i),
             Place::Shortcut(i) => self.layout.shortcuts[i],
             Place::Selected => self.active(),
+            Place::Input => Some(self.machine.as_ref()?.input),
+            Place::Output => Some(self.machine.as_ref()?.output),
             Place::Drag => self.grab.filter(|g| g.pointer).map(|g| g.item),
             Place::Ingredient(i) => {
                 let item = self.active()?;
@@ -542,6 +554,10 @@ impl Pack {
         match action {
             Action::Slot(n) => n == self.cursor % PAGE_SIZE,
             Action::Auto => self.layout.auto_sort,
+            Action::Load => self.machine.as_ref().is_some_and(|m| {
+                Some(m.input) == self.grab.map(|g| g.item).or_else(|| self.active())
+            }),
+            Action::Collect => self.machine.as_ref().is_some_and(|m| m.output_total > 0),
             Action::Filter(category) => category == self.filter,
             Action::Search => self.typing,
             Action::Lock => self.layout.locked(self.cursor),
@@ -579,6 +595,9 @@ fn caption(f: &Field, label: Label) -> (String, Color) {
     let recipe = item.and_then(catalog::recipe);
     let show_uses = recipe.is_none() || p.uses;
     match label {
+        Label::Machine(which) => p.machine.as_ref().map_or_else(|| (String::new(),MUTED),|m| which.text(m)),
+        Label::Batch => p.machine.as_ref().map_or_else(|| (String::new(),MUTED),|m| (
+            format!("{} {}  →  {} {}",m.recipe.inputs()[0].1,m.input.name(),m.recipe.output().1,m.output.name()), CREAM)),
         Label::Count(place) => {
             let Some(k) = p.shown(place) else {
                 return (String::new(), MUTED);
@@ -619,6 +638,9 @@ fn caption(f: &Field, label: Label) -> (String, Color) {
             ),
             GOLD,
         ),
+        Label::Hint if p.machine.is_some() => (
+            "Drag to input   /   Shift + click   Load stack".into(), TEAL,
+        ),
         Label::Hint => (
             "Drag to move   /   Right click to lock   /   Q E   Filter".into(),
             MUTED,
@@ -631,6 +653,9 @@ fn caption(f: &Field, label: Label) -> (String, Color) {
             }
             .into(),
             CREAM,
+        ),
+        Label::Notice if p.machine.is_some() => (
+            "Shift + G   Load stack     /     2   Exact transfers     /     3   Manage pipes and belts".into(), MUTED,
         ),
         Label::Notice if !f.message.is_empty() => (f.message.clone(), GOLD),
         Label::Notice if p.layout.pinned.is_some() => {
@@ -684,6 +709,7 @@ fn caption(f: &Field, label: Label) -> (String, Color) {
                         "Used in".into()
                     }
                 }
+                _ if p.machine.is_some() => "Crusher controls".into(),
                 _ => "Handcrafting".into(),
             },
             GOLD,
@@ -701,6 +727,8 @@ fn caption(f: &Field, label: Label) -> (String, Color) {
                         },
                         |r| r.name().into(),
                     )
+                } else if p.machine.is_some() {
+                    ["G   Load one", "Shift + G   Load stack", "R   Change recipe", "2   Inventory"][i].into()
                 } else {
                     [
                         "Use a pick for ore and rock.",
@@ -766,23 +794,31 @@ pub(in crate::shift) struct Controls<'w, 's> {
     >,
     art: Query<'w, 's, (&'static Place, &'static mut ImageNode)>,
     labels: Query<'w, 's, (&'static Label, &'static mut Text, &'static mut TextColor)>,
-    preview: Query<'w, 's, &'static mut Node, (With<DragPreview>, Without<Wear>)>,
+    preview: Query<'w, 's, &'static mut Node, (With<DragPreview>, Without<Section>)>,
+    sections: Query<'w, 's, (&'static Section, &'static mut Node)>,
     window: Query<'w, 's, &'static Window>,
     scale: Option<Res<'w, UiScale>>,
     locks: Query<'w, 's, (&'static Padlock, &'static mut Visibility)>,
-    wear: Query<'w, 's, (&'static Wear, &'static mut Node)>,
 }
 
 pub(in crate::shift) fn refresh(
     session: Res<Session>,
+    console: Res<ConsoleView>,
     mut field: ResMut<Field>,
     mut images: Option<ResMut<Assets<Image>>>,
     mut cache: Local<HashMap<Item, Handle<Image>>>,
     mut ui: Controls,
     mut previous: Local<Option<u64>>,
 ) {
-    if !session.pack || session.paused {
-        *previous = None;
+    let id = console.custom_station_id();
+    if (!session.pack && id.is_none()) || session.paused {
+        if previous.take().is_some() {
+            let p = &mut field.pack;
+            p.machine = None;
+            p.grab = None;
+            p.typing = false;
+            p.request = None;
+        }
         return;
     }
     let f = &mut *field;
@@ -800,6 +836,9 @@ pub(in crate::shift) fn refresh(
         if p.cursor >= p.layout.pages() * PAGE_SIZE {
             p.cursor = 0;
         }
+    }
+    if *previous != Some(f.revision) {
+        p.machine = id.and_then(|id| Snapshot::read(&f.works.factory, id));
     }
     for (&action, &hover, mut line, mut fill) in &mut ui.buttons {
         let (border, color) = if p.highlight(action) {
@@ -835,6 +874,38 @@ pub(in crate::shift) fn refresh(
         return;
     }
     *previous = Some(f.revision);
+    for (section, mut node) in &mut ui.sections {
+        let show = match section {
+            Section::Station => p.machine.is_some(),
+            Section::PackOnly => p.machine.is_none(),
+            Section::Wear(place) => {
+                let width = Percent(
+                    if p.shown(*place) == Some(Item::Pick)
+                        && f.works.factory.inventory.get(Item::Pick) > 0
+                    {
+                        (PICK_USES - f.wear) as f32 * 100. / PICK_USES as f32
+                    } else {
+                        0.
+                    },
+                );
+                if node.width != width {
+                    node.width = width;
+                }
+                continue;
+            }
+            Section::Progress => {
+                let width = Percent(p.machine.as_ref().map_or(0., |m| m.progress * 100.));
+                if node.width != width {
+                    node.width = width;
+                }
+                continue;
+            }
+        };
+        let value = if show { Display::Flex } else { Display::None };
+        if node.display != value {
+            node.display = value;
+        }
+    }
     for (&place, mut image) in &mut ui.art {
         let color = if let Some(k) = p.shown(place)
             && let Some(assets) = images.as_deref_mut()
@@ -846,7 +917,7 @@ pub(in crate::shift) fn refresh(
                 image.image = handle.clone();
             }
             let alpha = if f.works.factory.inventory.get(k) == 0
-                && !matches!(place, Place::Ingredient(_))
+                && !matches!(place, Place::Ingredient(_) | Place::Input | Place::Output)
             {
                 0.34
             } else {
@@ -868,20 +939,13 @@ pub(in crate::shift) fn refresh(
             Visibility::Hidden
         });
     }
-    for (w, mut node) in &mut ui.wear {
-        let width = Percent(
-            if p.shown(w.0) == Some(Item::Pick) && f.works.factory.inventory.get(Item::Pick) > 0 {
-                (PICK_USES - f.wear) as f32 * 100. / PICK_USES as f32
-            } else {
-                0.
-            },
-        );
-        if node.width != width {
-            node.width = width;
-        }
-    }
     for (&label, mut text, mut tint) in &mut ui.labels {
-        let (value, color) = caption(f, label);
+        let (value, color) =
+            if matches!(label, Label::Notice) && id.is_some() && !console.notice().is_empty() {
+                (console.notice().into(), GOLD)
+            } else {
+                caption(f, label)
+            };
         if text.0 != value {
             text.0 = value;
         }

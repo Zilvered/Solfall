@@ -66,12 +66,20 @@ To check a line, press X at the source and keep aiming at the receiver. After te
 
 ### Station panel
 
-Click a button or use ↑ and ↓ to pick a row, ← and → to choose an action and Enter to confirm. Page Up and Page Down move between pages. H reveals a hint when available.
+Aim at a station and press **F**. In a list, click a button or use ↑ and ↓ to pick a row, ← and → to choose an action and Enter to confirm. Page Up and Page Down move between pages. H reveals a hint when available.
 
 * **1 Station** shows the current job, progress, supplies and available controls. At the workbench, use + and − to change the batch size.
 * **2 Inventory** moves one, half or as many items as fit. Hold Shift and drag across compatible stacks to load them. Crates leave picks, pails and water in the pack. Boilers accept water.
 * **3 Routes** shows connected equipment and cargo in transit. Press R here to choose a destination, aim at it and press F to inspect the route before connecting.
 * **4 Research** and **5 Order** appear at the research bench. Check the sample wells, start or cancel a study, inspect the delivery record and take the solar reading here.
+
+#### Steam crusher
+
+The **Station** tab keeps your [field pack](#field-pack) below the machine. Select a stack to highlight a matching input. The two side slots show what the machine holds. The center shows what one batch makes. The progress bar follows the live machine. Time remaining assumes full steam, so a shared boiler can take longer.
+
+- Drag an item onto the input to load one, or Shift-click its stack to load as much as fits. Clicking the input or pressing **G** loads one of the required material. **Shift+G** loads as many as fit.
+- Use **Space** to pause or resume. Press **R** between batches to switch recipes. Click the output or press **Z** to collect all finished products, including any from the previous recipe.
+- Open **2 Inventory** for precise quantities and returns or **3 Routes** to inspect pipes and belts. **1** returns to the crusher. **Escape** cancels a search or move before closing. Use **Tab** in the world for handcrafting.
 
 ### Build a workshop
 

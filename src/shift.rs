@@ -65,6 +65,9 @@ impl Plugin for ShiftPlugin {
                     .before(crate::camera)
                     .in_set(Gameplay),
             );
+        app.world_mut()
+            .resource_mut::<solfall::console_view::ConsoleView>()
+            .use_custom_station(solfall_sim::StationKind::Crusher);
     }
 }
 

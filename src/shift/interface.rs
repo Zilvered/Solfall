@@ -332,10 +332,11 @@ pub(super) fn refresh(
     mut fields: Query<(&FieldText, &mut Text)>,
     mut last: Local<Option<(u64, u32, bool, bool)>>,
 ) {
+    let show_pack = session.pack || console.custom_station_id().is_some();
     let stamp = (
         f.revision,
         f.food.div_ceil(10),
-        session.pack,
+        show_pack,
         session.paused || console.is_open() || guide.open,
     );
     if *last == Some(stamp) {
@@ -355,11 +356,10 @@ pub(super) fn refresh(
     for (kind, mut panel) in &mut panels {
         let show = !session.paused
             && !guide.open
-            && !console.is_open()
             && match kind {
-                Group::Hud => !session.pack,
-                Group::Pack => session.pack,
-                Group::Toast => !session.pack && !f.message.is_empty(),
+                Group::Hud => !session.pack && !console.is_open(),
+                Group::Pack => show_pack,
+                Group::Toast => !session.pack && !console.is_open() && !f.message.is_empty(),
             };
         if matches!(kind, Group::Toast) {
             // Leave the station plate clear of save and placement messages.

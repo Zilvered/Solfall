@@ -1,5 +1,6 @@
 //! A movable view of the factory inventory. No gesture owns or spends cargo.
 mod catalog;
+mod crusher;
 pub(super) mod layout;
 mod view;
 
@@ -7,7 +8,10 @@ use super::{Field, Session};
 use bevy::input::keyboard::KeyboardInput;
 use bevy::{prelude::*, ui::RelativeCursorPosition};
 use catalog::Category;
+use crusher::{Op, Snapshot};
 use layout::{Layout, PAGE_SIZE};
+use solfall::console_view::{ConsoleView, StationInput, Tab as StationTab};
+use solfall_console::inventory::Quantity;
 use solfall_sim::{Item, Recipe};
 
 pub(super) use view::{pinned, refresh, setup};
@@ -21,6 +25,8 @@ pub(super) struct Pack {
     typing: bool,
     uses: bool,
     grab: Option<Grab>,
+    machine: Option<Snapshot>,
+    pub(super) request: Option<StationInput>,
 }
 
 #[derive(Clone, Copy)]
@@ -42,6 +48,12 @@ pub(super) enum Action {
     Auto,
     Pin,
     Uses,
+    Load,
+    Collect,
+    Pause,
+    NextRecipe,
+    Inventory,
+    Routes,
     Close,
 }
 
@@ -83,6 +95,17 @@ impl Field {
 }
 
 impl Pack {
+    pub(super) fn focus_input(&mut self, factory: &solfall_sim::Factory, id: solfall_sim::Id) {
+        if self.filter == Category::All
+            && self.search.is_empty()
+            && let Some(recipe) = factory.stations.get(&id).and_then(|s| s.recipe)
+            && let Some(&(item, _)) = recipe.inputs().first()
+        {
+            self.layout.reconcile(&factory.inventory);
+            self.focus(item);
+        }
+    }
+
     fn focus(&mut self, item: Item) -> bool {
         let Some(slot) =
             (0..self.layout.pages() * PAGE_SIZE).find(|&i| self.layout.item(i) == Some(item))
@@ -150,6 +173,18 @@ impl Pack {
         }
     }
 
+    fn transfer(&mut self, op: Op) {
+        let Some(machine) = &self.machine else { return };
+        let label = match op {
+            Op::Load(..) => "Input loaded",
+            Op::Pause if machine.paused => "Crusher resumed",
+            Op::Pause => "Crusher paused",
+            Op::Collect => "All output collected",
+            Op::NextRecipe => "Recipe changed",
+        };
+        self.request = Some(StationInput::Execute(machine.command(op), label));
+    }
+
     fn drop_at(&mut self, target: Option<Action>) {
         let Some(grab) = self.grab.take() else {
             return;
@@ -166,6 +201,7 @@ impl Pack {
                 }
             }
             Some(Action::Shortcut(n)) => self.assign(n, Some(grab.item)),
+            Some(Action::Load) => self.transfer(Op::Load(grab.item, Quantity::One)),
             _ => {}
         }
     }
@@ -201,6 +237,17 @@ impl Pack {
                 self.select_first();
             }
             Action::Search => self.typing = true,
+            Action::Inventory => self.request = Some(StationInput::Tab(StationTab::Inventory)),
+            Action::Routes => self.request = Some(StationInput::Tab(StationTab::Routes)),
+            Action::Close => self.request = Some(StationInput::Close),
+            Action::Collect => self.transfer(Op::Collect),
+            Action::NextRecipe => self.transfer(Op::NextRecipe),
+            Action::Pause => self.transfer(Op::Pause),
+            Action::Load => {
+                if let Some(m) = &self.machine {
+                    self.transfer(Op::Load(m.input, Quantity::One));
+                }
+            }
             Action::Clear => {
                 self.search.clear();
                 self.filter = Category::All;
@@ -246,10 +293,35 @@ impl Pack {
             }
             return None;
         }
+        let shift = keys.any_pressed([ShiftLeft, ShiftRight]);
+        if let Some(m) = &self.machine {
+            if shift && keys.just_pressed(KeyG) {
+                self.grab = None;
+                self.transfer(Op::Load(m.input, Quantity::Max));
+                return None;
+            }
+            for (key, action) in [
+                (KeyG, Action::Load),
+                (KeyZ, Action::Collect),
+                (Space, Action::Pause),
+                (KeyR, Action::NextRecipe),
+            ] {
+                if keys.just_pressed(key) {
+                    self.choose(action, false);
+                    return None;
+                }
+            }
+        }
         if let Some(n) = number(keys) {
-            if keys.any_pressed([ShiftLeft, ShiftRight]) {
+            if shift {
                 if let Some(item) = self.visible(self.cursor) {
                     self.assign(n, Some(item));
+                }
+            } else if self.machine.is_some() && n < 3 {
+                match n {
+                    1 => self.choose(Action::Inventory, false),
+                    2 => self.choose(Action::Routes, false),
+                    _ => {}
                 }
             } else if n < 2 {
                 self.grab = None;
@@ -329,23 +401,27 @@ impl Pack {
 pub(super) fn input(
     mut session: ResMut<Session>,
     mut field: ResMut<Field>,
+    console: Option<Res<ConsoleView>>,
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Option<Res<ButtonInput<MouseButton>>>,
     buttons: Query<(&Action, &RelativeCursorPosition)>,
     mut events: EventReader<KeyboardInput>,
 ) {
     let f = &mut *field;
+    let station = console.as_deref().and_then(ConsoleView::custom_station_id);
     let p = &mut f.pack;
-    if !p.typing || !session.pack || session.paused {
+    p.request = None;
+    let active = !session.paused && (session.pack || station.is_some());
+    if !p.typing || !active {
         events.clear();
     }
-    if !session.pack || session.paused {
+    if !active {
         p.grab = None;
         p.typing = false;
         return;
     }
     // A world shortcut can open this screen. Never turn that same key into a craft.
-    if !f.message_in_pack {
+    if (session.pack && !f.message_in_pack) || station != p.machine.as_ref().map(|m| m.id) {
         return;
     }
     if keys.get_just_pressed().next().is_some()
@@ -354,6 +430,12 @@ pub(super) fn input(
         })
     {
         f.revision += 1;
+    }
+    if station.is_some() && keys.just_pressed(KeyCode::Escape) {
+        if !f.cancel_pack_gesture() {
+            f.pack.request = Some(StationInput::Close);
+        }
+        return;
     }
     let page = p.cursor / PAGE_SIZE;
     if let Some(m) = mouse {
@@ -368,7 +450,7 @@ pub(super) fn input(
         let right = m.just_pressed(MouseButton::Right);
         if m.just_pressed(MouseButton::Left) || right {
             if let Some(action) = hover() {
-                if action == Action::Close && !right {
+                if action == Action::Close && !right && session.pack {
                     p.typing = false;
                     p.grab = None;
                     session.pack = false;
@@ -376,6 +458,16 @@ pub(super) fn input(
                     return;
                 }
                 p.choose(action, right);
+                if station.is_some()
+                    && !right
+                    && keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
+                    && let Some(grab) = p.grab.take()
+                {
+                    p.transfer(Op::Load(grab.item, Quantity::Max));
+                }
+                if p.request.is_some() {
+                    return;
+                }
             } else {
                 p.typing = false;
                 p.grab = None;

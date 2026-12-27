@@ -81,6 +81,7 @@ impl Plugin for ConsolePlugin {
 #[derive(Default, Resource)]
 pub struct ConsoleView {
     screen: Option<Screen>,
+    custom_station: Option<StationKind>,
     dirty: bool,
 }
 
@@ -115,7 +116,86 @@ enum Control {
     Route,
 }
 
+/// Input from the host's replacement for the Station tab. Execution still
+/// returns to the operator for reach checks and feedback.
+pub enum StationInput {
+    Close,
+    Tab(Tab),
+    Execute(Action, &'static str),
+}
+
+// The host checks reach against the open station, so a custom control must
+// never dispatch an action for a different station or another tab.
+fn matches_station(action: Action, station: &solfall_sim::Station) -> bool {
+    use solfall_console::{
+        inventory::{Command as Transfer, Port},
+        station::Command,
+    };
+    match action {
+        Action::Inventory(Transfer::Insert { port, .. } | Transfer::CollectAll(port)) => {
+            port == Port::from(station)
+        }
+        Action::Station(Command::Pause { id, kind, .. }) => {
+            id == station.id && kind == station.kind
+        }
+        Action::Station(Command::Select {
+            id,
+            expected,
+            recipe,
+        }) => {
+            id == station.id
+                && expected == station.recipe
+                && station.kind.recipes().contains(&recipe)
+        }
+        _ => false,
+    }
+}
+
 impl ConsoleView {
+    pub fn use_custom_station(&mut self, kind: StationKind) {
+        self.custom_station = Some(kind);
+    }
+
+    pub fn custom_station_id(&self) -> Option<Id> {
+        let s = self.screen.as_ref()?;
+        (s.tab == Tab::Station && Some(s.kind) == self.custom_station).then_some(s.id)
+    }
+
+    pub fn station_input(
+        &mut self,
+        f: &Factory,
+        request: Option<StationInput>,
+        check: impl FnMut(RouteKey) -> Result<(), String>,
+    ) -> Option<Intent> {
+        let id = self.custom_station_id()?;
+        let Some(station) = f
+            .stations
+            .get(&id)
+            .filter(|s| Some(s.kind) == self.custom_station)
+        else {
+            self.close();
+            return Some(Intent::Close);
+        };
+        let s = self.screen.as_mut()?;
+        s.pointer = Some(match request? {
+            StationInput::Close => Control::Close,
+            StationInput::Tab(tab) => Control::Tab(tab),
+            StationInput::Execute(action, label) => {
+                if s.pending.is_some() {
+                    return None;
+                }
+                if !matches_station(action, station) {
+                    s.notice = "Station or recipe changed".into();
+                    self.dirty = true;
+                    return None;
+                }
+                s.pending = Some((action, label.into()));
+                return Some(Intent::Execute(action));
+            }
+        });
+        self.input_with(f, &ButtonInput::default(), check)
+    }
+
     pub fn open(&mut self, f: &Factory, id: Id) -> Result<(), String> {
         self.start(f, id, None)
     }
@@ -193,6 +273,7 @@ impl ConsoleView {
         };
         s.notice = match result {
             Err(reason) => reason,
+            Ok(()) if s.tab == Tab::Station && Some(s.kind) == self.custom_station => label,
             Ok(()) => {
                 if matches!(
                     action,
