@@ -131,7 +131,8 @@ await withGame(async game => {
   await press('J');
   const next = await press('T');
   assert.match(next.guide.following, /stone.*hearth/);
-  assert.equal(next.guide.route.name, 'Loose stone');
+  assert.equal(next.guide.route, null);
+  assert.ok(!next.guide.tracked && !next.guide.visible);
   await aim(-1.16, 0.18, -4.6);
   assert.ok((await press('G')).field.items.Stone >= 8);
   await aim(1.72, 0.16, -3.3);
@@ -145,7 +146,7 @@ await withGame(async game => {
     const shop = s.field.workshop;
     const unit = shop.stations.find(m => m.id === shop.target);
     assert.equal(unit?.kind, 'Hearth');
-    assert.ok(s.field.hud.visible && s.guide.visible);
+    assert.ok(s.field.hud.visible && !s.guide.visible);
     return unit;
   }
   assert.match(hearth(placed).status, /Copper ore/);

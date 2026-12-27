@@ -485,6 +485,7 @@ pub(super) struct Stamp {
     hidden: bool,
     recovery: bool,
     debug: bool,
+    tutorial: bool,
     tracking: bool,
     instruction: Option<std::sync::Arc<guide::Instruction>>,
     unbound: bool,
@@ -511,6 +512,7 @@ pub(super) fn refresh(
         hidden: session.paused || console.is_open() || guide.open,
         recovery: saves.as_ref().is_some_and(|report| report.recovery != 0),
         debug: session.debug,
+        tutorial: session.tutorial,
         tracking: guide.show_compass,
         instruction: guide.instruction(),
         unbound: f.pack.layout.shortcuts.iter().all(Option::is_none),
@@ -527,10 +529,14 @@ pub(super) fn refresh(
     for (kind, mut panel) in &mut panels {
         let show = match kind {
             Group::Hud => visible,
-            Group::Objective => !state.debug,
+            Group::Objective => state.tutorial && !state.debug,
             // A doorway can own the prompt even when the field target is Air.
             Group::Tip => {
-                state.unbound && f.target == Target::Air && !f.building() && hint.is_empty()
+                state.tutorial
+                    && state.unbound
+                    && f.target == Target::Air
+                    && !f.building()
+                    && hint.is_empty()
             }
             Group::Pack => state.pack,
             Group::Toast => {

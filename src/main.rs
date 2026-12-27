@@ -46,6 +46,7 @@ pub struct Session {
     pub reset: bool,
     pub sensitivity: f32,
     pub footsteps: f32,
+    pub tutorial: bool,
     pub fov: f32,
     pub fps: f32,
     pub position: Vec3,
@@ -65,6 +66,7 @@ impl Default for Session {
             reset: false,
             sensitivity: 0.12,
             footsteps: solfall::preferences::Settings::default().footstep_volume,
+            tutorial: solfall::preferences::Settings::default().tutorial,
             fov: 70.,
             fps: 0.,
             position: SPAWN,
@@ -467,7 +469,7 @@ fn main() -> AppExit {
         app.add_systems(Startup, yard::setup);
     }
     if !tour {
-        app.add_systems(Startup, (hud::setup, hud::load_footsteps))
+        app.add_systems(Startup, (hud::setup, hud::load_pause_settings))
             .add_systems(PostStartup, graphics::menu::setup)
             .add_systems(
                 Update,

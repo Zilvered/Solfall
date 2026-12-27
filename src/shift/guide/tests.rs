@@ -48,6 +48,39 @@ fn following_can_stop_without_a_waypoint_and_does_not_survive_a_reload() {
 }
 
 #[test]
+fn disabling_tutorial_clears_steps_but_manual_navigation_is_independent() {
+    let mut app = opening();
+    app.world_mut()
+        .resource_mut::<Guide>()
+        .choose(Choice::Track);
+    app.update();
+    let mut guide = app.world_mut().resource_mut::<Guide>();
+    assert!(guide.show_compass);
+    guide.choose(Choice::Follow);
+    app.update();
+    let guide = app.world().resource::<Guide>();
+    assert!(guide.instruction().unwrap().action.contains("wood"));
+    assert!(!guide.show_compass && guide.pin.is_none() && guide.route.is_none());
+    app.world_mut().resource_mut::<Session>().tutorial = false;
+    app.update();
+    let mut guide = app.world_mut().resource_mut::<Guide>();
+    assert!(guide.instruction().is_none() && guide.following.is_none());
+    guide.open = true;
+    guide.opening = true;
+    app.update();
+    let mut guide = app.world_mut().resource_mut::<Guide>();
+    guide.choose(Choice::Follow);
+    assert!(guide.open && guide.following.is_none());
+    guide.choose(Choice::Track);
+    app.update();
+    assert!(app.world().resource::<Guide>().show_compass);
+    app.world_mut().resource_mut::<Session>().tutorial = true;
+    app.update();
+    let guide = app.world().resource::<Guide>();
+    assert!(guide.show_compass && guide.following.is_none());
+}
+
+#[test]
 fn selection_survives_a_live_update_and_tracks_the_chosen_source() {
     let mut app = opening();
     let mut guide = app.world_mut().resource_mut::<Guide>();

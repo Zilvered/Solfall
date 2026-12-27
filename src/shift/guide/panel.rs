@@ -351,7 +351,7 @@ fn enabled(guide: &Guide, choice: Choice) -> bool {
             .get(guide.selected)
             .is_some_and(|e| e.targets.len() > 1),
         Choice::Track => guide.preview.is_some() && guide.destination().is_some(),
-        Choice::Follow => !guide.industry_unlocked,
+        Choice::Follow => !guide.industry_unlocked && !guide.tutorial_off,
         Choice::Clear => guide.pin.is_some() || guide.following.is_some(),
         Choice::Chapter(Chapter::Workshop) => true,
         Choice::Chapter(Chapter::Industry) => guide.industry_unlocked,
@@ -461,11 +461,13 @@ impl Label {
                         .map_or_else(|| destination_name(pin), |fix| fix.name.clone());
                     (format!("Tracking    {name}"), MINT)
                 }
-                None => ("Choose a compass destination.".into(), PALE),
+                None => ("Track a destination to show the compass.".into(), PALE),
             },
             Self::Button(choice, name) => {
                 let name = if choice == Choice::Chapter(Chapter::Industry) && !g.industry_unlocked {
                     "After double copper"
+                } else if choice == Choice::Follow && g.tutorial_off {
+                    "Tutorial off"
                 } else {
                     name
                 };

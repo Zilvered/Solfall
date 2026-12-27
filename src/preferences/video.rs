@@ -149,8 +149,12 @@ pub fn save(root: &Path, video: Video) -> io::Result<()> {
     update(root, |s| s.graphics = Some(video))
 }
 
-pub fn footsteps(root: &Path) -> io::Result<f32> {
-    Ok(settings(root)?.value.footstep_volume)
+pub fn pause_settings(root: &Path) -> io::Result<Settings> {
+    Ok(settings(root)?.value)
+}
+
+pub fn save_tutorial(root: &Path, value: bool) -> io::Result<()> {
+    update(root, |s| s.tutorial = value)
 }
 
 pub fn save_footsteps(root: &Path, value: f32) -> io::Result<()> {
@@ -207,7 +211,24 @@ mod tests {
         save_footsteps(&root, 0.).unwrap();
         assert_eq!(load(&root).unwrap().value, low);
         save(&root, Video::preset(Preset::High)).unwrap();
-        assert_eq!(footsteps(&root).unwrap(), 0.);
+        assert_eq!(pause_settings(&root).unwrap().footstep_volume, 0.);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn tutorial_choice_survives_volume_and_graphics_edits() {
+        assert!(Settings::decode(b"{}").unwrap().tutorial);
+        let root = temp_dir();
+        save_tutorial(&root, false).unwrap();
+        save_footsteps(&root, 0.25).unwrap();
+        let low = Video::preset(Preset::Low);
+        save(&root, low).unwrap();
+        assert!(!pause_settings(&root).unwrap().tutorial);
+        save_tutorial(&root, true).unwrap();
+        let s = pause_settings(&root).unwrap();
+        assert!(s.tutorial);
+        assert_eq!(s.footstep_volume, 0.25);
+        assert_eq!(s.graphics, Some(low));
         fs::remove_dir_all(root).unwrap();
     }
 

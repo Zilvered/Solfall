@@ -85,10 +85,11 @@ pub(crate) struct Guide {
     focus: usize,
     preview: Option<Fix>,
     pin: Option<Destination>,
-    // A step can require crafting or placement with no compass destination.
+    // Only a deliberate Track action sets a compass destination.
     following: Option<std::sync::Arc<Instruction>>,
     route: Option<Fix>,
-    show_heading: bool,
+    tutorial_off: bool,
+    show_steps: bool,
     pub(super) show_compass: bool,
     aimed: bool,
     click: Option<Choice>,
@@ -161,7 +162,9 @@ impl Guide {
                 self.focus = (self.focus + step) % n;
             }
             Choice::Follow => {
-                if !self.industry_unlocked {
+                if !self.industry_unlocked && !self.tutorial_off {
+                    self.route = None;
+                    self.pin = None;
                     self.following = Some(default());
                     self.close();
                 }
@@ -216,20 +219,11 @@ impl Guide {
     }
 
     pub(super) fn instruction(&self) -> Option<std::sync::Arc<Instruction>> {
-        if self.show_heading {
+        if self.show_steps {
             self.following.clone()
         } else {
             None
         }
-    }
-
-    fn follow_step(&mut self, field: &Field) {
-        let (action, pin) = steps::instruction(field);
-        if self.pin != pin {
-            self.route = None;
-            self.pin = pin;
-        }
-        self.following = action.map(Into::into);
     }
 
     fn rebuild(&mut self, field: &Field) {
@@ -329,31 +323,39 @@ pub(super) fn update(
         return;
     }
     let blocked = session.pack || session.paused || console.is_open() || recovered;
+    let tutorial_off = !session.tutorial;
+    if guide.tutorial_off != tutorial_off {
+        guide.tutorial_off = tutorial_off;
+        if tutorial_off {
+            guide.following = None;
+        }
+    }
     if blocked && guide.open {
         guide.close();
     }
-    let heading = !session.debug
+    let exploring = !session.debug
         && !blocked
         && !guide.open
         && !field.build.active()
         && field.workshop.objective().is_none();
-    if guide.show_heading != heading {
-        guide.show_heading = heading;
+    let steps = session.tutorial && exploring;
+    if guide.show_steps != steps {
+        guide.show_steps = steps;
     }
     let tick = field.works.factory.ticks;
     let changed = last.revision != field.revision;
-    if heading
+    if steps
         && guide.following.is_some()
         && (guide.closing || changed || tick.saturating_sub(last.book_tick) >= 10)
     {
-        guide.follow_step(&field);
+        guide.following = steps::instruction(&field).map(Into::into);
         last.book_tick = tick;
         last.revision = field.revision;
     }
     if guide.pin.is_none() {
         last.last_pin = None;
     }
-    let show = guide.pin.is_some() && heading;
+    let show = guide.pin.is_some() && exploring;
     if show != guide.show_compass {
         guide.show_compass = show;
     }

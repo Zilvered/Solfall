@@ -63,13 +63,15 @@ Choose a recipe and press **M** to make it by hand or within reach of a workbenc
 
 ### Field guide
 
-Press **J** while exploring, then **T** for **Follow steps**. The objective and compass follow the next unfinished workshop task. When you have enough supplies, the objective gives crafting or placement controls and the compass drops its resource marker. During smelting, the counter shows collected ingots toward the current requirement. Press **Z** at the hearth to collect. If you loaded the wrong inputs, **U** returns them and resets work on that batch. **P** resumes a paused hearth.
+Press **Esc** while exploring and click **Workshop tutorial** to turn the objective and starter tips on or off. Your choice applies to all valleys on this PC and survives restarting the game. Turning it off stops **Follow steps**. The field guide, manual tracking and machine controls stay available.
+
+With the tutorial on, press **J**, then **T** for **Follow steps**. The objective shows the next unfinished task without a compass. During smelting, the counter shows collected ingots toward the current requirement. Press **Z** at the hearth to collect. If you loaded the wrong inputs, **U** returns them and resets work on that batch. **P** resumes a paused hearth.
 
 Press **J** while exploring to open the field guide. The Workshop chapter starts with a stone pick and leads to two copper ingots from one ore. Check the live supply counts and missing ingredients before leaving the workshop. Machines keep running while you read.
 
 After you double copper, **J** opens the Industry chapter. It follows the seven studies, your first electrically pressed plate, the factory checks and the six-coil order. A plate made by hand or a coil sitting in your pack won’t count. Use **Page Up** for Workshop and **Page Down** for Industry.
 
-Use **↑ / ↓** to select a step and **← / →** to cycle through its destinations. **Home** returns to the suggested step in the latest chapter. Press **Enter** to replace automatic guidance with a single tracked destination and return to the valley. You can also click the rows and controls.
+Use **↑ / ↓** to select a step and **← / →** to cycle through its destinations. **Home** returns to the suggested step in the latest chapter. To show the compass, choose a destination and press **Enter** for **Track**. This stops **Follow steps** and returns you to the valley. You can also click the rows and controls.
 
 Follow the heading and distance, then aim at the object for its controls. The compass points straight toward the target, so walk around obstacles. Open the guide and press **Backspace** to clear either tracking mode. **J** or **Escape** closes the guide. Before opening it, close other panels and press **Escape** to put away any active B, H or X tool. Save shortcuts close the guide. Loading a save clears the tracked destination and restores the saved recipe pin.
 

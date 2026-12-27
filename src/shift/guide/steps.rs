@@ -664,20 +664,16 @@ pub(super) fn goal(field: &Field, list: &[Entry]) -> usize {
 
 /// Follow only the next unfinished workshop task. The other targets on a
 /// guide page are alternatives for browsing, not necessarily things to fetch.
-pub(super) fn instruction(field: &Field) -> (Option<Instruction>, Option<Destination>) {
+pub(super) fn instruction(field: &Field) -> Option<Instruction> {
     if field.works.factory.progress.copper_trial {
-        return (None, None);
+        return None;
     }
     let mut list = entries(field);
     let index = goal(field, &list);
     let mut step = list.swap_remove(index);
-    let mut pin = step.targets.first().copied();
     if index == 0 && missing(&step.costs).is_none() {
         step.action = "Tab then 1 · Craft your stone pick".into();
-        pin = None;
-    }
-
-    if let Some(Resource(item)) = pin
+    } else if let Some(Resource(item)) = step.targets.first().copied()
         && needs_pick(item)
         && !matches!(field.pack.layout.held(), Some(Item::Pick | Item::IronPick))
     {
@@ -699,13 +695,10 @@ pub(super) fn instruction(field: &Field) -> (Option<Instruction>, Option<Destina
     {
         heading.push_str(&format!("   {}/{}", c.have, c.need));
     }
-    (
-        Some(Instruction {
-            heading,
-            action: step.action,
-        }),
-        pin,
-    )
+    Some(Instruction {
+        heading,
+        action: step.action,
+    })
 }
 
 /// Work still owed by this station, including any of its own queued inputs.
@@ -891,18 +884,17 @@ mod tests {
             f.inventory.add(item, n);
         }
         f.craft(Recipe::Hammer, 1).unwrap();
-        assert_eq!(instruction(&field).1, None);
+        assert!(instruction(&field).unwrap().action.contains("Craft"));
         field.works.factory.craft(Recipe::Pick, 1).unwrap();
         field.works.factory.place(Hearth, Tile::default()).unwrap();
-        let (hint, pin) = instruction(&field);
-        assert_eq!(pin, Some(Resource(Item::Wood)));
-        assert!(hint.unwrap().action.contains("4 more wood"));
+        assert_eq!(next(&field).targets[0], Resource(Item::Wood));
+        assert!(instruction(&field).unwrap().action.contains("4 more wood"));
         let f = &mut field.works.factory;
         f.inventory.add(Item::Wood, 4);
         f.place(Workbench, Tile::new(-4, 0, 0)).unwrap();
-        assert_eq!(instruction(&field).1, Some(Resource(Item::RawCopper)));
+        assert_eq!(next(&field).targets[0], Resource(Item::RawCopper));
         field.works.factory.progress.copper_trial = true;
-        assert_eq!(instruction(&field), (None, None));
+        assert_eq!(instruction(&field), None);
     }
 
     #[test]
@@ -920,12 +912,12 @@ mod tests {
         let spare = l.find(Item::Pick).unwrap();
         l.damage(spare, 24);
         assert!(l.move_slot(spare, BAR + 9));
-        assert!(instruction(&field).0.unwrap().action.starts_with("0 ·"));
+        assert!(instruction(&field).unwrap().action.starts_with("0 ·"));
         field.select_tool(Tool::Pick);
         assert_eq!(field.pack.layout.hand(), BAR + 9);
         assert_eq!(field.pack.layout.wear(BAR + 9), 24);
         assert_eq!(field.pack.layout.stock(BAR), None);
-        assert!(instruction(&field).0.unwrap().action.starts_with("Mine"));
+        assert!(instruction(&field).unwrap().action.starts_with("Mine"));
     }
 
     #[test]
