@@ -62,25 +62,26 @@ pub(super) fn port_height(kind: LinkKind) -> f32 {
 
 // A terminal riser seats the end coupling on the base, even at an open
 // machine like the drill where an incoming cable could hit a moving shaft.
-fn terminal(g: &mut Shape, p: V, kind: LinkKind) {
+fn terminal(g: &mut Shape, p: V, toward: V, kind: LinkKind) {
     let base = p - V::Y * port_height(kind);
-    let (radius, color) = match kind {
-        LinkKind::Steam => (0.079, BAND),
-        LinkKind::Power => (0.043, DARK),
-        LinkKind::Water => (0.069, 0x397688),
-        LinkKind::Belt => (0.054, IRON),
-    };
-    let top = if kind == LinkKind::Belt {
-        p - V::Y * 0.08
-    } else {
-        p
-    };
-    g.rod(base + V::Y * 0.102, top, radius, color);
-    g.disc(base + V::Y * 0.139, V::Y, 0.112, 0.101, IRON);
-    g.disc(base + V::Y * 0.196, V::Y, 0.105, 0.031, STEEL);
-    if kind != LinkKind::Belt {
-        g.disc(top - V::Y * 0.15, V::Y, radius * 1.2, 0.048, BRASS);
+    if kind == LinkKind::Belt {
+        g.rod(base + V::Y * 0.102, p - V::Y * 0.08, 0.054, IRON);
+        g.disc(base + V::Y * 0.139, V::Y, 0.112, 0.101, IRON);
+        g.disc(base + V::Y * 0.196, V::Y, 0.105, 0.031, STEEL);
+        return;
     }
+    let out = (toward - p).with_y(0.).try_normalize().unwrap_or(V::Z);
+    let q = Quat::from_rotation_arc(V::Z, out);
+    // Only the low mounting foot reaches back onto the machine plinth.
+    g.box_q(
+        base - out * 0.18 + V::Y * 0.1,
+        V::new(0.18, 0.085, 0.39),
+        q,
+        IRON,
+    );
+    let h = port_height(kind) - 0.1;
+    g.box_q(p - V::Y * (h * 0.5), V::new(0.096, h, 0.046), q, STEEL);
+    g.box_q(p - V::Y * 0.19, V::new(0.123, 0.048, 0.049), q, BRASS);
 }
 
 struct Segment {
@@ -143,6 +144,34 @@ impl Segment {
             g.slab(p - V::Y * 0.301, V::new(0.098, 0.612, 0.104), IRON);
             g.slab(p - V::Y * 0.578, V::new(0.527, 0.074, 0.216), DEEP);
         }
+        // Fixed high-contrast chevrons stay readable when the line is idle or
+        // full. The side markings remain visible under a queue of cargo.
+        let count = ((self.length / 1.15).round() as usize).clamp(1, 256);
+        let spacing = self.length / count as f32;
+        let run = (spacing * 0.4).min(0.32);
+        for j in 0..count {
+            let z = spacing * (j as f32 + 0.5);
+            let tip = self.point(0., 0.0075, z + run * 0.3);
+            let edge = q * V::Z * (run * 0.35);
+            for sign in [-1., 1.] {
+                let wing = self.point(0.175 * sign, 0.0075, z - run * 0.3);
+                if sign < 0. {
+                    g.face(wing - edge, wing, tip, tip - edge, 0xffcf56);
+                } else {
+                    g.face(tip - edge, tip, wing, wing - edge, 0xffcf56);
+                }
+                let x = sign * 0.297;
+                let middle = self.point(x, -0.035, z + run * 0.3);
+                for dy in [-0.075, 0.075] {
+                    let tail = self.point(x, -0.035 + dy, z - run * 0.3);
+                    if sign * dy > 0. {
+                        g.face(tail - edge, tail, middle, middle - edge, 0xffcf56);
+                    } else {
+                        g.face(middle - edge, middle, tail, tail - edge, 0xffcf56);
+                    }
+                }
+            }
+        }
         let mut treads = Shape::default();
         let n = ((self.length / 0.41).ceil() as usize).clamp(1, 1024);
         let pitch = self.length / n as f32;
@@ -154,15 +183,6 @@ impl Segment {
                 q,
                 STEEL,
             );
-            if j % 4 == 0 {
-                // Two flush strips between 6 mm treads and a load at 9 mm.
-                let left = self.point(-0.129, 0.0075, z);
-                let right = self.point(0.129, 0.0075, z);
-                let d = q * V::Z * 0.022_f32.min(pitch * 0.09);
-                let tip = self.point(0., 0.0075, z + pitch * 0.20) - d;
-                treads.face(left, left + d, tip + d, tip, BRASS);
-                treads.face(tip, tip + d, right + d, right, BRASS);
-            }
         }
         (q * V::Z * pitch, treads)
     }
@@ -177,12 +197,32 @@ impl Segment {
         let axis = self.q * V::Z;
         let n = ((self.length / 2.72).ceil() as usize).clamp(1, 192);
         let pitch = self.length / n as f32;
-        y.rod(self.p, self.p + axis * self.length, r, material);
-        for j in 0..=n {
+        let face = axis.with_y(0.).try_normalize().unwrap_or(axis);
+        let sleeve = (pitch * 0.38).min(0.095);
+        let sides = if kind == LinkKind::Power { 6 } else { 12 };
+        for j in 0..n {
             let p = self.p + axis * (pitch * j as f32);
-            y.disc(p, axis, r * 1.42, 0.144, IRON);
-            y.disc(p, axis, r * 1.461, 0.082, trim);
-            if j > 0 && j < n {
+            // Inset both collars into the run. Even adjacent machines on
+            // different levels get a flush cap instead of a protruding rod.
+            y.sweep(
+                p,
+                axis,
+                face,
+                sides,
+                &[
+                    (0., 0., IRON),
+                    (0., r * 1.42, IRON),
+                    (sleeve * 0.42, r * 1.42, IRON),
+                    (sleeve, r * 1.42, trim),
+                    (sleeve, r, IRON),
+                    (pitch - sleeve, r, material),
+                    (pitch - sleeve, r * 1.42, IRON),
+                    (pitch - sleeve * 0.42, r * 1.42, trim),
+                    (pitch, r * 1.42, IRON),
+                    (pitch, 0., IRON),
+                ],
+            );
+            if j > 0 {
                 let base = p - V::Y * port_height(kind);
                 y.rod(base, p, 0.038, STEEL);
                 y.slab(base + V::Y * 0.034, V::new(0.24, 0.068, 0.24), IRON);
@@ -200,8 +240,8 @@ pub(super) fn build(kind: LinkKind, points: &[V]) -> Line {
     let mut frame = Shape::default();
     let mut treads = Vec::new();
     if let [first, .., last] = points {
-        terminal(&mut frame, *first, kind);
-        terminal(&mut frame, *last, kind);
+        terminal(&mut frame, *first, points[1], kind);
+        terminal(&mut frame, *last, points[points.len() - 2], kind);
     }
     for p in points.windows(2) {
         let Some(segment) = Segment::new(p[0], p[1]) else {

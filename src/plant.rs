@@ -69,19 +69,28 @@ pub fn hitbox(kind: StationKind, base: Vec3, turns: u8) -> crate::motion::Block 
 
 /// Shared by the renderer and placement clearance checks.
 pub fn endpoints(a: Preview, b: Preview, kind: LinkKind) -> (Vec3, Vec3) {
+    sockets(a, b, kind, kind == LinkKind::Belt)
+}
+
+// Inset sockets also describe the spans recorded before external fittings.
+// Restore can check those exact positions when a support has since moved.
+pub(crate) fn sockets(a: Preview, b: Preview, kind: LinkKind, inset: bool) -> (Vec3, Vec3) {
     let dir = (b.base - a.base).with_y(0.).normalize_or_zero();
     let socket = |station: Preview, dir: Vec3| {
         let h = links::port_height(kind);
         let d = rotation(station.turns).inverse() * dir;
-        let reach = (size(station.kind).xz() * 0.5 / d.xz().abs())
-            .min_element()
-            .min(0.93);
-        // The boiler's side is cylindrical. Seat its flange on the
-        // actual pressure shell rather than the wider base plate.
-        let radius = if station.kind == StationKind::Boiler {
-            0.709
+        let half = size(station.kind).xz() * 0.5;
+        let facing = d.xz().abs();
+        let radius = if inset {
+            if station.kind == StationKind::Boiler {
+                0.709
+            } else {
+                (half / facing).min_element().min(0.93) - 0.08
+            }
         } else {
-            reach - 0.08
+            // A tangent plane beyond the furthest corner keeps the entire
+            // fitting clear of the casing, even on diagonal approaches.
+            half.dot(facing) + 0.025
         };
         station.base + dir * radius + Vec3::Y * h
     };

@@ -17,6 +17,7 @@ use solfall_sim::{Factory, HZ, Id, StationKind, Tile};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const REACH: f32 = 6.0;
+pub(crate) type LegacyRuns = BTreeSet<(Id, Id, solfall_sim::LinkKind)>;
 const BAY: f32 = 2.;
 const EDGE: f32 = valley::LIMIT - BAY;
 const EPS: f32 = 0.002;
@@ -45,6 +46,10 @@ pub struct Installations {
     // The simulation bills whole metres of rise. Keep the actual terrain height
     // separately so an intake on the bank neither floats nor sinks on restore.
     pub(crate) levels: BTreeMap<Id, f32>,
+    // Derived on restore. Keep the old support sites free until an
+    // affected line is disconnected, so the next save can also reload.
+    #[serde(skip)]
+    pub(crate) legacy_runs: LegacyRuns,
 }
 
 struct Fit {
@@ -315,7 +320,7 @@ impl Installations {
     }
 
     /// Check the entire candidate before hiding a single restored resource.
-    pub fn validate(&self, valley: &mut Valley, area: Area) -> Result<(), String> {
+    pub fn validate(&self, valley: &mut Valley, area: Area) -> Result<LegacyRuns, String> {
         self.factory.validate()?;
         let stations = &self.factory.stations;
         if stations.len() != self.turns.len()
@@ -366,14 +371,19 @@ impl Installations {
                 tile: s.tile,
                 seam: self.deposits.get(&id).copied(),
             };
-            self.check_site(valley, area, &fit, Some(id))?;
+            self.check_footprint(valley, area, &fit, Some(id))?;
         }
+        // Validate station/line intersections once, using a single set of
+        // socket and support positions for each restored line.
+        let mut legacy = LegacyRuns::new();
         for link in &self.factory.links {
-            self.check_run(valley, area, link.from, link.to, link.kind)?;
+            if self.check_saved_run(valley, area, link.from, link.to, link.kind)? {
+                legacy.insert((link.from, link.to, link.kind));
+            }
         }
         for seam in claimed {
             valley.set_drilled(seam, true);
         }
-        Ok(())
+        Ok(legacy)
     }
 }

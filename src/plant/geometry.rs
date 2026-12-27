@@ -96,7 +96,13 @@ impl Shape {
     /// Revolve an axial profile. Each point holds axial offset, radius and
     /// finish on the segment ending at that point.
     pub fn turn(&mut self, p: V, axis: V, sides: usize, profile: &[(f32, f32, u32)]) {
-        let q = Quat::from_rotation_arc(V::Y, axis);
+        self.sweep(p, axis, axis, sides, profile);
+    }
+
+    /// A sloping utility can follow its span while both end faces stay
+    /// vertical against the mounting plates.
+    pub fn sweep(&mut self, p: V, axis: V, normal: V, sides: usize, profile: &[(f32, f32, u32)]) {
+        let q = Quat::from_rotation_arc(V::Y, normal);
         let spoke = |i| {
             let (s, c) = (TAU * i as f32 / sides as f32).sin_cos();
             q * V::new(c, 0., -s)

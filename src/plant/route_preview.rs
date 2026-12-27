@@ -59,6 +59,7 @@ impl View {
         // Cover the last few metres, even if the source is across the valley.
         // A close-coupled pair only gets one mark halfway between its ports.
         let span = length.min(4.8);
+        let belt = kind == LinkKind::Belt;
         let count = ((span / 1.6).round() as usize).clamp(1, MARKS - 1);
         let mut poses = [None; MARKS];
         let [verdict, pointers @ ..] = &mut poses;
@@ -72,8 +73,9 @@ impl View {
                 continue;
             }
             let height = depth(point) * half;
-            let scale = (0.28 * height)
-                .min((1.6 * length).max(0.14 * height))
+            let (small, large) = if belt { (0.28, 0.40) } else { (0.14, 0.28) };
+            let scale = (1.6 * length)
+                .clamp(small * height, large * height)
                 .min(1.6);
             let Some(mark) = self.visible(plant, point, kind, scale) else {
                 continue;

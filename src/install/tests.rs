@@ -391,11 +391,147 @@ fn long_service_branch_crosses_the_bank_and_stays_walk_through() {
         (run.a, run.b),
         plant.endpoints(intake, b, LinkKind::Water).unwrap()
     );
-    let post = i.runs().next().unwrap().parts().last().unwrap();
+    let post = i
+        .runs()
+        .next()
+        .unwrap()
+        .parts()
+        .find(|b| b.min.x > 5. && b.max.x < 12. && b.min.y < 0.1)
+        .unwrap();
     assert!(i.blocked(Block::new(
         (post.min + post.max).with_y(0.1) * 0.5,
         Vec3::splat(0.08)
     )));
+}
+
+#[test]
+fn old_high_pipe_over_a_rail_restores_but_cannot_be_built_again() {
+    let mut v = Valley::new(0);
+    let mut i = rig();
+    place(&mut i, &mut v, Workbench, p(-4., 0.), 0);
+    let boiler = place(&mut i, &mut v, Boiler, p(-10., 0.), 0);
+    let turbine = place(&mut i, &mut v, Turbine, p(-8., 0.), 0);
+    let feet = p(-8., 3.);
+    let rail = Block::new(p(-9., 0.) + Vec3::Y * 0.55, Vec3::new(0.12, 1.1, 1.));
+    let platform = Area {
+        blocked: &|b| overlap(b, rail),
+        ..area(feet)
+    };
+    assert!(
+        i.connect(&v, platform, boiler, turbine, LinkKind::Steam)
+            .is_err()
+    );
+    i.factory.connect(boiler, turbine, LinkKind::Steam).unwrap();
+    i.validate(&mut v, platform).unwrap();
+    let tall = Block {
+        max: rail.max + Vec3::Y,
+        ..rail
+    };
+    let wall = Area {
+        blocked: &|b| overlap(b, tall),
+        ..area(feet)
+    };
+    assert!(i.validate(&mut v, wall).is_err());
+    i.disconnect(feet, boiler, turbine, LinkKind::Steam)
+        .unwrap();
+    assert!(
+        i.quote_link(&v, platform, boiler, turbine, LinkKind::Steam)
+            .is_err()
+    );
+}
+
+#[test]
+fn old_post_stays_reserved_until_the_obstructed_pipe_is_removed() {
+    let mut v = Valley::new(0);
+    let mut i = rig();
+    place(&mut i, &mut v, Workbench, p(-4., -2.), 0);
+    let boiler = place(&mut i, &mut v, Boiler, p(-14., 0.), 0);
+    let turbine = place(&mut i, &mut v, Turbine, p(-4., 0.), 0);
+    let rail = |x| Block::new(p(x, 0.) + Vec3::Y * 0.55, Vec3::new(0.12, 1.1, 1.));
+    let platform = Area {
+        blocked: &|b| overlap(b, rail(-13.)),
+        ..area(p(-4., 3.))
+    };
+    i.factory.connect(boiler, turbine, LinkKind::Steam).unwrap();
+    let old_post = rail(-9.);
+    assert!(!i.blocked(old_post));
+    i.legacy_runs = i.validate(&mut v, platform).unwrap();
+    assert!(i.blocked(old_post));
+    assert_eq!(i.validate(&mut v, platform).unwrap(), i.legacy_runs);
+    i.disconnect(platform.feet, boiler, turbine, LinkKind::Steam)
+        .unwrap();
+    assert!(!i.blocked(old_post));
+}
+
+#[test]
+fn belt_can_pass_under_a_pipe_but_not_through_a_support_in_either_order() {
+    let mut v = Valley::new(0);
+    for (x, blocked) in [(-10., true), (-12., false)] {
+        let mut i = rig();
+        place(&mut i, &mut v, Workbench, p(-4., -2.), 0);
+        let boiler = place(&mut i, &mut v, Boiler, p(-16., 0.), 0);
+        let crusher = place(&mut i, &mut v, Crusher, p(-4., 0.), 0);
+        let a = place(&mut i, &mut v, Crate, p(x, -4.), 0);
+        let b = place(&mut i, &mut v, Crate, p(x, 4.), 0);
+        let steam = (boiler, crusher, LinkKind::Steam, area(p(-4., 3.)));
+        let belt = (a, b, LinkKind::Belt, area(p(x + 2., 4.)));
+        for [(l, r, first, start), (from, to, second, end)] in [[steam, belt], [belt, steam]] {
+            let mut test = i.clone();
+            test.connect(&v, start, l, r, first).unwrap();
+            let quote = test.quote_link(&v, end, from, to, second);
+            assert_eq!(quote.is_err(), blocked, "{first:?} at {x} {quote:?}");
+        }
+    }
+}
+
+#[test]
+fn services_cannot_cross_a_machine_a_wall_or_another_service() {
+    use LinkKind::{Power, Steam};
+    let mut v = Valley::new(0);
+    let mut i = rig();
+    place(&mut i, &mut v, Workbench, p(-4., 0.), 0);
+    let turbine = place(&mut i, &mut v, Turbine, p(-14., 0.), 0);
+    let press = place(&mut i, &mut v, Bender, p(-6., 0.), 0);
+    let boiler = place(&mut i, &mut v, Boiler, p(-10., -4.), 0);
+    let mill = place(&mut i, &mut v, Wiremill, p(-10., 4.), 0);
+    let a = area(p(-7., 2.));
+    let center = p(-10., 0.);
+    let obstruction = place(&mut i, &mut v, Wiremill, center, 0);
+    for (from, to, kind) in [(turbine, press, Power), (boiler, mill, Steam)] {
+        assert!(
+            i.quote_link(&v, a, from, to, kind)
+                .unwrap_err()
+                .contains("station")
+        );
+    }
+    i.dismantle(&mut v, a.feet, obstruction).unwrap();
+    let wall = Block::new(center + Vec3::Y, Vec3::new(0.1, 2., 1.));
+    let blocked = Area {
+        blocked: &|b| overlap(b, wall),
+        ..a
+    };
+    assert!(
+        i.quote_link(&v, blocked, turbine, press, Power)
+            .unwrap_err()
+            .contains("structure")
+    );
+    let power = (turbine, press, Power);
+    let steam = (boiler, mill, Steam);
+    for [(src, dst, first), (from, to, next)] in [[power, steam], [steam, power]] {
+        let mut test = i.clone();
+        test.connect(&v, a, src, dst, first).unwrap();
+        assert!(!test.preview(&v, a, Wiremill, center, 0).0.valid);
+        let before = test.clone();
+        let why = test.quote_link(&v, a, from, to, next).unwrap_err();
+        assert!(why.contains(first.name()), "{why}");
+        assert_eq!(test.connect(&v, a, from, to, next).unwrap_err(), why);
+        assert_eq!(test, before);
+        // Previously accepted crossings must still load and be removable.
+        test.factory.connect(from, to, next).unwrap();
+        test.validate(&mut v, a).unwrap();
+        test.disconnect(a.feet, from, to, next).unwrap();
+        assert_eq!(test.factory.inventory, before.factory.inventory);
+    }
 }
 
 #[test]

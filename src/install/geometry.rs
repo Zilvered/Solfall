@@ -99,6 +99,20 @@ impl Installations {
         fit: &Fit,
         replacing: Option<Id>,
     ) -> Result<(), String> {
+        let b = self.check_footprint(valley, area, fit, replacing)?;
+        if self.runs().any(|r| !r.ends_at(replacing) && r.obstructs(b)) {
+            return Err("A connection crosses the site".into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_footprint(
+        &self,
+        valley: &Valley,
+        area: Area,
+        fit: &Fit,
+        replacing: Option<Id>,
+    ) -> Result<Block, String> {
         let p = fit.ghost;
         let b = plant::hitbox(p.kind, p.base, p.turns);
         support(area, p, b)?;
@@ -115,9 +129,6 @@ impl Installations {
         }) {
             return Err("Station footprints overlap".into());
         }
-        if self.runs().any(|r| !r.ends_at(replacing) && r.obstructs(b)) {
-            return Err("A connection crosses the site".into());
-        }
         for node in valley.nodes() {
             if node.position.xz().distance_squared(p.base.xz()) > 12. || fit.seam == Some(node.id) {
                 continue;
@@ -126,6 +137,6 @@ impl Installations {
                 return Err(format!("Clear the {} first", node.kind.item().name()));
             }
         }
-        Ok(())
+        Ok(b)
     }
 }
