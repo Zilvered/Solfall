@@ -4,6 +4,7 @@ pub(crate) mod feedback;
 pub(crate) mod guide;
 mod interface;
 mod markers;
+mod pack;
 pub mod saves;
 pub mod showcase;
 mod workshop;
@@ -25,7 +26,6 @@ const REACH: f32 = 6.;
 const PICK_USES: u32 = 192;
 const TAKE_KEY: KeyCode = KeyCode::KeyE;
 const BATCH_KEY: KeyCode = KeyCode::KeyG;
-const PAGE_SIZE: usize = 12;
 
 pub struct ShiftPlugin;
 
@@ -51,12 +51,22 @@ impl Plugin for ShiftPlugin {
             .add_systems(PostStartup, interface::setup)
             .add_systems(
                 Update,
-                (interface::clicks, play, guide::update, interface::refresh)
+                (
+                    interface::clicks,
+                    pack::input,
+                    play,
+                    guide::update,
+                    interface::refresh,
+                    pack::refresh,
+                )
                     .chain()
                     .after(crate::controls)
                     .before(crate::camera)
                     .in_set(Gameplay),
             );
+        app.world_mut()
+            .resource_mut::<solfall::console_view::ConsoleView>()
+            .use_custom_station(solfall_sim::StationKind::Crusher);
     }
 }
 
@@ -86,7 +96,7 @@ pub struct Field {
     pub works: Installations,
     build: construction::Construction,
     workshop: workshop::Workshop,
-    page: usize,
+    pack: pack::Pack,
     wear: u32,
     remainder: f64,
     target: Target,
@@ -106,7 +116,7 @@ impl Default for Field {
             works: default(),
             build: default(),
             workshop: default(),
-            page: 0,
+            pack: default(),
             wear: 0,
             remainder: 0.,
             target: default(),
@@ -252,7 +262,7 @@ impl Field {
             .iter()
             .map(|(k, v)| (k.name(), v))
             .collect();
-        serde_json::json!({"items":items,"wear":self.wear,"ticks":self.works.factory.ticks,
+        serde_json::json!({"items":items,"pack":self.pack.report(),"wear":self.wear,"ticks":self.works.factory.ticks,
             "objective":interface::objective(self), "workshop":self.workshop.report(&self.works,self.target), "message":self.message,"target":match self.target {Target::Resource(id)=>Some(id),_=>None}})
     }
 }
@@ -380,27 +390,7 @@ fn play(
     if session.pack {
         plant.preview(None);
         plant.preview_link(None);
-        let pages = f
-            .works
-            .factory
-            .inventory
-            .iter()
-            .count()
-            .div_ceil(PAGE_SIZE)
-            .max(1);
-        f.page = f.page.min(pages - 1);
-        if keys.any_just_pressed([BracketLeft, BracketRight]) {
-            f.page = (f.page
-                + if keys.just_pressed(BracketLeft) {
-                    pages - 1
-                } else {
-                    1
-                })
-                % pages;
-            f.revision += 1;
-        }
-    }
-    if !session.pack {
+    } else {
         if keys.just_pressed(KeyH) && !f.build.active() {
             f.cancel_tool();
             plant.preview(None);
@@ -416,14 +406,7 @@ fn play(
     let clicked = f.action.take();
     let mut cue = Cue::Resolve;
     let outcome = if session.pack {
-        let craft = if keys.just_pressed(Digit1) {
-            Some(Recipe::Pick)
-        } else if keys.just_pressed(Digit2) {
-            Some(Recipe::Hammer)
-        } else {
-            clicked
-        };
-        let Some(recipe) = craft else { return };
+        let Some(recipe) = clicked else { return };
         f.craft(recipe)
     } else if keys.just_pressed(BATCH_KEY)
         || keys.just_pressed(TAKE_KEY)

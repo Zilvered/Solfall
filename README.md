@@ -20,7 +20,18 @@ Use WASD to walk, Shift to sprint, Space to jump and the mouse to look around. R
 
 The valley plays footsteps, gathering and construction sounds. Listen for a finished batch or study and the nearest working steam machine. Effects start at 50% master volume. Pass `--mute` to launch without opening an audio device. Automated checks and camera tours stay silent.
 
-The default is `--valley=0`. Use 1 or 2 for different ore locations on the same 1 km² terrain. Aim at a fallen branch, loose stone or tall grass. Use E to gather, hold it to repeat, or use G for a batch. Open the pack with Tab and select a hand tool by clicking it or pressing 1 or 2. A fresh pick can mine 192 units, or three full batches of 64. Sprinting and gathering require no food. Water supplies industrial equipment.
+The default is `--valley=0`. Use 1 or 2 for different ore locations on the same 1 km² terrain. Aim at a fallen branch, loose stone or tall grass. Use E to gather, hold it to repeat, or use G for a batch. Open the pack with Tab. Click a tool recipe or press 1 to craft a stone pick or 2 to craft a hammer. A fresh pick can mine 192 units, or three full batches of 64. Sprinting and gathering require no food. Water supplies industrial equipment.
+
+### Field pack
+
+Open or close the pack with **Tab**. Each stack shows the total you carry. Craft a stone pick with **1** or a hammer with **2**, or click either recipe. A pick's bar shows the uses left on the current tool.
+
+- **Arrange** with a drag, or select a slot with the arrows and press Enter to pick up and place. Escape cancels. Right-click a stack or press L to lock its position, even after you use the last item. S sorts once. A toggles auto-sort. Moving a stack by hand turns auto-sort off.
+- **Find** a stack with F and type its name. Enter finishes the search. Backspace outside search clears filters. Q and E cycle categories. Filtering leaves slots in place. Use [ and ] for additional pages.
+- **Inspect** a stack to see its source, recipe and live ingredient counts. U switches between its recipe and a preview of uses. P toggles a recipe pin on the HUD.
+- **Bind a shortcut** by dragging to the hotbar or pressing Shift and a number from 1 through 0. Right-click the shortcut to clear it. While exploring, press that number to open the corresponding stack. Construction modes keep their own number keys.
+
+[Saving a shift](#saving-a-shift) preserves the layout, locks, auto-sort preference, shortcuts and recipe pin. Saves without a layout start with the default. When old food items are removed, other locked slots and shortcuts stay in place. Sorting or binding a shortcut never changes your stock.
 
 ### Field guide
 
@@ -45,7 +56,7 @@ Gather at least 4 wood and 8 stone in addition to the pick materials. Mine the g
 | Storage | [ and ] select a carried item. E stores it and Z takes the output. |
 | Connections | X selects or changes the source. Aim at a destination, use [ and ] to change service, then E to connect or Q to recover. Hold Shift with E or Q to keep the source. Escape cancels. |
 | Research bench | E inserts samples. [ and ] select a study. V starts it. Once all studies finish, V starts the coil order and later reads the trace. |
-| Pack | Tab opens and closes it. Use [ and ] to page through large inventories. |
+| Pack | Tab opens the [field pack](#field-pack). Use the number row outside the pack to inspect a bound stack. |
 
 To build a row of tin hearths, select the tin recipe on one hearth. Aim at it and press T. Use Shift+E on each clear site and E for the last one. Each machine has its own supply, job progress and connections. Changing machine type drops the copied recipe. To retrofit a hearth, start with B. A retrofit always closes the tool.
 
@@ -55,12 +66,20 @@ To check a line, press X at the source and keep aiming at the receiver. After te
 
 ### Station panel
 
-Click a button or use ↑ and ↓ to pick a row, ← and → to choose an action and Enter to confirm. Page Up and Page Down move between pages. H reveals a hint when available.
+Aim at a station and press **F**. In a list, click a button or use ↑ and ↓ to pick a row, ← and → to choose an action and Enter to confirm. Page Up and Page Down move between pages. H reveals a hint when available.
 
 * **1 Station** shows the current job, progress, supplies and available controls. At the workbench, use + and − to change the batch size.
 * **2 Inventory** moves one, half or as many items as fit. Hold Shift and drag across compatible stacks to load them. Crates leave picks, pails and water in the pack. Boilers accept water.
 * **3 Routes** shows connected equipment and cargo in transit. Press R here to choose a destination, aim at it and press F to inspect the route before connecting.
 * **4 Research** and **5 Order** appear at the research bench. Check the sample wells, start or cancel a study, inspect the delivery record and take the solar reading here.
+
+#### Steam crusher
+
+The **Station** tab keeps your [field pack](#field-pack) below the machine. Select a stack to highlight a matching input. The two side slots show what the machine holds. The center shows what one batch makes. The progress bar follows the live machine. Time remaining assumes full steam, so a shared boiler can take longer.
+
+- Drag an item onto the input to load one, or Shift-click its stack to load as much as fits. Clicking the input or pressing **G** loads one of the required material. **Shift+G** loads as many as fit.
+- Use **Space** to pause or resume. Press **R** between batches to switch recipes. Click the output or press **Z** to collect all finished products, including any from the previous recipe.
+- Open **2 Inventory** for precise quantities and returns or **3 Routes** to inspect pipes and belts. **1** returns to the crusher. **Escape** cancels a search or move before closing. Use **Tab** in the world for handcrafting.
 
 ### Build a workshop
 
@@ -82,7 +101,13 @@ When you load an older world, the game removes berries and roots and ignores hun
 
 For the live opening check, run `node tools/mcp/gather.mjs 0` with the [development client](tools/mcp/README.md). Repeat with 1 and 2. Each run starts empty, crafts a stone pick and mines a 64-unit copper batch.
 
-The 3D view uses HDR tone mapping, 4× multisample anti-aliasing and two 2048-pixel sun shadow maps. Launch with `--low-graphics` to skip HDR and multisampling and use smaller 1024-pixel maps with simpler filtering. Hold F5 in each mode and compare the flywheel, railings and shadows on the floor.
+### Advanced graphics
+
+Pause with Esc and choose **Advanced graphics** or press G while paused. Click the arrows or use Up and Down to select a row and Left and Right to adjust it. R resets the selected row. Backspace restores the High preset. Press Enter to preview, then Enter again within 15 seconds to keep the changes. Escape, loss of focus or a timeout restores the previous view. Escape in the editor discards edits and returns to pause.
+
+Start with Potato, Low, Medium, High or Ultra. Changing one value creates a Custom profile. The default High uses HDR tone mapping, MSAA 4× and two 2048 px sun shadow maps. You can adjust anti-aliasing, tone mapping, VSync, dynamic shadows, map size, shadow distance, cascades and filtering individually. The memory estimate covers the sun shadow maps alone. Turning off dynamic shadows keeps the other sun settings for later. Valley detail, grass distance and ground shading under resources are separate. Distances use the centers of 100 m sections. Changing detail leaves harvestable resources in place.
+
+Confirmed choices live in `settings.sav` alongside the shift saves. Launch with `--low-graphics` to try Low without replacing them. An unsupported MSAA 4× request falls back to FXAA. A device limit can also reduce map size or disable HDR processing. If settings are unreadable, the game uses a valid backup or Low and protects the existing file. To recover, close the game, preserve the settings files separately and copy a known good `settings.bak1` or `settings.bak2` to `settings.sav`. Leave world saves alone.
 
 The executable embeds the artwork and fonts. Include both license notices from [assets/fonts](assets/fonts) when distributing a build.
 

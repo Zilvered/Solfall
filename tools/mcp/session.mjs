@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, createWriteStream, readFileSync } from 'node:fs';
+import { constants, copyFileSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -80,7 +80,9 @@ function connect(server) {
   };
 }
 
-export async function withGame(run, { layout } = {}) {
+export async function withGame(run, {
+  layout, settingsFrom, lowGraphics = !process.argv.includes('--default-graphics'),
+} = {}) {
   if (process.platform !== 'win32') throw new Error('This test launcher targets Windows.');
   const port = await freePort();
   const token = randomBytes(24).toString('hex');
@@ -95,6 +97,11 @@ export async function withGame(run, { layout } = {}) {
   mkdirSync(captures, { recursive: true });
   const cwd = mkdtempSync(join(captures, 'mcp-'));
   console.log('Test directory', cwd);
+  if (settingsFrom !== undefined) {
+    const saves = join(cwd, 'saves');
+    mkdirSync(saves);
+    copyFileSync(settingsFrom, join(saves, 'settings.sav'), constants.COPYFILE_EXCL);
+  }
   const opts = { windowsHide: true, cwd };
   const server = spawn(binary, [], { ...opts, env: { ...process.env, RUST_LOG: 'warn' } });
   const log = createWriteStream(join(cwd, 'test.log'));
@@ -107,7 +114,7 @@ export async function withGame(run, { layout } = {}) {
       if (![0, 1, 2].includes(layout)) throw new Error('Unknown valley layout.');
       args.push('--valley=' + layout);
     }
-    if (!process.argv.includes('--default-graphics')) args.push('--low-graphics');
+    if (lowGraphics) args.push('--low-graphics');
     child = spawn(game, args, { ...opts, env: { ...process.env, SOLFALL_MCP_TOKEN: token } });
     await once(child, 'spawn');
     child.stderr.pipe(log, { end: false });

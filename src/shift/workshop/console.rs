@@ -44,6 +44,9 @@ impl Field {
             if self.workshop.source.is_some() {
                 view.input_with(&self.works.factory, &ButtonInput::default(), check);
             }
+            if let Some(machine) = view.custom_station_id() {
+                self.pack.focus_input(&self.works.factory, machine);
+            }
             self.cancel_tool();
             self.cue = Some(Cue::Button);
             self.action = None;
@@ -52,7 +55,11 @@ impl Field {
             plant.preview_link(None);
             return true;
         }
-        let intent = view.input_with(&self.works.factory, keys, check);
+        let intent = if view.custom_station_id().is_some() {
+            view.station_input(&self.works.factory, self.pack.request.take(), check)
+        } else {
+            view.input_with(&self.works.factory, keys, check)
+        };
         match intent {
             None => return true,
             Some(Intent::Close) => self.cue = Some(Cue::Button),

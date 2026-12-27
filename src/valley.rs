@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub use geography::{LIMIT, SPAWN, WATER_Y, height, in_bounds, water};
+#[cfg(feature = "dev-mcp")]
+pub(crate) use render::VegetationStats;
 pub use render::{ValleyPlugin, fog};
 
 const ACROSS: usize = 10;

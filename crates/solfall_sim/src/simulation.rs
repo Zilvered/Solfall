@@ -1,5 +1,5 @@
 use crate::inventory::Proof;
-use crate::transport::next_key;
+use crate::transport::{Supplies, next_key};
 use crate::*;
 use StationKind::*;
 
@@ -117,6 +117,10 @@ impl Station {
 
 impl Factory {
     pub fn tick(&mut self) {
+        self.tick_with(Supplies::for_tick(&self.links));
+    }
+
+    pub(super) fn tick_with(&mut self, supplies: Supplies) {
         self.ticks += 1;
         for machine in self.stations.values_mut() {
             machine.running = false;
@@ -135,15 +139,15 @@ impl Factory {
                 }
                 ResearchBench | Hearth | FirebrickFurnace => local.push(id),
                 Crusher | Wiremill | ForgeHammer => {
-                    if let Some(b) = self.source(id, LinkKind::Steam) {
+                    if let Some(b) = supplies.source(self, id, LinkKind::Steam) {
                         networks.entry(b).or_default().mechanical.push(id);
                     }
                 }
                 Drill | Bender | Assembler => {
-                    if let Some(t) = self.source(id, LinkKind::Power)
+                    if let Some(t) = supplies.source(self, id, LinkKind::Power)
                         && !self.stations[&t].paused
                         && !self.stations[&t].blocked_vent
-                        && let Some(b) = self.source(t, LinkKind::Steam)
+                        && let Some(b) = supplies.source(self, t, LinkKind::Steam)
                     {
                         networks.entry(b).or_default().electric.push(id);
                     }
@@ -159,15 +163,15 @@ impl Factory {
             self.advance(id, 1);
         }
         for (boiler, jobs) in networks {
-            self.network(boiler, jobs);
+            self.network(boiler, jobs, &supplies);
         }
     }
 
-    fn network(&mut self, boiler: Id, jobs: Demand) {
+    fn network(&mut self, boiler: Id, jobs: Demand, supplies: &Supplies) {
         if self.stations[&boiler].local_fault().is_some() {
             return;
         }
-        if let Some(intake) = self.source(boiler, LinkKind::Water)
+        if let Some(intake) = supplies.source(self, boiler, LinkKind::Water)
             && !self.stations[&intake].paused
             && self.stations[&boiler].water < 4 * LITRE
         {
@@ -175,7 +179,7 @@ impl Factory {
             b.water = (b.water + 10).min(4 * LITRE);
             self.stations.get_mut(&intake).unwrap().activity();
             self.progress.shore_water = true;
-            self.meter(boiler, LinkKind::Water);
+            supplies.meter(self, boiler, LinkKind::Water);
         }
         let b = self.stations.get_mut(&boiler).unwrap();
         if b.water == 0 || (!b.hot() && b.water < 10) {
@@ -221,14 +225,14 @@ impl Factory {
             if !self.supply(boiler, 10) {
                 return;
             }
-            let turbine = self.source(id, LinkKind::Power).unwrap();
+            let turbine = supplies.source(self, id, LinkKind::Power).unwrap();
             let t = self.stations.get_mut(&turbine).unwrap();
             t.activity();
             t.steam_used += 10;
             t.power_used += 32;
             self.stations.get_mut(&id).unwrap().power_used += 32;
-            self.meter(turbine, LinkKind::Steam);
-            self.meter(id, LinkKind::Power);
+            supplies.meter(self, turbine, LinkKind::Steam);
+            supplies.meter(self, id, LinkKind::Power);
             self.advance(id, 1);
             turns.last_electric = id;
             turns.current = (self.stations[&id].work > 0).then_some(id);
@@ -243,7 +247,7 @@ impl Factory {
                     continue;
                 }
                 self.stations.get_mut(&id).unwrap().steam_used += u64::from(n);
-                self.meter(id, LinkKind::Steam);
+                supplies.meter(self, id, LinkKind::Steam);
                 self.advance(id, n);
             }
         }
@@ -513,7 +517,7 @@ impl Factory {
         }
         for kind in [LinkKind::Power, LinkKind::Steam] {
             if s.kind.can_receive(kind) {
-                return match self.source(id, kind) {
+                return match Supplies::Scan.source(self, id, kind) {
                     None => Some(report(
                         NeedsService,
                         format_args!("{} needs {}", s.kind.name(), kind.name()),

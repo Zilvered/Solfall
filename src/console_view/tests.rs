@@ -1,8 +1,8 @@
 //! Controller-level checks using Bevy input edges and the same operator actions as play.
-use super::{ConsoleView, Intent, Tab};
+use super::{ConsoleView, Intent, StationInput, Tab};
 use bevy::prelude::{
     ButtonInput, KeyCode,
-    KeyCode::{Digit2, Digit4, Enter, Equal, Escape, Minus},
+    KeyCode::{Digit1, Digit2, Digit4, Enter, Equal, Escape, Minus},
 };
 use solfall_console::{Action, apply, routing, station};
 use solfall_sim::{Factory, HZ, Id, Item, LinkKind, Recipe, StationKind as K, Study, Tile};
@@ -104,6 +104,104 @@ fn escape_and_removal_close_before_any_stale_commit() {
     assert_eq!(view.input(&f, &hit(Enter)), Some(Intent::Close));
     assert_eq!(view.id(), None);
     assert_eq!(view.input(&f, &hit(Enter)), None);
+}
+
+#[test]
+fn custom_controls_only_dispatch_for_the_open_station_and_current_recipe() {
+    use solfall_console::inventory::{Command as Transfer, Port, Quantity};
+    let mut f = Factory::default();
+    install(&mut f, K::Workbench);
+    let id = install(&mut f, K::Crusher);
+    let other = install(&mut f, K::Crusher);
+    f.inventory.add(Item::RawCopper, 1);
+    let mut view = ConsoleView::default();
+    view.use_custom_station(K::Crusher);
+    view.open(&f, id).unwrap();
+    let port = Port::from(&f.stations[&id]);
+    let request = |action| Some(StationInput::Execute(action, "Load"));
+    for action in [
+        Transfer::CollectAll(Port::from(&f.stations[&other])).into(),
+        Transfer::CollectAll(Port {
+            recipe: Some(Recipe::CoalDust),
+            ..port
+        })
+        .into(),
+        Transfer::AutoFeed(port).into(),
+        station::Command::Pause {
+            id,
+            kind: K::Boiler,
+            paused: true,
+        }
+        .into(),
+        station::Command::Select {
+            id: other,
+            expected: port.recipe,
+            recipe: Recipe::CoalDust,
+        }
+        .into(),
+    ] {
+        assert_eq!(view.station_input(&f, request(action), |_| Ok(())), None);
+        assert!(!view.notice().is_empty());
+    }
+    let load = Transfer::Insert {
+        port,
+        item: Item::RawCopper,
+        quantity: Quantity::One,
+    }
+    .into();
+    let intent = view.station_input(&f, request(load), |_| Ok(()));
+    assert_eq!(intent, Some(Intent::Execute(load)));
+    assert_eq!(view.station_input(&f, request(load), |_| Ok(())), None);
+    submit(&mut view, &mut f, intent);
+    assert_eq!(f.stations[&id].input.get(Item::RawCopper), 1);
+    assert!(f.stations[&other].input.is_empty());
+}
+
+#[test]
+fn custom_station_closes_even_without_input_when_the_station_is_replaced_or_removed() {
+    let mut f = Factory::default();
+    install(&mut f, K::Workbench);
+    let id = install(&mut f, K::Crusher);
+    let mut replacement = Factory::default();
+    install(&mut replacement, K::Workbench);
+    assert_eq!(install(&mut replacement, K::Boiler), id);
+    let mut view = ConsoleView::default();
+    view.use_custom_station(K::Crusher);
+    for changed in [&replacement, &Factory::default()] {
+        view.open(&f, id).unwrap();
+        assert_eq!(
+            view.station_input(changed, None, |_| Ok(())),
+            Some(Intent::Close)
+        );
+        assert!(!view.is_open());
+    }
+}
+
+#[test]
+fn returning_from_custom_station_checks_the_retained_route_before_showing_it() {
+    let mut f = Factory::default();
+    install(&mut f, K::Workbench);
+    let from = install(&mut f, K::Crusher);
+    let to = install(&mut f, K::Crate);
+    f.progress.studies.insert(Study::MaterialHandling);
+    f.inventory.add(Item::Belt, 1);
+    let mut view = ConsoleView::default();
+    view.use_custom_station(K::Crusher);
+    view.open_route(&f, from, to).unwrap();
+    assert_eq!(view.input(&f, &hit(Digit1)), None);
+    assert_eq!(view.custom_station_id(), Some(from));
+    let tab = Some(StationInput::Tab(Tab::Routes));
+    let intent = view.station_input(&f, tab, |route| {
+        assert_eq!(
+            (route.from, route.to, route.kind),
+            (from, to, LinkKind::Belt)
+        );
+        Err("Wall in the way".into())
+    });
+    assert_eq!(intent, None);
+    assert_eq!(view.tab(), Some(Tab::Routes));
+    assert_eq!(view.input(&f, &hit(Enter)), None);
+    assert_eq!(view.notice(), "Wall in the way");
 }
 
 #[test]

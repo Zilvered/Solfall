@@ -183,7 +183,11 @@ pub(super) fn render(
     mut nodes: Query<&mut Node>,
 ) {
     let dirty = std::mem::take(&mut view.dirty);
-    let Some(s) = view.screen.as_ref() else {
+    let Some(s) = view
+        .screen
+        .as_ref()
+        .filter(|_| view.custom_station_id().is_none())
+    else {
         if let Some(root) = canvas.root.take() {
             commands.entity(root).despawn();
             canvas.panel = None;

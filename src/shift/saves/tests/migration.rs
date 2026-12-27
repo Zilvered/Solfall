@@ -59,9 +59,11 @@ fn zero_hunger_and_retired_goods_migrate_only_on_the_loaded_copy() {
         field.works.tick(&mut valley);
     }
     assert!(field.works.factory.stations[&hearth].running);
+    field.pack.layout.reconcile(&field.works.factory.inventory);
     let clean = snapshot(&field, &valley, &site);
     assert!(clean.get("food").is_none() && clean.get("retired_goods").is_none());
     let mut old = clean.clone();
+    old.as_object_mut().unwrap().remove("pack");
     old["food"] = json!(0);
     let pack = &mut old["works"]["factory"]["inventory"];
     pack["Berries"] = json!({"count": 8, "marks": []});
@@ -93,6 +95,38 @@ fn zero_hunger_and_retired_goods_migrate_only_on_the_loaded_copy() {
         app.world().resource::<Field>().message,
         "Loaded Slot 1   ·   Valley 3"
     );
+}
+
+#[test]
+fn retired_slots_keep_other_locks_shortcuts_and_pins_with_or_without_old_stock() {
+    let mut field = Field::default();
+    field.works.factory.inventory.add(Item::Pick, 1);
+    let mut data = snapshot(&field, &Valley::new(2), &Site::default());
+    data["food"] = json!(0);
+    data["pack"] = json!({
+        "slots": ["Berries", null, "Pick", "Roots"],
+        "locked": [0, 2, 3],
+        "auto_sort": true,
+        "shortcuts": ["Roots", "Pick", null, null, null, null, null, null, null, "Berries"],
+        "pinned": "Pick"
+    });
+    for retired in [false, true] {
+        let (dir, mut app) = rig();
+        if retired {
+            data["works"]["factory"]["inventory"]["Berries"] = json!({"count":4, "marks":[]});
+        }
+        seed(&dir, &data);
+        tap(&mut app, F9);
+        let loaded = app.world().resource::<Field>();
+        assert_eq!(loaded.works, field.works);
+        let pack = &loaded.pack.layout;
+        assert_eq!(pack.item(2), Some(Item::Pick));
+        assert!(pack.auto_sort && pack.locked(2));
+        assert!(!pack.locked(0) && !pack.locked(3));
+        assert_eq!(pack.shortcuts[1], Some(Item::Pick));
+        assert_eq!(pack.shortcuts.iter().flatten().count(), 1);
+        assert_eq!(pack.pinned, Some(solfall_sim::Recipe::Pick));
+    }
 }
 
 #[test]

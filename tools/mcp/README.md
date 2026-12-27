@@ -34,9 +34,21 @@ The first run uses low graphics. For graphics changes, also run `node tools/bevy
 
 Each run uses its own directory in `captures/mcp-*`. The yard scenario saves `yard.json` with the executable SHA-256 and checkpoints, a PNG from Bevy, and `test.log`. A failed assertion exits nonzero. Keep these artifacts out of Git. The test checks hidden mode, anti-aliasing, the one-metre jump, sprint timing, reset, camera pan, raw mouse input, diagnostics, pause and held keys on resume. It checks game state with a fixed timestep, so it cannot measure display smoothness or frame rates.
 
+## Advanced graphics
+
+Run `node tools/mcp/graphics.mjs --720` and repeat with `--small` for 1280×720 and 800×500. Omitting both sizes uses 960×540. The script starts in Low, builds a workbench, saws planks and uses virtual keys and in-game touch events to operate the pause menu. It checks the camera, light, shadow maps, valley batches, preview timeout, saved Custom choices, a temporary Low override and a damaged copy. Each restart uses the same executable and a fresh test directory.
+
+Review the files listed in each private `graphics.json`. Check text and buttons on the pause, editor, disabled and confirmation screens. Compare `sun` and `noSun` for a shadow cast by the workbench onto bare ground. Verify the player position and inventory are unchanged after confirmation and production resumes. These checks observe Bevy's requested presentation mode. Frame pacing and monitor synchronization require a separate real-time check.
+
 ## Valley traversal
 
 For a valley check, run `node tools/mcp/valley.mjs 0` and repeat with 1 and 2. Each run checks the nearest copper vein, crosses the mill site, jumps, resets, wades through the shallow ford and reaches the east bank. Compare the start, water and pause screenshots with the recorded positions in `valley.json`.
+
+## Field pack
+
+Run `node tools/mcp/pack.mjs` for an empty start, a pick and hammer, drag and drop, locked and cancelled moves, search, shortcuts, a pinned recipe, sorting and reloading. Repeat with `$env:SOLFALL_MCP_SMALL = "1"` in PowerShell to test the minimum window. Check both private captures for legible counts, wear, locks and recipe costs. The replay checks for unchanged stock after every move and after the hotbar reopens the pack.
+
+The existing `step` request also accepts `pointer: [x, y]` in normalized window coordinates from the top left. Include `left: true` or `right: true` on every held step. Omitting the button releases it at the last position. The hidden test client clears the virtual cursor before the window backend runs.
 
 ## First production and saves
 
@@ -79,6 +91,18 @@ Run `node tools/mcp/steam.mjs` with the development build. It gathers the stock 
 For a short hands-on test, copy only the three `manual-*.sav` files from that run to a new `Playtest/Solfall/saves` folder beside a matching **ordinary** game executable. Leave the normal game saves untouched. In PowerShell 7.4 or newer, run `./tools/mcp/play-workshop.ps1 -Game ./target/prototype/solfall.exe` with the path to that executable. The game keeps progress in this separate profile.
 
 Press F9 to load the operating crusher. Collect with Z, turn to the brick hearth behind you and press E to smelt the crushed ore. Press Z after ten seconds to collect two ingots. For two working hearths press F7 once before loading, or twice for a stocked pack and an empty site.
+
+### Crusher controls
+
+Run the [steam workshop playtest](#steam-workshop-playtest) and replace the example directory below with the test directory it prints. The replay copies that game-generated checkpoint into a new hidden session. Use the test copy only.
+
+~~~powershell
+$env:SOLFALL_CRUSHER_SAVE = "captures/mcp-EXAMPLE/saves/manual-1.sav"
+node tools/mcp/crusher.mjs
+node tools/mcp/crusher.mjs --full-output
+~~~
+
+The short replay loads one ore, checks a rejected recipe change during a batch, pauses, inspects the other tabs and collects two crushed copper exactly once. It also checks keyboard and pointer transfers, an invalid drop, Shift-click, a disconnected pipe and saving with a held stack. Repeat with `$env:SOLFALL_MCP_SMALL = "1"` to inspect the layout at 800×500. The longer check lets 64 crushed copper accumulate, verifies that no additional ore is spent while output is blocked, then collects and confirms the machine restarts.
 
 ## First Shift progression
 

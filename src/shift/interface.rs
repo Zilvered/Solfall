@@ -6,20 +6,16 @@ use solfall::{gather_hint::GatherHint, preferences::key_label};
 
 const AMBER: Color = Color::srgb_u8(248, 185, 105);
 const OFF_WHITE: Color = Color::srgb_u8(244, 242, 230);
-const MUTED: Color = Color::srgb_u8(178, 201, 197);
 const DARK: Color = Color::srgba_u8(14, 26, 30, 240);
 const PANEL: Color = Color::srgb_u8(34, 54, 57);
 
 #[derive(Component)]
-pub(super) struct Craft(Recipe);
+pub(super) struct Craft(pub(super) Recipe);
 #[derive(Component, Clone, Copy)]
 pub(super) enum FieldText {
     Step,
     Activity,
-    Contents,
-    Supplies,
-    Notice,
-    Cost(Recipe),
+    Pinned,
 }
 #[derive(Component)]
 pub(super) enum Group {
@@ -31,7 +27,7 @@ pub(super) enum Group {
 pub(super) fn setup(
     mut commands: Commands,
     fonts: Res<Fonts>,
-    mut images: Option<ResMut<Assets<Image>>>,
+    images: Option<ResMut<Assets<Image>>>,
 ) {
     let row = |gap: f32| Node {
         column_gap: Px(gap),
@@ -69,6 +65,7 @@ pub(super) fn setup(
                 .with_children(|p| {
                     p.spawn(fonts.label("THE FIRST SHIFT", 16., true, AMBER));
                     p.spawn((FieldText::Step, fonts.label("", 22., true, OFF_WHITE)));
+                    p.spawn((FieldText::Pinned, fonts.label("", 18., true, AMBER)));
                 });
             frame
                 .spawn((
@@ -118,109 +115,7 @@ pub(super) fn setup(
                 fonts.label("", 21., true, AMBER),
             ));
         });
-    commands
-        .spawn((
-            Group::Pack,
-            Node {
-                display: Display::None,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..screen
-            },
-            BackgroundColor(Color::srgba_u8(7, 16, 18, 125)),
-        ))
-        .with_children(|frame| {
-            frame
-                .spawn((
-                    Node {
-                        width: Px(866.),
-                        padding: UiRect::all(Px(34.)),
-                        border: UiRect::top(Px(4.)),
-                        ..col(22.)
-                    },
-                    BorderColor(AMBER),
-                    BackgroundColor(DARK),
-                ))
-                .with_children(|p| {
-                    p.spawn((Node {
-                        width: Percent(100.),
-                        justify_content: JustifyContent::SpaceBetween,
-                        ..row(0.)
-                    },))
-                        .with_children(|head| {
-                            head.spawn(fonts.label("Field pack", 36., true, OFF_WHITE));
-                            head.spawn(fonts.label("Tab    Close", 20., true, MUTED));
-                        });
-                    p.spawn(Node {
-                        column_gap: Px(32.),
-                        ..default()
-                    })
-                    .with_children(|body| {
-                        body.spawn(Node {
-                            width: Px(342.),
-                            ..col(14.)
-                        })
-                        .with_children(|left| {
-                            left.spawn(fonts.label("CARRIED", 17., true, AMBER));
-                            left.spawn((
-                                FieldText::Contents,
-                                fonts.label("", 21., false, OFF_WHITE),
-                            ));
-                        });
-                        body.spawn(Node {
-                            width: Px(416.),
-                            ..col(14.)
-                        })
-                        .with_children(|right| {
-                            right.spawn(fonts.label("HAND TOOLS", 17., true, AMBER));
-                            for (recipe, label) in [
-                                (Recipe::Pick, "1     Make stone pick"),
-                                (Recipe::Hammer, "2     Make wooden hammer"),
-                            ] {
-                                right
-                                    .spawn((
-                                        Button,
-                                        Craft(recipe),
-                                        Node {
-                                            width: Percent(100.),
-                                            padding: UiRect::all(Px(18.)),
-                                            ..col(6.)
-                                        },
-                                        BackgroundColor(PANEL),
-                                    ))
-                                    .with_children(|button| {
-                                        if let Some(images) = &mut images {
-                                            let item = recipe.output().0;
-                                            let icon = solfall::pictograms::icon(item);
-                                            let handle = images.add(icon);
-                                            button.spawn((
-                                                Node {
-                                                    position_type: PositionType::Absolute,
-                                                    right: Px(18.),
-                                                    top: Px(14.),
-                                                    width: Px(32.),
-                                                    height: Px(32.),
-                                                    ..default()
-                                                },
-                                                BackgroundColor(DARK),
-                                                ImageNode::new(handle)
-                                                    .with_mode(NodeImageMode::Stretch),
-                                                bevy::ui::FocusPolicy::Pass,
-                                            ));
-                                        }
-                                        button.spawn(fonts.label(label, 23., true, OFF_WHITE));
-                                        button.spawn((
-                                            FieldText::Cost(recipe),
-                                            fonts.label("", 19., false, MUTED),
-                                        ));
-                                    });
-                            }
-                            right.spawn((FieldText::Supplies, fonts.label("", 20., false, MUTED)));
-                        });
-                    });
-                    p.spawn((FieldText::Notice, fonts.label("", 20., true, AMBER)));
-                });
-        });
+    pack::setup(&mut commands, &fonts, images);
 }
 
 pub(super) fn clicks(
@@ -430,9 +325,10 @@ pub(super) fn refresh(
     mut fields: Query<(&FieldText, &mut Text)>,
     mut last: Local<Option<(u64, bool, bool)>>,
 ) {
+    let show_pack = session.pack || console.custom_station_id().is_some();
     let stamp = (
         f.revision,
-        session.pack,
+        show_pack,
         session.paused || console.is_open() || guide.open,
     );
     if *last == Some(stamp) {
@@ -452,11 +348,10 @@ pub(super) fn refresh(
     for (kind, mut panel) in &mut panels {
         let show = !session.paused
             && !guide.open
-            && !console.is_open()
             && match kind {
-                Group::Hud => !session.pack,
-                Group::Pack => session.pack,
-                Group::Toast => !session.pack && !f.message.is_empty(),
+                Group::Hud => !session.pack && !console.is_open(),
+                Group::Pack => show_pack,
+                Group::Toast => !session.pack && !console.is_open() && !f.message.is_empty(),
             };
         if matches!(kind, Group::Toast) {
             // Leave the station plate clear of save and placement messages.
@@ -468,63 +363,11 @@ pub(super) fn refresh(
         }
         panel.display = if show { Display::Flex } else { Display::None };
     }
-    let bag = &f.works.factory.inventory;
     for (field, mut text) in &mut fields {
         let value = match field {
-            FieldText::Cost(recipe) => {
-                let missing = recipe
-                    .inputs()
-                    .iter()
-                    .filter_map(|&(item, n)| {
-                        let left = n.saturating_sub(bag.get(item));
-                        (left > 0).then(|| format!("{} {}", left, item.name().to_lowercase()))
-                    })
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                if missing.is_empty() {
-                    let uses = recipe
-                        .inputs()
-                        .iter()
-                        .map(|&(item, n)| format!("{} {}", n, item.name().to_lowercase()))
-                        .collect::<Vec<_>>()
-                        .join("   /   ");
-                    format!("Ready     ·     {uses}")
-                } else {
-                    format!("Missing    {missing}")
-                }
-            }
+            FieldText::Pinned => pack::pinned(&f),
             FieldText::Step => objective(&f),
             FieldText::Activity => f.message.clone(),
-            FieldText::Supplies => {
-                if bag.get(Item::Pick) > 0 {
-                    format!("Pick    {} / {PICK_USES} uses left", PICK_USES - f.wear)
-                } else {
-                    "A pick lasts for 192 units of ore or rock.".into()
-                }
-            }
-            FieldText::Notice => {
-                if f.message.is_empty() {
-                    "F6    Save     F7    Slot     F9    Load".into()
-                } else {
-                    f.message.clone()
-                }
-            }
-            FieldText::Contents if bag.is_empty() => "Empty".into(),
-            FieldText::Contents => {
-                let pages = bag.iter().count().div_ceil(PAGE_SIZE);
-                let page = f.page.min(pages.saturating_sub(1));
-                let mut content = bag
-                    .iter()
-                    .skip(page * PAGE_SIZE)
-                    .take(PAGE_SIZE)
-                    .map(|(item, n)| format!("{n:>3}     {}", item.name()))
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                if pages > 1 {
-                    content.push_str(&format!("\n[  ]     Page {} / {pages}", page + 1));
-                }
-                content
-            }
         };
         if text.0 != value {
             text.0 = value;

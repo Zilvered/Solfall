@@ -8,6 +8,7 @@ use super::{
 };
 use bevy::{
     ecs::system::SystemParam,
+    pbr::NotShadowCaster,
     prelude::*,
     render::{mesh::MeshAabb, primitives::Aabb},
 };
@@ -85,15 +86,13 @@ impl Painter<'_, '_> {
         mesh: &BoundedMesh,
         material: &Handle<StandardMaterial>,
         t: Transform,
-    ) -> Entity {
-        self.commands
-            .spawn((
-                Mesh3d(mesh.handle.clone()),
-                MeshMaterial3d(material.clone()),
-                mesh.bounds,
-                t,
-            ))
-            .id()
+    ) -> EntityCommands<'_> {
+        self.commands.spawn((
+            Mesh3d(mesh.handle.clone()),
+            MeshMaterial3d(material.clone()),
+            mesh.bounds,
+            t,
+        ))
     }
 
     fn update(&mut self, e: Entity, t: Transform) {
@@ -172,16 +171,18 @@ impl Placed {
             .iter()
             .map(|(motion, mesh)| {
                 let world = pose(p).mul_transform(motion.offset(state));
-                (*motion, brush.spawn(mesh, material, world))
+                let entity = brush
+                    .spawn(mesh, material, world)
+                    .insert_if(NotShadowCaster, || ghost)
+                    .id();
+                (*motion, entity)
             })
             .collect();
         let shadow = (!ghost).then(|| {
-            let entity = brush.spawn(&palette.contact, &palette.shadow, contact(p));
             brush
-                .commands
-                .entity(entity)
-                .insert(bevy::pbr::NotShadowCaster);
-            entity
+                .spawn(&palette.contact, &palette.shadow, contact(p))
+                .insert(NotShadowCaster)
+                .id()
         });
         Self {
             pose: p,
@@ -231,7 +232,10 @@ impl Connected {
         let material = palette.select(ghost);
         let mut add = |shape: geometry::Shape| {
             let mesh = brush.upload(shape.mesh(crate::yard::SUN.normalize(), ghost.is_some()));
-            brush.spawn(&mesh, material, Transform::IDENTITY)
+            brush
+                .spawn(&mesh, material, Transform::IDENTITY)
+                .insert_if(NotShadowCaster, || ghost.is_some())
+                .id()
         };
         let frame = add(line.frame);
         let treads = line
@@ -290,7 +294,9 @@ impl Connected {
                     let mesh = lib.parcels.entry(item).or_insert_with(|| {
                         brush.upload(links::parcel(item).mesh(crate::yard::SUN.normalize(), false))
                     });
-                    let e = brush.spawn(mesh, &lib.palette.as_ref().unwrap().body, t);
+                    let e = brush
+                        .spawn(mesh, &lib.palette.as_ref().unwrap().body, t)
+                        .id();
                     if let Some((_, prev)) = slot {
                         brush.remove(prev);
                         self.cargo[drawn] = (item, e);

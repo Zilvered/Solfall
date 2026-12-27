@@ -6,6 +6,8 @@ use serde::{
 };
 use std::{fmt, io};
 
+pub mod video;
+
 // One declaration keeps the menu order, input lookup and default keys aligned.
 macro_rules! actions {
     ($($action:ident => $key:ident),+ $(,)?) => {
@@ -123,6 +125,8 @@ pub struct Settings {
     pub toggle_sprint: bool,
     pub low_graphics: bool,
     pub vsync: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub graphics: Option<video::Video>,
     pub fullscreen: bool,
     pub width: u32,
     pub height: u32,
@@ -145,6 +149,7 @@ impl Default for Settings {
             toggle_sprint: false,
             low_graphics: false,
             vsync: true,
+            graphics: None,
             fullscreen: false,
             width: 1280,
             height: 720,
@@ -203,6 +208,11 @@ impl Settings {
         let defaults = Self::default();
         self.fov = bounded(self.fov, 50., 95., defaults.fov);
         self.sensitivity = bounded(self.sensitivity, 0.03, 0.40, defaults.sensitivity);
+        if let Some(graphics) = &mut self.graphics {
+            graphics.normalize();
+            self.vsync = graphics.vsync;
+            self.low_graphics = !graphics.hdr && graphics.aa == video::Aa::Off;
+        }
         self.width = self.width.clamp(800, 7680);
         self.height = self.height.clamp(500, 4320);
         self.ui_scale = bounded(self.ui_scale, 0.75, 2., defaults.ui_scale);

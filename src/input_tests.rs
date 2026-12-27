@@ -3,12 +3,13 @@
 use super::*;
 use bevy::window::WindowFocused;
 
-fn rig() -> (App, Entity) {
+pub(crate) fn rig() -> (App, Entity) {
     let mut app = App::new();
     let mut t = Time::<Real>::default();
     t.advance_by(std::time::Duration::from_millis(17));
     app.insert_resource(t)
         .init_resource::<Graphics>()
+        .init_resource::<graphics::Panel>()
         .init_resource::<Player>()
         .init_resource::<Session>()
         .init_resource::<ButtonInput<KeyCode>>()
@@ -16,9 +17,18 @@ fn rig() -> (App, Entity) {
         .insert_resource(Walls(vec![]))
         .add_event::<WindowFocused>()
         .add_systems(Startup, (setup, hud::setup))
+        .add_systems(PostStartup, graphics::menu::setup)
         .add_systems(
             Update,
-            (hud::buttons, controls, camera, hud::refresh).chain(),
+            (
+                hud::buttons,
+                controls,
+                graphics::interact,
+                camera,
+                hud::refresh,
+                graphics::menu::paint,
+            )
+                .chain(),
         );
     let w = app
         .world_mut()
@@ -31,7 +41,7 @@ fn rig() -> (App, Entity) {
     app.update();
     (app, w)
 }
-fn tap(app: &mut App, key: KeyCode) {
+pub(crate) fn tap(app: &mut App, key: KeyCode) {
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
         .press(key);
@@ -40,7 +50,7 @@ fn tap(app: &mut App, key: KeyCode) {
         .resource_mut::<ButtonInput<KeyCode>>()
         .reset(key);
 }
-fn click(app: &mut App, action: fn(&hud::Action) -> bool) {
+pub(crate) fn click(app: &mut App, action: fn(&hud::Action) -> bool) {
     let w = app.world_mut();
     let mut buttons = w.query::<(&hud::Action, &mut Interaction)>();
     let (_, mut interaction) = buttons.iter_mut(w).find(|(a, _)| action(a)).unwrap();
@@ -52,7 +62,7 @@ fn click(app: &mut App, action: fn(&hud::Action) -> bool) {
 fn camera_uses_four_samples_unless_low_graphics_is_requested() {
     for (graphics, expected) in [
         (Graphics::default(), Msaa::Sample4),
-        (Graphics { low: true }, Msaa::Off),
+        (Graphics::for_launch(true), Msaa::Off),
     ] {
         let mut app = App::new();
         app.insert_resource(graphics).add_systems(Startup, setup);

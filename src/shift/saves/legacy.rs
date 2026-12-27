@@ -83,6 +83,20 @@ fn strip(stock: &mut Value, limit: u32) -> Result<bool> {
     Ok(changed)
 }
 
+/// A shortcut or a locked location can outlive the last item in the pack.
+/// Keep unrelated references and positions even when there is no old stock.
+pub(super) fn clear_retired_slots(layout: &mut Value) {
+    for key in ["slots", "shortcuts"] {
+        if let Some(items) = layout.get_mut(key).and_then(Value::as_array_mut) {
+            for item in items {
+                if food(item) {
+                    *item = Value::Null;
+                }
+            }
+        }
+    }
+}
+
 fn food(item: &Value) -> bool {
     matches!(item.as_str(), Some("Berries" | "Roots"))
 }
