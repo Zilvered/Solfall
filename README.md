@@ -44,7 +44,7 @@ Gather at least 4 wood and 8 stone in addition to the pick materials. Mine the g
 | Machines | [ and ] select a product. Aim a boiler or firebrick furnace preview at an existing hearth to retrofit it. Q dismantles a station and returns materials. |
 | Storage | [ and ] select a carried item. E stores it and Z takes the output. |
 | Connections | X selects or changes the source. Aim at a destination, use [ and ] to change service, then E to connect or Q to recover. Hold Shift with E or Q to keep the source. Escape cancels. |
-| Research bench | E inserts samples. [ and ] select a study. V starts it. Once all studies finish, V starts the coil order and later reads the trace. |
+| Research bench | E inserts samples. [ and ] select a study. V starts it. Once all studies finish, V starts the coil order and later records a reading without opening the panel. |
 | Pack | Tab opens and closes it. Use [ and ] to page through large inventories. |
 
 To build a row of tin hearths, select the tin recipe on one hearth. Aim at it and press T. Use Shift+E on each clear site and E for the last one. Each machine has its own supply, job progress and connections. Changing machine type drops the copied recipe. To retrofit a hearth, start with B. A retrofit always closes the tool.
@@ -61,6 +61,8 @@ Click a button or use ↑ and ↓ to pick a row, ← and → to choose an action
 * **2 Inventory** moves one, half or as many items as fit. Hold Shift and drag across compatible stacks to load them. Crates leave picks, pails and water in the pack. Boilers accept water.
 * **3 Routes** shows connected equipment and cargo in transit. Press R here to choose a destination, aim at it and press F to inspect the route before connecting.
 * **4 Research** and **5 Order** appear at the research bench. Check the sample wells, start or cancel a study, inspect the delivery record and take the solar reading here.
+
+To watch the instrument, aim at the research bench and press **F** then **5**. Select the first row and press **Enter** to start the order. When the bench shows six coils received and four line records, choose **Read trace** and keep the panel open for four seconds. Use **Read again** to replay the reading without spending more coils.
 
 ### Build a workshop
 

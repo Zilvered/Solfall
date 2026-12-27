@@ -30,7 +30,9 @@ Include [Advanced Graphics](../design/09-technology.md#advanced-graphics) in thi
 
 The optional [field guide](../README.md#field-guide) follows live supplies and nearby resources from the first hand tool through steam crushing. A tracked destination adds a heading and distance to the valley HUD.
 
-[The Workshop Yard](prototype-0.0.1.md) remains the movement and rendering test scene. The [river valley](../README.md#run-the-game) has three resource layouts, an empty starting pack, hand tools and a working [first workshop](../README.md#first-workshop). Use [local saves](../README.md#saving-a-shift) to continue. The live opening test reaches steam crushing and research. The [electric plate replay](../tools/mcp/README.md#first-shift-progression) continues from a workshop with 32 steel. [Workshop construction](../README.md#build-a-workshop) includes walkable decks, stairs, doors and support checks. Live tests cover dismantling, refunds and restoring a raised machine beside a stair. The full six-coil order still needs a complete in-game playthrough.
+[The Workshop Yard](prototype-0.0.1.md) remains the movement and rendering test scene. The [river valley](../README.md#run-the-game) has three resource layouts, an empty starting pack, hand tools and a working [first workshop](../README.md#first-workshop). Use [local saves](../README.md#saving-a-shift) to continue. [Workshop construction](../README.md#build-a-workshop) includes walkable decks, stairs, doors and support checks. Live tests cover dismantling, refunds and restoring a raised machine beside a stair.
+
+The [First Shift replay](../tools/mcp/README.md#first-shift-progression) now runs from an empty pack through the first solar reading on layout 0. One drill moves between copper and iron. A wiremill and a plate crate feed the assembler by belt. The game restarts at five deliveries, accepts the sixth coil and restores the completed order for a second reading.
 
 ## Primitive Industry opening
 

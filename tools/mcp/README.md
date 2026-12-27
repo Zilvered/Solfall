@@ -92,6 +92,13 @@ Use [progress.mjs](progress.mjs) with the hidden low-graphics client. Each comma
 | `node tools/mcp/progress.mjs supplies <electrical.sav>` | Return to the workshop with furnace materials and save `supplies.sav`. |
 | `node tools/mcp/progress.mjs steel <supplies.sav>` | Run six hearths in parallel. Inspect the first ingot in `first-steel.sav`, three active furnaces in `furnaces.sav` and 32 collected steel in `steel.sav`. |
 | `node tools/mcp/progress.mjs plate <steel.sav>` | Connect river water, run the hammer and wiremill and save `components.sav`. Power an LV bender, collect the first electric plate and reload `electric.sav` after dismantling the bender. |
+| `node tools/mcp/progress.mjs samples <electric.sav>` | Make 12 mechanical samples and 12 electrical samples. Check both pack pages and save `samples.sav`. |
+| `node tools/mcp/progress.mjs automation <samples.sav>` | Complete Material Handling, Powered Extraction and Automated Assembly. Accept the order at 0/6 and save `automation.sav`. |
+| `node tools/mcp/progress.mjs stock <automation.sav>` | Smelt copper while the furnace makes steel. Check for 12 copper ingots, 8 steel and 2 spare iron in `stock.sav`. |
+| `node tools/mcp/progress.mjs tooling <stock.sav>` | Forge rods, press plates and reclaim the bender’s parts. Make a drill head and eight belt sections, then save `tooling.sav`. |
+| `node tools/mcp/progress.mjs extraction <tooling.sav>` | Move one LV drill from copper to iron. At each seam, belt one ore into a hearth and recover the equipment. Save `extraction.sav`. |
+| `node tools/mcp/progress.mjs coils <extraction.sav>` | Feed the LV assembler by belt from a crate of steel plates and a running copper wiremill. Save `five.sav` when the research bench receives its fifth coil. |
+| `node tools/mcp/progress.mjs trace <five.sav>` | Count the sixth coil only when it reaches the bench. Read the trace, reload `complete.sav` and read it again. |
 | `node tools/mcp/progress.mjs water <electrical.sav>` | Take a separate branch from the same four-study checkpoint. Connect the shore intake to the boiler, check the flow and save `water.sav`. |
 
 Replace each placeholder with the quoted path printed by the preceding stage. Look in that run’s `captures/mcp-*` directory for screenshots and `progress.json` with the executable hash and final state. Long stages run thousands of frames. The game handles all gathering, production and research at the normal simulation rate.
