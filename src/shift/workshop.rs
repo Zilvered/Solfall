@@ -79,7 +79,7 @@ fn storable(bag: &Inventory) -> impl Iterator<Item = (Item, u32)> {
         .filter(|(i, _)| i.durability() == 0 && !matches!(i, Item::Water | Item::Pail))
 }
 
-fn order_ready(f: &solfall_sim::Factory) -> bool {
+pub(super) fn order_ready(f: &solfall_sim::Factory) -> bool {
     // Both end studies have the same prerequisite. Neither order may strand the other.
     Study::ALL.iter().all(|&s| f.progress.researched(s))
 }

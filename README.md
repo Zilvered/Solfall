@@ -36,7 +36,7 @@ Use WASD to walk, Shift to sprint, Space to jump and the mouse to look around. R
 
 The valley plays footsteps, gathering and construction sounds. Listen for a finished batch or study and the nearest working steam machine. Effects start at 50% master volume. The separate **Footsteps** slider in the Escape menu starts at 20%. Drag to the far left to mute steps. The setting follows the local profile across worlds. Pass `--mute` to launch without opening an audio device. Automated checks and camera tours stay silent.
 
-The default is `--valley=0`. Use 1 or 2 for different ore locations on the same 1 km² terrain. Aim at a fallen branch, loose stone or tall grass. **Hold left-click** to gather. **C** also works. Press **V**, then **1** on the Hand tools page to make a stone pick using three stone, two wood and one fiber. A newly crafted gathering tool selects a free hotbar slot when possible. Select it before mining a seam. Sprinting and gathering require no food.
+The default is `--valley=0`. Use 1 or 2 for different ore locations on the same 1 km² terrain. Aim at a fallen branch, loose stone or tall grass. **Hold left-click** to gather. **C** also works. Press **V**, **H** for Hand tools, then **1** to make a stone pick using three stone, two wood and one fiber. A newly crafted gathering tool selects a free hotbar slot when possible. Select it before mining a seam. Sprinting and gathering require no food.
 
 For a private test run, `cargo run --locked --profile prototype --features playtest-tools` adds **G** to gather up to 64 at once. Leave this feature off when sharing a playtest. Machine loading and the graphics menu keep their own G controls in all builds.
 

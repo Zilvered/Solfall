@@ -50,12 +50,23 @@ pub(super) fn instructions(kind: StationKind) -> &'static str {
             "Drag a stack here to store it   /   Click a stored item to take one   /   Store matching fills existing stacks"
         }
         StationKind::ResearchBench => {
-            "Load samples, then open Research to choose a study or return samples"
+            "Research   View studies or return samples    /    Order   Check deliveries and take a reading"
         }
         _ => {
             "Click an input to add one   /   Shift-click to fill   /   Right-click output for one or click to collect all"
         }
     }
+}
+
+// The adjacent materials list keeps the full study names. Short well labels
+// leave enough room for the count at the smallest supported UI scale.
+fn port_stock(item: Item, count: u32) -> String {
+    let label = match item {
+        Item::RedSample => "Red sample",
+        Item::GreenSample => "Green sample",
+        _ => item.name(),
+    };
+    format!("{label} × {count}")
 }
 
 impl Readout {
@@ -111,28 +122,31 @@ impl Readout {
                 ),
                 None if m.kind == ResearchBench => (
                     format!(
-                        "{} studies complete",
-                        f.works.factory.progress.studies.len()
+                        "Studies complete   {} / {}",
+                        f.works.factory.progress.studies.len(),
+                        solfall_sim::Study::ALL.len()
                     ),
                     CREAM,
                 ),
                 None => (
-                    format!("{} items    ·    {} types", m.output_total, m.slots.len()),
+                    format!(
+                        "Items   {}    ·    Types   {}",
+                        m.output_total,
+                        m.slots.len()
+                    ),
                     CREAM,
                 ),
             },
             Port(Action::Collect) => (
-                m.output.map_or_else(
-                    || "Empty".into(),
-                    |k| format!("{} × {}", k.name(), m.output_count),
-                ),
+                m.output
+                    .map_or_else(|| "Empty".into(), |k| port_stock(k, m.output_count)),
                 CREAM,
             ),
             Port(action) => {
                 let title = match p.input_item(action) {
                     Some(Item::Water) => format!("Water   {:.2} L", s.water_litres()),
                     Some(k) if m.kind == Crate => k.name().to_owned(),
-                    Some(k) => format!("{} × {}", k.name(), s.input.get(k)),
+                    Some(k) => port_stock(k, s.input.get(k)),
                     None => "From pack".into(),
                 };
                 (title, CREAM)
@@ -169,6 +183,8 @@ impl Readout {
                         progress.coils,
                         solfall_sim::ORDER_SIZE
                     )
+                } else if crate::shift::workshop::order_ready(&f.works.factory) {
+                    "Open Order to begin deliveries".into()
                 } else {
                     "Choose a study in Research".into()
                 };
@@ -572,4 +588,31 @@ pub(super) fn supplies(p: &mut ChildSpawnerCommands, fonts: &Fonts) {
                 control(p, fonts, Action::Order, "5    Order", 139., None);
             });
     });
+}
+
+#[test]
+fn completed_research_points_to_the_order_and_keeps_well_counts_compact() {
+    use solfall_sim::{Study, Tile};
+    let mut field = Field::default();
+    let f = &mut field.works.factory;
+    for (x, kind) in [StationKind::Workbench, StationKind::ResearchBench]
+        .into_iter()
+        .enumerate()
+    {
+        for &(item, count) in kind.cost() {
+            f.inventory.add(item, count);
+        }
+        let id = f.place(kind, Tile::new(x as i32, 0, 0)).unwrap();
+        field.pack.machine = crate::shift::pack::machine::Snapshot::read(f, id);
+    }
+    assert_eq!(Readout::Status.text(&field).0, "Choose a study in Research");
+    field.works.factory.progress.studies.extend(Study::ALL);
+    assert_eq!(
+        Readout::Status.text(&field).0,
+        "Open Order to begin deliveries"
+    );
+    field.works.factory.progress.order_active = true;
+    assert!(Readout::Status.text(&field).0.contains("Instrument coils"));
+    assert_eq!(port_stock(Item::RedSample, 64), "Red sample × 64");
+    assert_eq!(port_stock(Item::GreenSample, 64), "Green sample × 64");
 }

@@ -45,7 +45,7 @@ fn pick(field: &Field) -> Entry {
             Some((Item::Wood, n)) => format!("Gather {n} more wood from fallen branches."),
             Some((Item::Stone, n)) => format!("Gather {n} more stone from loose rocks."),
             Some((_, n)) => format!("Gather {n} more fiber from tall grass."),
-            None => "Press V for Crafting, then 1 for a stone pick.".into(),
+            None => "Press V for Crafting, H for hand tools, then 1 for a stone pick.".into(),
         }
     };
     let mut targets = Vec::new();
@@ -698,7 +698,7 @@ pub(super) fn instruction(field: &Field) -> Option<Instruction> {
     let index = goal(field, &list);
     let mut step = list.swap_remove(index);
     if index == 0 && missing(&step.costs).is_none() {
-        step.action = "V then 1 · Craft your stone pick".into();
+        step.action = "V then H then 1 · Craft your stone pick".into();
     } else if let Some(Resource(item)) = step.targets.first().copied()
         && needs_pick(item)
         && !matches!(field.pack.layout.held(), Some(Item::Pick | Item::IronPick))
@@ -892,7 +892,7 @@ mod tests {
         }
         assert_eq!(
             next(&field).action,
-            "Press V for Crafting, then 1 for a stone pick."
+            "Press V for Crafting, H for hand tools, then 1 for a stone pick."
         );
         field.works.factory.craft(Recipe::Pick, 1).unwrap();
         assert_eq!(next(&field).title, "Workbench");
