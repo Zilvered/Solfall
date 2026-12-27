@@ -1,4 +1,4 @@
-//! Standalone offline console launcher. The game writes one result per process.
+//! Standalone console launcher. The game writes one result per process.
 use serde_json::{Value, json};
 use std::{
     env, fs,
@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const BUILD: &str = "utility-routing-1";
+const BUILD: &str = "powered-v3";
 const STAGES: [(&str, u64); 6] = [
     ("valley", 30),
     ("workshop", 30),
@@ -72,7 +72,7 @@ mod windows {
             $cpu=Get-CimInstance Win32_Processor | Select-Object -First 1
             $os=Get-CimInstance Win32_OperatingSystem
             $gpu=@(Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name })
-            @{cpu=$cpu.Name; graphics_adapters=$gpu; ram_gib=[math]::Round($os.TotalVisibleMemorySize/1MB,1); windows_build=$os.BuildNumber} | ConvertTo-Json -Compress
+            @{run_id=[guid]::NewGuid().ToString("N");cpu=$cpu.Name.Trim(); graphics_adapters=$gpu; ram_gib=[math]::Round($os.TotalVisibleMemorySize/1MB,1); windows_build=$os.BuildNumber} | ConvertTo-Json -Compress
         "#;
         let mut child = Command::new(ps)
             .creation_flags(0x08000000)
@@ -307,6 +307,78 @@ fn save(dir: &Path, report: &Value) -> io::Result<()> {
     Ok(())
 }
 
+// Only reports completed by this process may reach the preview.
+// Explicit fields keep local diagnostics and future additions out of submissions.
+fn submission(report: &Value) -> Option<Value> {
+    if report["status"] != "complete"
+        || report["display"] != "native fullscreen"
+        || report["build"] != BUILD
+        || report["route"] != "powered-v1"
+    {
+        return None;
+    }
+    let stages = match report["mode"].as_str()? {
+        "quick" => &STAGES[2..3],
+        "full" => &STAGES[..5],
+        "extreme" => &STAGES[..],
+        _ => return None,
+    };
+    let rows = report["results"].as_array()?;
+    if rows.len() != stages.len() {
+        return None;
+    }
+    let hw = &report["hardware"];
+    let id = hw["run_id"].as_str()?;
+    if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut results = Vec::new();
+    for (row, &(stage, duration)) in rows.iter().zip(stages) {
+        if row["status"] != "verified" || row["verified"] != true {
+            return None;
+        }
+        let mut clean = validate(row, stage, duration)?;
+        let fields = clean.as_object_mut()?;
+        for k in ["verified", "warmup_seconds", "unit_name"] {
+            fields.remove(k);
+        }
+        clean["peak_working_set_mib"] = json!(row["peak_working_set_mib"].as_f64());
+        results.push(clean);
+    }
+    Some(
+        json!({"id":id, "build":BUILD, "route":"powered-v1","graphics":"low",
+        "vsync":"AutoNoVsync","mode":report["mode"],"results":results,
+        "hardware":{"cpu":hw["cpu"].as_str()?,"windows_build":hw["windows_build"].as_str()?,
+            "ram_gib":hw["ram_gib"].as_f64()?,
+            "graphics_adapters":hw["graphics_adapters"].as_array()?.iter().map(Value::as_str).collect::<Option<Vec<_>>>()?}}),
+    )
+}
+
+#[cfg(windows)]
+fn offer_submission(report: &Value) -> io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    let Some(clean) = submission(report) else {
+        return Ok(());
+    };
+    let script = include_str!("submission.ps1");
+    let path = PathBuf::from(
+        env::var_os("SystemRoot").ok_or_else(|| io::Error::other("Missing Windows path"))?,
+    )
+    .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+    let mut child = Command::new(path)
+        .creation_flags(0x08000000)
+        .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", script])
+        .stdin(Stdio::piped())
+        .spawn()?;
+    let result = serde_json::to_writer_pretty(child.stdin.take().unwrap(), &clean);
+    let status = child.wait()?;
+    result?;
+    if !status.success() {
+        return Err(io::Error::other("Submission dialog unavailable"));
+    }
+    Ok(())
+}
+
 fn main() -> io::Result<()> {
     let hidden = env::args_os().any(|s| s == "--hidden-test");
     let current = env::current_exe()?;
@@ -322,7 +394,7 @@ fn main() -> io::Result<()> {
         "hidden-test"
     } else {
         println!(
-            "Solfall benchmark | powered-v1 | {BUILD} | Native fullscreen\nClose other demanding apps. Leave the game visible. Escape stops the benchmark.\nResults stay on this PC. Review the reports before sharing."
+            "Solfall benchmark | powered-v1 | {BUILD} | Native fullscreen\nClose other demanding apps. Leave the game visible. Escape stops the benchmark.\nResults are saved locally. Sending a report is optional."
         );
         if env::args_os().any(|s| s == "--quick") {
             "quick"
@@ -395,6 +467,10 @@ fn main() -> io::Result<()> {
             ));
         }
     }
+    #[cfg(windows)]
+    if !hidden && let Err(error) = offer_submission(&report) {
+        eprintln!("Results saved locally. Could not open sharing dialog. {error}");
+    }
     Ok(())
 }
 
@@ -439,5 +515,27 @@ mod tests {
         assert!(text.contains(BUILD));
         assert!(text.contains("partial") && text.contains("stopped"));
         assert!(!text.contains("Engine updates/s"));
+    }
+    #[test]
+    fn submission_requires_a_verified_visible_run_and_excludes_local_fields() {
+        let mut report = json!({"build":BUILD,"route":"powered-v1","display":"native fullscreen","mode":"quick","status":"complete","local_time":"private",
+            "hardware":{"run_id":"ab".repeat(16),"cpu":"Intel CPU @ 3.60GHz","ram_gib":8,"windows_build":"22631","graphics_adapters":["Integrated"],"serial":"private"},
+            "results":[{"stage":"50","width":1280,"height":720,"seconds":30,"warmup_seconds":4,"verified":true,"status":"verified","active_machines":50,"ticks":600,"units":30,"unit_name":"coils","engine_fps":50,"low_1_fps":20,"worst_ms":60,"steps_per_second":20,"log":"private"}]});
+        let body = submission(&report).unwrap();
+        assert!(!body.to_string().contains("private"));
+        assert_eq!(body["results"][0]["units"], 30);
+        assert_eq!(body, submission(&report).unwrap());
+        for (key, value) in [
+            ("display", "hidden"),
+            ("status", "partial"),
+            ("mode", "hidden-test"),
+            ("mode", "full"),
+        ] {
+            let mut bad = report.clone();
+            bad[key] = json!(value);
+            assert!(submission(&bad).is_none());
+        }
+        report["results"][0]["units"] = json!(29);
+        assert!(submission(&report).is_none());
     }
 }

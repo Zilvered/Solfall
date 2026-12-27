@@ -1,4 +1,4 @@
-SOLFALL   /   POWERED LINES   •   Windows x64   •   utility-routing-1
+SOLFALL   /   POWERED LINES   •   Windows x64   •   powered-v3
 
 Extract the whole ZIP into a writable folder. Double-click Solfall Benchmark.exe.
 Type a choice and press Enter. No account, game installation or network is required.
@@ -17,10 +17,15 @@ Escape stops the test. Finished stages are retained. A successful run shows
 YOUR RESULTS
 Open the newest folder under Results beside the launcher. If the folder was
 not writable, open %TEMP%\Solfall Benchmark instead. Read report.txt first.
-To help tune the game, review and send only report.json to the person who
-gave you the test, if you choose. Nothing uploads automatically. The file
-includes local run time, Windows build, CPU, installed GPU models, RAM, screen
-size, stage speeds, peak memory and factory totals. No personal saves are used.
+After a verified run, review the exact data in the sharing window. Choose
+Keep private or close the window to finish offline. Send results sends one
+report to the developer via ChatGPT Sites. If delivery fails, choose Retry
+or Close. Your local files remain either way. No background uploads occur.
+
+The shared report includes a random run ID, version, settings, Windows build,
+CPU, installed GPUs, RAM, resolution, stage timings, memory and factory counts.
+No saves, paths or account details are included. Reports expire after 90 days
+and are cleared on the next valid submission or dashboard refresh.
 
 HOW TO READ THE NUMBERS
 Engine updates/s measures game-loop speed, not frames delivered to your monitor.

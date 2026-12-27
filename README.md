@@ -10,19 +10,27 @@ The long-term goal is to grow a riverside steam workshop into an industrial netw
 
 ## Powered Lines benchmark pilot
 
-The [published v1 pilot](https://github.com/Zilvered/Solfall/releases/tag/benchmark-v1) predates the utility index and the integrated graphics controls. Current builds label their reports `utility-routing-1`. Compare runs from the same build, scene, resolution and graphics settings.
+The [published v2 benchmark](https://github.com/Zilvered/Solfall/releases/tag/benchmark-v2) uses local reports. The v3 candidate labels runs `powered-v3`. Compare runs from the same build, scene, resolution and graphics settings.
 
-Extract the complete Windows ZIP and open **Solfall Benchmark.exe**. Choose Quick or Full and press Enter. The optional extreme stage adds a 5,000-machine test. Each scene fills the primary screen at the Windows desktop resolution. Stay in focus or press Escape to stop. The final scene shows **Benchmark completed** for three seconds before closing automatically. Review the newest Results folder and share only report.json if desired. See the [tester guide](tools/benchmark/Tester%20Guide.txt).
+Extract the complete Windows ZIP and open **Solfall Benchmark.exe**. Choose Quick or Full and press Enter. The optional extreme stage adds a 5,000-machine test. Each scene fills the primary screen at the Windows desktop resolution. Stay in focus or press Escape to stop. The final scene shows **Benchmark completed** for three seconds before closing automatically. V3 saves locally first. After a verified visible run, review the exact report and choose **Keep private** (default) or **Send results**. Failed sends can be retried in the same window. See the [tester guide](tools/benchmark/Tester%20Guide.txt).
 
 Build with PowerShell 7 in a fresh output directory. Keep these dedicated benchmark binaries separate from the game.
 
 ```powershell
 $env:CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/build"+[char]31+"--remap-path-prefix="+$HOME.Replace('\','/')+"=/build"
 cargo build --locked --release --features benchmark --bins
-./tools/benchmark/package.ps1 -ReleaseDir ./target/release -OutputDir './build/Solfall Powered Lines utility-routing-1'
+./tools/benchmark/package.ps1 -ReleaseDir ./target/release -OutputDir './build/Solfall Powered Lines v3'
 ```
 
 Adjust ReleaseDir if CARGO_TARGET_DIR is set. Run the extracted launcher with `--hidden-test` for a six-stage diagnostic or `--quick` for one visible fullscreen stage. Hidden scores are unsuitable for comparisons. The JSON fields `engine_fps` and `low_1_fps` measure game-loop updates. Displayed FPS remains unmeasured.
+
+### Benchmark reporting
+
+Sign in to the [private results dashboard](https://solfall-powered-lines.largebrine64.chatgpt.site/) with the site owner account. Select a stage, resolution or hardware filter to compare runs. Submissions are self-reported. Hidden and incomplete runs stay local.
+
+The Sites worker uses [index.mjs](tools/benchmark/service/index.mjs) as its entry point, a D1 binding named `DB` with the [reports migration](tools/benchmark/service/drizzle/0001_reports.sql), and the `OWNER_EMAIL` secret. Only use behind the Sites gateway that supplies trusted sign-in headers. The optional `DISCORD_WEBHOOK` secret enables a generic notification without report data. Keep secrets out of the ZIP and Git. Storage is limited to 2,000 reports with 30 new reports per minute. Expired reports are removed on valid submissions and dashboard reads.
+
+Run `node --test tools/benchmark/service/test.mjs` with Node 24. Before distributing v3, enable public access for submissions with owner approval, verify anonymous reads are denied, then confirm one consented test run appears once in the owner dashboard. The Windows launcher follows no redirects and stays usable offline.
 
 ## Run the game
 
