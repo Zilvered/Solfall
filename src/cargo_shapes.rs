@@ -556,8 +556,12 @@ pub fn cargo(item: Item, emit: impl FnMut(P, P, P, u32)) {
             m.rod(X, [-25, 11, 0], 22, 7, HOST);
             match item {
                 Pick | IronPick => {
-                    // Sweep a tapered, curved head across the handle.
-                    let rotate = |p: P| [p[1], p[2], p[0]];
+                    // Narrow the cheeks toward each point as well as curving the
+                    // head. A constant-width strip reads as a flat bar end-on.
+                    let rotate = |[z, x, y]: P| {
+                        let taper = ((0.47 - z.abs()) / 0.33).min(1.);
+                        [x, 0.11 + (y - 0.11) * taper, z]
+                    };
                     Mesh(|a, b, c, finish| (m.0)(rotate(a), rotate(b), rotate(c), finish)).strip(
                         Z,
                         [0, 0, 11],

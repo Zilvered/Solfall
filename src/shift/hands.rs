@@ -227,6 +227,47 @@ pub(super) struct Grip(bool);
 #[derive(Component)]
 pub(super) struct Held(bool);
 
+// Cargo models lie on the belt with the handle along X and the pick head
+// along Z. Seat the wooden grip between thumb and fingers, with a point
+// facing forward. Keep this transform fixed as the hand moves.
+fn pick_in_hand(sign: f32) -> Transform {
+    let rotation =
+        Quat::from_rotation_x(-0.72) * Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+    let scale = Vec3::new(0.65, 0.42, 0.38);
+    let grip = Vec3::new(-0.25, 0.11, 0.);
+    Transform {
+        translation: Vec3::new(-0.012 * sign, 0., -0.01) - rotation * (scale * grip),
+        rotation,
+        scale,
+    }
+}
+
+fn pick_wrist(sign: f32, phase: f32, zoom: f32) -> Transform {
+    // A short lift, a forward chop and a slower return. The striking
+    // point reaches the sight line with the fingers still below it.
+    let ease = |t: f32| {
+        let t = t.clamp(0., 1.);
+        t * t * (3. - 2. * t)
+    };
+    let drive = ease((phase - 0.18) / 0.28);
+    let lift = ease(phase / 0.18) * (1. - drive);
+    let strike = drive * (1. - ease((phase - 0.46) / 0.54));
+    Transform {
+        translation: Vec3::new(
+            sign * zoom * (0.49 - 0.30 * strike),
+            zoom * (-0.35 + 0.11 * lift + 0.25 * strike),
+            -0.55 + 0.02 * lift - 0.09 * strike,
+        ),
+        rotation: Quat::from_euler(
+            EulerRot::YXZ,
+            sign * (0.15 + 0.31 * strike),
+            0.24 + 0.35 * lift - 0.13 * strike,
+            sign * (0.12 - 0.04 * strike),
+        ),
+        scale: Vec3::splat(zoom / 0.7),
+    }
+}
+
 pub(super) fn setup(
     mut commands: Commands,
     cameras: Query<Entity, With<Camera3d>>,
@@ -253,8 +294,20 @@ pub(super) fn setup(
             .id();
         commands.entity(camera).add_child(grip);
         commands.entity(grip).with_children(|p| {
+            // Angle the forearm down from the wrist and extend it past the
+            // camera crop, including the furthest reach of a strike.
+            let elbow = Quat::from_rotation_y(sign * 0.11) * Quat::from_rotation_x(0.28);
+            p.spawn((
+                Mesh3d(cube.clone()),
+                MeshMaterial3d(sleeve.clone()),
+                Transform {
+                    translation: Vec3::new(0., 0., 0.064) + elbow * Vec3::Z * 0.37,
+                    rotation: elbow,
+                    scale: Vec3::new(0.113, 0.112, 0.74),
+                },
+                NotShadowCaster,
+            ));
             for (pos, size, color) in [
-                ([0.013 * sign, -0.027, 0.21], [0.113, 0.124, 0.30], &sleeve),
                 ([0., 0., 0.065], [0.122, 0.115, 0.052], &dark),
                 ([0., 0., 0.054], [0.124, 0.117, 0.014], &cuff),
                 ([0., 0., 0.], [0.108, 0.104, 0.103], &glove),
@@ -297,12 +350,14 @@ pub(super) fn draw(
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     let l = &field.pack.layout;
+    let items = [l.held(), l.stock(OFF)];
     let active = !session.pack && !session.paused && !console.is_open() && !field.building();
-    let swing = field.swing.map_or(0., |(tick, period)| {
+    let phase = field.swing.map_or(0., |(tick, period)| {
         let t = (field.works.factory.ticks.saturating_sub(tick) as f32 + field.remainder as f32)
             / period as f32;
-        (t.min(1.) * std::f32::consts::PI).sin().max(0.)
+        t.min(1.)
     });
+    let swing = (phase * std::f32::consts::PI).sin().max(0.);
     let zoom = (session.fov.to_radians() * 0.5).tan();
     let wrist = |sign: f32, reach: f32| {
         Quat::from_euler(
@@ -314,7 +369,8 @@ pub(super) fn draw(
     };
     for (grip, mut pose, mut visibility) in &mut grips {
         let left = grip.0;
-        let show = active && (!left || l.stock(OFF).is_some());
+        let item = items[left as usize];
+        let show = active && (!left || item.is_some());
         *visibility = if show {
             Visibility::Inherited
         } else {
@@ -324,6 +380,10 @@ pub(super) fn draw(
             continue;
         }
         let sign = if left { -1. } else { 1. };
+        if matches!(item, Some(Item::Pick | Item::IronPick)) {
+            *pose = pick_wrist(sign, if left { 0. } else { phase }, zoom);
+            continue;
+        }
         let reach = if left { 0. } else { swing };
         pose.translation = Vec3::new(
             (0.548 - 0.339 * reach) * sign * zoom,
@@ -334,7 +394,7 @@ pub(super) fn draw(
         pose.scale = Vec3::splat(zoom / 0.7);
     }
     for (hand, mut mesh, mut pose, mut visibility) in &mut held {
-        let Some(item) = (if hand.0 { l.stock(OFF) } else { l.held() }) else {
+        let Some(item) = items[hand.0 as usize] else {
             *visibility = Visibility::Hidden;
             continue;
         };
@@ -345,7 +405,9 @@ pub(super) fn draw(
         if mesh.0 != *handle {
             mesh.0 = handle.clone();
         }
-        if layout::limit(item) == 1 {
+        if matches!(item, Item::Pick | Item::IronPick) {
+            *pose = pick_in_hand(if hand.0 { -1. } else { 1. });
+        } else if layout::limit(item) == 1 {
             let sign = if hand.0 { -1. } else { 1. };
             let reach = if hand.0 { 0. } else { swing };
             let shaft = Vec3::new(
@@ -364,6 +426,43 @@ pub(super) fn draw(
             *pose = Transform::from_xyz(0., 0.032, -0.075)
                 .with_rotation(Quat::from_rotation_y(0.55))
                 .with_scale(Vec3::splat(0.24));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pick_strikes_point_first_and_returns_to_the_same_grip() {
+        // Model coordinates from cargo_shapes: the handle passes through
+        // the palm, the head spans ±43 cm along the item's local Z axis.
+        let grip = Vec3::new(-0.25, 0.11, 0.);
+        let front = Vec3::new(0.07, 0.11, -0.43);
+        let rear = Vec3::new(0.07, 0.11, 0.43);
+        for sign in [-1., 1.] {
+            let tool = pick_in_hand(sign);
+            assert!(tool.transform_point(grip).length() < 0.025);
+            for fov in [50_f32, 70., 95.] {
+                let zoom = (0.5 * fov.to_radians()).tan();
+                let pose = |t| pick_wrist(sign, t, zoom).mul_transform(tool);
+                let screen = |p: Vec3| p.xy() / (-p.z * zoom);
+                let rest = pose(0.);
+                assert_eq!(rest, pose(1.));
+                let tip = |t| pose(t).transform_point(front);
+                assert!(screen(tip(0.)).x * sign > 0.25);
+                assert!(screen(tip(0.18)).y > screen(tip(0.)).y);
+                assert!(screen(tip(0.46)).length() < 0.05);
+                for frame in 0..=20 {
+                    let t = frame as f32 / 20.;
+                    let back = pose(t).transform_point(rear);
+                    let point = tip(t);
+                    assert!(back.z < -0.035);
+                    assert!(point.z < back.z && point.y < back.y);
+                    assert!((point - back).normalize().z < -0.6);
+                }
+            }
         }
     }
 }
