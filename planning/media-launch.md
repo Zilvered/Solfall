@@ -4,13 +4,13 @@
 
 ## Set up the profiles
 
-Use the [working title](README.md#project-identity) as the display name. Keep the existing TikTok handle. Check the [YouTube channel list](https://www.youtube.com/channel_switcher) under the project account before creating a channel. Match the TikTok handle where possible. The first choice for a new handle is `@PlayLastLight`. Verify both public URLs before cross-linking.
+Use the [working title](README.md#project-identity) as the display name when available. Keep the existing TikTok handle. Check the [YouTube channel list](https://www.youtube.com/channel_switcher) under the project account before creating a channel. Match the TikTok handle where possible. Verify both public URLs before cross-linking.
 
 Use the orange square avatar on both profiles. On YouTube, preview the orange banner with the tagline inside the mobile crop. Check the avatar in a circle and both profiles on a phone. Keep sign-in details and recovery information private.
 
 **TikTok bio**
 
-> A first-person PC factory game in development. Outbuild the Sun.
+> Last Light Industries • PC factory game in development. Outbuild the Sun.
 
 **YouTube description**
 
