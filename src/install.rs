@@ -156,6 +156,7 @@ impl Installations {
         kind: StationKind,
         point: Vec3,
         turns: u8,
+        moving: Option<Id>,
     ) -> (Fit, Result<(), String>) {
         let sane = point.is_finite();
         let target = if sane { point } else { Vec3::ZERO };
@@ -190,16 +191,29 @@ impl Installations {
             if !in_reach(area.feet, b) {
                 return Err("Move closer to the site".into());
             }
+            if let Some(id) = moving {
+                self.can_move(area.feet, id)?;
+                if self.pose(id) == Some((base, ghost.turns)) {
+                    return Err("Aim at a new site or press F to rotate".into());
+                }
+            }
             // An existing hearth must use the explicit retrofit action. A
             // placement click must never silently detach a working line.
-            if self.factory.station_at(tile).is_some() {
+            if self
+                .factory
+                .station_at(tile)
+                .is_some_and(|id| Some(id) != moving)
+            {
                 return Err("Tile occupied".into());
             }
             if kind == StationKind::Drill && seam.is_none() {
                 return Err("Aim at a free ore seam".into());
             }
-            self.check_site(valley, area, &fit, None)?;
-            self.factory.can_place(kind, tile)
+            self.check_site(valley, area, &fit, moving)?;
+            if moving.is_none() {
+                self.factory.can_place(kind, tile)?;
+            }
+            Ok(())
         })();
         fit.ghost.valid = check.is_ok();
         (fit, check)
@@ -213,8 +227,69 @@ impl Installations {
         point: Vec3,
         turns: u8,
     ) -> (Preview, Result<(), String>) {
-        let (fit, check) = self.plan(valley, area, kind, point, turns);
+        let (fit, check) = self.plan(valley, area, kind, point, turns, None);
         (fit.ghost, check)
+    }
+
+    pub fn can_move(&self, feet: Vec3, id: Id) -> Result<(), String> {
+        let s = self
+            .factory
+            .stations
+            .get(&id)
+            .ok_or("Station no longer exists")?;
+        if !self.reachable(feet, id) {
+            return Err("Stay within reach of the original machine".into());
+        }
+        if s.kind == StationKind::Drill {
+            return Err("Drill bound to a seam · Dismantle with K to change deposits".into());
+        }
+        if self
+            .factory
+            .links
+            .iter()
+            .any(|l| l.from == id || l.to == id)
+        {
+            return Err("Disconnect lines first · X at the source, Q at the destination".into());
+        }
+        Ok(())
+    }
+
+    pub fn preview_move(
+        &self,
+        valley: &Valley,
+        area: Area,
+        id: Id,
+        point: Vec3,
+        turns: u8,
+    ) -> (Option<Preview>, Result<(), String>) {
+        let Some(s) = self.factory.stations.get(&id) else {
+            return (None, Err("Station no longer exists".into()));
+        };
+        let (fit, check) = self.plan(valley, area, s.kind, point, turns, Some(id));
+        (Some(fit.ghost), check)
+    }
+
+    /// Only change the pose. A live machine keeps its identity, stock,
+    /// service reserves and partial work through the entire preview.
+    pub fn relocate(
+        &mut self,
+        valley: &Valley,
+        area: Area,
+        id: Id,
+        point: Vec3,
+        turns: u8,
+    ) -> Result<(), String> {
+        let s = self
+            .factory
+            .stations
+            .get(&id)
+            .ok_or("Station no longer exists")?;
+        let (fit, check) = self.plan(valley, area, s.kind, point, turns, Some(id));
+        check?;
+        self.factory.stations.get_mut(&id).unwrap().tile = fit.tile;
+        self.turns.insert(id, fit.ghost.turns);
+        self.levels.insert(id, fit.ghost.base.y);
+        Ok(())
     }
 
     pub fn place(
@@ -225,7 +300,7 @@ impl Installations {
         point: Vec3,
         turns: u8,
     ) -> Result<Id, String> {
-        let (fit, check) = self.plan(valley, area, kind, point, turns);
+        let (fit, check) = self.plan(valley, area, kind, point, turns, None);
         check?;
         let id = self.factory.place(kind, fit.tile)?;
         if let Some(seam) = fit.seam {

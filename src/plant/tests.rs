@@ -220,6 +220,51 @@ fn cached_meshes_still_have_bounds_on_later_instances() {
 }
 
 #[test]
+fn turning_in_place_never_draws_overlapping_machine_shells() {
+    let mut app = App::new();
+    app.init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<StandardMaterial>>()
+        .add_plugins(PlantPlugin);
+    let mut f = factory();
+    let id = f.place(StationKind::Hearth, Tile::default()).unwrap();
+    let mut plant = Plant::default();
+    plant.sync(&f);
+    let installed = plant.station(id).unwrap();
+    app.insert_resource(plant);
+    let mut meshes = |candidate| {
+        app.world_mut().resource_mut::<Plant>().preview(candidate);
+        app.update();
+        app.world_mut()
+            .query_filtered::<Entity, With<Mesh3d>>()
+            .iter(app.world())
+            .count()
+    };
+    let original = meshes(None);
+    assert!(original >= 2);
+    let turn = Preview {
+        turns: 1,
+        ..installed
+    };
+    // The ghost has the same parts but no contact shadow.
+    assert_eq!(meshes(Some(turn)), original - 1);
+    assert_eq!(
+        meshes(Some(Preview {
+            valid: false,
+            ..turn
+        })),
+        original
+    );
+    assert_eq!(
+        meshes(Some(Preview {
+            base: Vec3::X * 4.,
+            ..turn
+        })),
+        2 * original - 1
+    );
+    assert_eq!(meshes(None), original);
+}
+
+#[test]
 fn meshes_survive_ticks_without_rebuild_and_despawn_on_exit() {
     let mut app = App::new();
     app.init_resource::<Assets<Mesh>>()

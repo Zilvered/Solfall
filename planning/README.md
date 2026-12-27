@@ -48,6 +48,8 @@ The [workshop tutorial](../README.md#field-guide) follows live supplies from the
 
 The [First Shift replay](../tools/mcp/README.md#first-shift-progression) now runs from an empty pack through the first solar reading on layout 0. One drill moves between copper and iron. A wiremill and a plate crate feed the assembler by belt. The game restarts at five deliveries, accepts the sixth coil and restores the completed order for a second reading.
 
+Try facing the first boiler the wrong way. Use [Move](../README.md#first-workshop) to turn it before connecting the steam pipe. Try a blocked destination with a working hearth, then move it while paused and confirm that the batch resumes where it left off. Drill claims and connected lines must stay intact.
+
 ### Phase 1 playtest
 
 Try the [workshop batch](../README.md#first-workshop) with 13 copper ore, 4 tin ore, 3 iron ore and 6 coal. Run two hearths together, retrofit one and check that the other can smelt the crushed pair. Compare the displayed cost with the actual transfer after locking a stack or pausing a machine.

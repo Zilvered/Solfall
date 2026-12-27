@@ -348,7 +348,7 @@ fn update(
     if !field.build.active() {
         ghost.clear();
         field.build.prompt = Prompt::Aim;
-        if site.buildings().iter().len() == 0 {
+        if field.workshop.moving() || site.buildings().iter().len() == 0 {
             return false;
         }
         let solid = site.buildings().raycast(eye, dir, REACH);

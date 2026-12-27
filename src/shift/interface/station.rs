@@ -11,6 +11,7 @@ pub(in crate::shift) enum Part {
     Load,
     Collect,
     Return,
+    Move,
 }
 
 #[derive(Component)]
@@ -133,11 +134,12 @@ fn shortcuts(parent: &mut ChildSpawnerCommands, fonts: &Fonts) {
         ("P", "Pause", None),
         ("X", "Line", None),
         ("T", "Copy", None),
+        ("M", "Move", Some(Part::Move)),
         ("K", "Remove", None),
     ] {
         let mut group = parent.spawn(Node {
             align_items: AlignItems::Center,
-            column_gap: Px(5.),
+            column_gap: Px(4.),
             ..default()
         });
         if let Some(visibility) = visibility {
@@ -146,7 +148,7 @@ fn shortcuts(parent: &mut ChildSpawnerCommands, fonts: &Fonts) {
         group.with_children(|pair| {
             pair.spawn((
                 Node {
-                    width: Px(26.),
+                    width: Px(24.),
                     height: Px(27.),
                     justify_content: JustifyContent::Center,
                     align_items: AlignItems::Center,
@@ -158,7 +160,7 @@ fn shortcuts(parent: &mut ChildSpawnerCommands, fonts: &Fonts) {
                 BackgroundColor(BAY),
             ))
             .with_child(fonts.label(key, 18., true, CREAM));
-            let mut label = pair.spawn(fonts.label(action, 18., true, CREAM));
+            let mut label = pair.spawn(fonts.label(action, 17., true, CREAM));
             if key == "P" {
                 label.insert(Caption::Switch);
             }
@@ -252,7 +254,7 @@ pub(in crate::shift) fn refresh(
                 continue;
             }
             (Part::Rate, _) => rate.is_some(),
-            (Part::Load, Some(s)) => s.kind != Kind::Drill,
+            (Part::Load | Part::Move, Some(s)) => s.kind != Kind::Drill,
             (Part::Return, Some(s)) => !s.input.is_empty(),
             (Part::Collect, Some(s)) => s.kind != Kind::Boiler,
         };

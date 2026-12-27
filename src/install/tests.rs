@@ -170,6 +170,78 @@ fn each_layout_claims_its_actual_seam_once_across_edits_and_load() {
 }
 
 #[test]
+fn moving_keeps_a_live_batch_and_rechecks_both_sites() {
+    let mut v = Valley::new(0);
+    let mut i = Installations::default();
+    let bag = &mut i.factory.inventory;
+    bag.add(Item::Stone, 8);
+    bag.add(Item::RawCopper, 2);
+    bag.add(Item::Coal, 1);
+    let source = p(-8., 0.);
+    let dest = p(-12., 0.);
+    let a = area(p(-10., 3.));
+    let id = place(&mut i, &mut v, Hearth, source, 0);
+    i.factory.auto_feed(id).unwrap();
+    assert!(i.factory.inventory.is_empty());
+    for _ in 0..7 * HZ {
+        i.tick(&mut v);
+    }
+    assert_eq!(i.factory.stations[&id].output.get(Item::Copper), 1);
+    assert!(i.factory.stations[&id].fraction() > 0.);
+    let before = i.clone();
+    assert!(!i.preview_move(&v, a, id, source, 0).0.unwrap().valid);
+    assert!(i.preview_move(&v, a, id, dest, 1).0.unwrap().valid);
+    let blocked = Area {
+        blocked: &|_| true,
+        ..a
+    };
+    assert!(i.relocate(&v, blocked, id, dest, 1).is_err());
+    assert!(i.relocate(&v, area(p(-17., 0.)), id, dest, 1).is_err());
+    assert!(i.relocate(&v, area(dest), id, dest, 1).is_err());
+    assert!(i.relocate(&v, a, id, Vec3::NAN, 1).is_err());
+    assert_eq!(i, before);
+
+    i.relocate(&v, a, id, source, 1).unwrap();
+    assert_eq!(i.factory, before.factory);
+    assert_eq!(i.pose(id), Some((source, 1)));
+    i.relocate(&v, a, id, dest, 3).unwrap();
+    let mut expected = before.factory;
+    expected.stations.get_mut(&id).unwrap().tile = Tile::new(-6, 0, 0);
+    assert_eq!(i.factory, expected);
+    assert_eq!(i.pose(id), Some((dest, 3)));
+    i.validate(&mut v, a).unwrap();
+    for _ in 0..3 * HZ {
+        i.tick(&mut v);
+    }
+    assert_eq!(i.factory.stations[&id].output.get(Item::Copper), 2);
+}
+
+#[test]
+fn moving_never_retrofits_a_hearth_or_detaches_a_new_line() {
+    let mut v = Valley::new(0);
+    let mut i = rig();
+    place(&mut i, &mut v, Workbench, p(-14., -6.), 0);
+    let boiler = place(&mut i, &mut v, Boiler, p(-8., -10.), 0);
+    let consumer = place(&mut i, &mut v, Turbine, p(-8., -12.), 1);
+    let hearth = p(-12., -10.);
+    place(&mut i, &mut v, Hearth, hearth, 0);
+    let a = area(p(-11., -12.));
+    let before = i.clone();
+    assert!(i.relocate(&v, a, boiler, hearth, 2).is_err());
+    assert_eq!(i, before);
+    let here = i.pose(boiler).unwrap().0;
+    assert!(i.preview_move(&v, a, boiler, here, 1).1.is_ok());
+    i.connect(&v, a, boiler, consumer, LinkKind::Steam).unwrap();
+    let linked = i.clone();
+    for id in [boiler, consumer] {
+        assert!(i.can_move(a.feet, id).unwrap_err().contains("Disconnect"));
+        assert!(i.relocate(&v, a, id, here, 2).is_err());
+    }
+    assert_eq!(i, linked);
+    i.validate(&mut v, a).unwrap();
+}
+
+#[test]
 fn delivery_to_a_drill_consumes_existing_world_stock_only_on_completion() {
     let mut v = Valley::new(0);
     let mut i = rig();
@@ -179,6 +251,9 @@ fn delivery_to_a_drill_consumes_existing_world_stock_only_on_completion() {
     let boiler = place(&mut i, &mut v, Boiler, p(-8., -10.), 0);
     let turbine = place(&mut i, &mut v, Turbine, p(-8., -12.), 1);
     let drill = place(&mut i, &mut v, Drill, ore.position, 2);
+    let near = area(ore.position + 3. * Vec3::Z);
+    assert!(i.can_move(near.feet, drill).unwrap_err().contains("seam"));
+    assert!(i.relocate(&v, near, drill, ore.position, 3).is_err());
     let a = area(p(-11., -12.));
     i.connect(&v, a, boiler, turbine, LinkKind::Steam).unwrap();
     i.connect(&v, a, turbine, drill, LinkKind::Power).unwrap();

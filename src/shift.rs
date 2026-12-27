@@ -430,7 +430,7 @@ fn play(
     if !session.pack {
         if !console.is_open() && !keys.any_just_pressed([Tab, Escape]) {
             if f.building() {
-                if keys.just_pressed(KeyC) {
+                if keys.just_pressed(KeyC) && !f.workshop.moving() {
                     keys.to_mut().press(KeyE);
                 }
                 if keys.just_pressed(KeyK) {
