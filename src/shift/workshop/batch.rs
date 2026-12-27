@@ -60,7 +60,7 @@ impl Field {
             return Err("P · Resume before loading a workshop batch".into());
         }
         if s.blocked_vent {
-            return Err("Clear the space above the vent".into());
+            return Err(f.status(s.id));
         }
         // All supported machine recipes take one non-fuel ingredient per run.
         let item = r.inputs()[0].0;

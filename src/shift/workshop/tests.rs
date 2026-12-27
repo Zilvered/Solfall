@@ -441,6 +441,23 @@ fn mixing_and_casting_stop_at_four_batches_with_extra_stock() {
 }
 
 #[test]
+fn blocked_crusher_refuses_a_batch_without_spending_the_last_ore() {
+    use Item::*;
+    let (mut field, ..) = opening_batch(&[(Bronze, 6), (Stone, 2), (RawCopper, 1)]);
+    let f = &mut field.works.factory;
+    let id = f.place(Kind::Crusher, Tile::new(0, 0, 1)).unwrap();
+    f.stations.get_mut(&id).unwrap().blocked_vent = true;
+    field.pack.layout.reconcile(&f.inventory);
+    let before = f.clone();
+    assert!(field.batch_hint(&before.stations[&id]).is_none());
+    assert_eq!(
+        field.operate(id, &input(KeyCode::KeyG)).unwrap_err(),
+        "Vent blocked"
+    );
+    assert_eq!(field.works.factory, before);
+}
+
+#[test]
 fn batch_never_switches_recipe_or_loads_a_stopped_hearth_and_bulk_still_works() {
     use Item::*;
     let (mut field, _, a, _) = opening_batch(&[(RawCopper, 20), (Coal, 9), (Wood, 5)]);
