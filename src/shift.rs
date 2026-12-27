@@ -80,12 +80,14 @@ impl Plugin for ShiftPlugin {
     }
 }
 
-fn cargo(plant: Res<Plant>, field: Res<Field>, mut models: solfall::cargo_models::CargoModels) {
-    models.sync(
-        plant
-            .cargo_poses()
-            .chain(field.drops.iter().map(hands::Drop::pose)),
-    );
+fn cargo(
+    plant: Res<Plant>,
+    field: Option<Res<Field>>,
+    mut models: solfall::cargo_models::CargoModels,
+) {
+    // Workshop tours have belt cargo but no player or dropped stacks.
+    let drops = field.as_ref().into_iter().flat_map(|f| &f.drops);
+    models.sync(plant.cargo_poses().chain(drops.map(hands::Drop::pose)));
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
