@@ -30,9 +30,11 @@ The [Advanced Graphics](../design/09-technology.md#advanced-graphics) menu suppo
 
 ## Immediate milestone
 
-The optional [field guide](../README.md#field-guide) follows live supplies and nearby resources from the first hand tool through steam crushing. A tracked destination adds a heading and distance to the valley HUD.
+The optional [field guide](../README.md#field-guide) follows live supplies and nearby resources from the first hand tool through steam crushing. Its Industry chapter unlocks after double copper and tracks research, the first electric plate, factory checks and accepted coil deliveries. A tracked destination adds a heading and distance to the valley HUD.
 
-[The Workshop Yard](prototype-0.0.1.md) remains the movement and rendering test scene. The [river valley](../README.md#run-the-game) has three resource layouts, an empty starting pack, hand tools and a working [first workshop](../README.md#first-workshop). Use [local saves](../README.md#saving-a-shift) to continue. The live opening test reaches steam crushing and research. The [electric plate replay](../tools/mcp/README.md#first-shift-progression) continues from a workshop with 32 steel. [Workshop construction](../README.md#build-a-workshop) includes walkable decks, stairs, doors and support checks. Live tests cover dismantling, refunds and restoring a raised machine beside a stair. The full six-coil order still needs a complete in-game playthrough.
+[The Workshop Yard](prototype-0.0.1.md) remains the movement and rendering test scene. The [river valley](../README.md#run-the-game) has three resource layouts, an empty starting pack, hand tools and a working [first workshop](../README.md#first-workshop). Use [local saves](../README.md#saving-a-shift) to continue. [Workshop construction](../README.md#build-a-workshop) includes walkable decks, stairs, doors and support checks. Live tests cover dismantling, refunds and restoring a raised machine beside a stair.
+
+The [First Shift replay](../tools/mcp/README.md#first-shift-progression) now runs from an empty pack through the first solar reading on layout 0. One drill moves between copper and iron. A wiremill and a plate crate feed the assembler by belt. The game restarts at five deliveries, accepts the sixth coil and restores the completed order for a second reading.
 
 ## Primitive Industry opening
 
@@ -53,13 +55,13 @@ Early Access is approved. Review [The First Shift](early-access.md) for the appr
 
 ## Factory simulation milestone
 
-**In progress.** The first step of the [simulation work plan](../design/09-technology.md#factory-simulation-milestone) indexes incoming water, steam and power links at the start of each tick for factories with at least 160 links. Smaller layouts keep direct searches. Both paths use the same 20 Hz clock.
+**In progress.** The [simulation work plan](../design/09-technology.md#factory-simulation-milestone) uses one 20 Hz clock. With at least 160 links, the first utility request each tick indexes incoming water, steam and power links. Smaller layouts keep direct searches. A hot boiler with stored water skips its service pass when no consumer is ready and its tank is full or its intake is disconnected. Demand is checked after belt transfers each tick, including the first tick after a load or edit.
 
-Run `cargo test --locked --release -p solfall_sim --lib scale::measure -- --ignored --exact --nocapture --test-threads=1` from the workspace. Set `SOLFALL_SCALE` to an even crusher count from 2 to 50,000 (default 1,000) and `SOLFALL_SCENE` to `busy` (default), `starved`, `blocked`, `restart`, `cut` or `all`. Substitute `scale::scan` for a direct-search reference.
+Run `cargo test --locked --release -p solfall_sim --lib scale::measure -- --ignored --exact --nocapture --test-threads=1` from the workspace. Set `SOLFALL_SCALE` to an even crusher count from 2 to 50,000 (default 1,000) and `SOLFALL_SCENE` to `busy` (default), `starved`, `blocked`, `restart`, `cut`, `idle`, `wake` or `all`. Substitute `scale::scan` to compare direct searches under the same scheduler.
 
-Each pair of crushers shares a hot boiler and intake and sends crushed copper down two belts to separate crates. The 5,000-crusher scene had 15,001 installed stations, an average of 10,019 working per step including utilities and receiving crates, and 12,500 links. It produced 20,000 units in 520 steps, with 10,000 delivered, 5,000 on belts and 5,000 in trays.
+Each pair of crushers shares a hot boiler and intake and sends crushed copper down two belts to separate crates. The busy 5,000-crusher scene had 15,001 installed stations, an average of 10,019 working per step including utilities and receiving crates, and 12,500 links. It produced 20,000 units in 520 steps, with 10,000 delivered, 5,000 on belts and 5,000 in trays.
 
-Local Windows x64 release tests used Rust 1.101.0 on a shared Ryzen 7 9700X with 61.4 GiB of usable RAM. The indexed test binary had SHA-256 prefix `f02e8ad7`. Each figure uses the median of three runs per build at 1,000 and 5,000 crushers, then one run per stress size. Worst step and sampled peak working set use the highest observed value. Timing covers only unpaced steps, excluding setup, edits and checks.
+Local Windows x64 release tests used Rust 1.101.0 on a shared Ryzen 7 9700X with 61.4 GiB of usable RAM. The first indexed test binary had SHA-256 prefix `f02e8ad7`. Each figure uses the median of three runs per build at 1,000 and 5,000 crushers, then one run per stress size. Worst step and sampled peak working set use the highest observed value. Timing covers only unpaced steps, excluding setup, edits and checks.
 
 | Busy crushers | Build | Steps/s | Median ms | p95 ms | Worst ms | Peak MiB |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: |
@@ -71,7 +73,18 @@ Local Windows x64 release tests used Rust 1.101.0 on a shared Ryzen 7 9700X with
 | 25,000 | Indexed stress | 19.04 | 51.91 | 64.23 | 105.78 | 75.0 |
 | 50,000 | Indexed stress | 8.48 | 114.62 | 151.04 | 237.55 | 145.1 |
 
-At 5,000 crushers the indexed p95 still exceeds the 10 ms goal. The 25,000 and 50,000 stress runs fell below 20 steps/s. Hold the public benchmark until the UI and [simulation release checks](../design/09-technology.md#simulation-release-checks) pass. Rendered tests on both target PCs remain open.
+**Standby and restart.** In `idle`, all 4 L tanks are full and no station works. In `blocked` and `starved`, the intakes still refill half-full tanks. After 40 steps, `wake` feeds every idle crusher and `restart` clears every jam. Both report `wake_ns` for step 41 alone. Each crusher works all 480 remaining steps, producing four units and delivering two.
+
+Local release comparison against `6b5cb85` with the same seven scenes. Times in milliseconds show the indexed build → standby build. Each build ran eight times in balanced order. The first three timings are medians of the run medians. The last two columns use the median of the eight step 41 samples.
+
+| Crushers | Busy | Blocked, refilling | Idle | First step after feeding | First step after collection |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 0.473 → 0.390 | 0.168 → 0.116 | 0.126 → 0.019 | 0.520 → 0.455 | 0.467 → 0.480 |
+| 5,000 | 3.011 → 3.431 | 1.018 → 0.879 | 0.833 → 0.131 | 3.322 → 2.997 | 2.746 → 3.717 |
+
+Idle cost fell at both sizes. At 5,000 crushers the busy result changed direction when run alone for eight more runs per build (3.159 → 2.837 ms). Shared-machine timings varied. After collection every crusher resumed on step 41, even though that step took longer in these runs.
+
+At 5,000 crushers the initial indexed p95 exceeded the 10 ms goal. The 25,000 and 50,000 stress runs fell below 20 steps/s. Hold the public benchmark until the UI and [simulation release checks](../design/09-technology.md#simulation-release-checks) pass. Rendered tests on both target PCs remain open.
 
 ## Processing and metallurgy
 

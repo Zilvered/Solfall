@@ -14,7 +14,7 @@ use solfall::console_view::{ConsoleView, StationInput, Tab as StationTab};
 use solfall_console::inventory::Quantity;
 use solfall_sim::{Item, Recipe};
 
-pub(super) use view::{pinned, refresh, setup};
+pub(super) use view::{refresh, setup};
 
 #[derive(Default)]
 pub(super) struct Pack {
@@ -82,11 +82,15 @@ impl Field {
         if self.building() || keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
             return false;
         }
-        let Some(item) = number(keys).and_then(|n| self.pack.layout.shortcuts[n]) else {
+        let Some(index) = number(keys) else {
+            return false;
+        };
+        let Some(item) = self.pack.layout.shortcuts[index] else {
             return false;
         };
         self.pack.layout.reconcile(&self.works.factory.inventory);
         if self.pack.focus(item) {
+            self.last_shortcut = Some((index, item));
             return true;
         }
         self.tell(Err(format!("{}   ·   None in pack", item.name())));

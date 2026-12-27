@@ -28,6 +28,70 @@ export async function feed(game, id, job) {
   return press('E');
 }
 
+export async function craft(game, item, batches = 1, yieldPerBatch = 1) {
+  const { press } = controls(game);
+  let s = await game.state();
+  const before = s.field.items[item] ?? 0;
+  // Only match the output in the header. The bill may also name this item.
+  const selected = () => s.field.workshop.instructions.split('·')[0].trim()
+    .endsWith(yieldPerBatch + ' ' + item);
+  for (let i = 0; i < 21 && !selected(); i++) s = await press('Next');
+  assert.ok(selected(), 'Cannot select ' + item);
+  for (let i = 0; i < batches; i++) s = await press('E');
+  assert.equal(s.field.items[item], before + batches * yieldPerBatch, item + ' · ' + s.field.message);
+}
+
+export async function place(game, kind, x, z, ...keys) {
+  const { aim, press } = controls(game);
+  await aim(x, 0, z);
+  let s = await press('B');
+  for (const key of keys) s = await press(key);
+  assert.equal(s.field.workshop.building, kind);
+  assert.match(s.field.workshop.instructions, /Ready to place/);
+  const built = await press('E');
+  assert.equal(built.field.workshop.stations.length, s.field.workshop.stations.length + 1, built.field.message);
+  const m = built.field.workshop.stations.at(-1);
+  assert.equal(m.kind, kind, built.field.message);
+  // The seam bays sit on uneven terrain. The grid fixes only X and Z.
+  const [east, height, south] = m.pose[0];
+  assert.deepEqual([east, south], [x, z]);
+  if (Math.abs(x) <= 6 && Math.abs(z) <= 4) assert.equal(height, 0);
+  return m.id;
+}
+
+export async function connect(game, from, to, kind, approach) {
+  const { press } = controls(game);
+  const before = await face(game, from);
+  assert.equal((await press('X')).field.workshop.source, from);
+  if (approach) await approach();
+  await face(game, to);
+  const s = await press('E');
+  assert.equal(s.field.workshop.links, before.field.workshop.links + 1, s.field.message);
+  const route = s.field.workshop.routes.find(r => r.from === from && r.to === to && r.kind === kind);
+  assert.ok(route, s.field.message);
+  return route;
+}
+
+// Wait in five-second increments. Each job takes a multiple of five seconds.
+// Return excess inputs before collecting, including idle hearth fuel.
+export async function collect(game, id, item, count) {
+  const { press } = controls(game);
+  let s = await face(game, id);
+  const before = s.field.items[item] ?? 0;
+  const limit = s.frame + count * 1800 + 300;
+  while ((machine(s, id).output[item] ?? 0) < count) {
+    const m = machine(s, id);
+    assert.ok(m.running && s.frame < limit, item + ' · ' + m.status);
+    s = await game.step(300);
+  }
+  assert.equal(machine(s, id).output[item], count, item);
+  if (Object.keys(machine(s, id).input).length) await press('U');
+  s = await press('Z');
+  assert.equal(s.field.items[item], before + count, s.field.message);
+  console.log('Collected', item, count, s.frame);
+  return s;
+}
+
 async function idle(game, s) {
   for (let i = 0; i < 120 && s.saves.busy; i++) s = await game.step(1);
   assert.ok(!s.saves.busy && !s.saves.recovery, s.field.message);

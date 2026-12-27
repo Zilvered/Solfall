@@ -32,6 +32,7 @@ type Report<R> = fn(StationState, std::fmt::Arguments<'_>) -> R;
 
 #[derive(Default)]
 struct Demand {
+    intake: Option<Id>,
     mechanical: Vec<Id>,
     electric: Vec<Id>,
 }
@@ -135,7 +136,16 @@ impl Factory {
             }
             match s.kind {
                 Boiler => {
-                    networks.entry(id).or_default();
+                    let intake = if s.water < 4 * LITRE {
+                        supplies.source(self, id, LinkKind::Water)
+                    } else {
+                        None
+                    };
+                    // A hot boiler with water and no refill can rest. Ready
+                    // consumers still create its entry in either ID order.
+                    if intake.is_some() || !s.hot() || s.water == 0 {
+                        networks.entry(id).or_default().intake = intake;
+                    }
                 }
                 ResearchBench | Hearth | FirebrickFurnace => local.push(id),
                 Crusher | Wiremill | ForgeHammer => {
@@ -168,20 +178,24 @@ impl Factory {
     }
 
     fn network(&mut self, boiler: Id, jobs: Demand, supplies: &Supplies) {
-        if self.stations[&boiler].local_fault().is_some() {
+        let b = &self.stations[&boiler];
+        if b.local_fault().is_some() {
             return;
         }
-        if let Some(intake) = supplies.source(self, boiler, LinkKind::Water)
-            && !self.stations[&intake].paused
-            && self.stations[&boiler].water < 4 * LITRE
-        {
-            let b = self.stations.get_mut(&boiler).unwrap();
-            b.water = (b.water + 10).min(4 * LITRE);
-            self.stations.get_mut(&intake).unwrap().activity();
-            self.progress.shore_water = true;
-            supplies.meter(self, boiler, LinkKind::Water);
+        let mut refill = false;
+        if let Some(intake) = jobs.intake {
+            let pump = self.stations.get_mut(&intake).unwrap();
+            if !pump.paused {
+                pump.activity();
+                self.progress.shore_water = true;
+                supplies.meter(self, boiler, LinkKind::Water);
+                refill = true;
+            }
         }
         let b = self.stations.get_mut(&boiler).unwrap();
+        if refill {
+            b.water = (b.water + 10).min(4 * LITRE);
+        }
         if b.water == 0 || (!b.hot() && b.water < 10) {
             b.heat = 0;
             return;

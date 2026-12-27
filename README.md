@@ -31,15 +31,21 @@ Open or close the pack with **Tab**. Each stack shows the total you carry. Craft
 - **Inspect** a stack to see its source, recipe and live ingredient counts. U switches between its recipe and a preview of uses. P toggles a recipe pin on the HUD.
 - **Bind a shortcut** by dragging to the hotbar or pressing Shift and a number from 1 through 0. Right-click the shortcut to clear it. While exploring, press that number to open the corresponding stack. Construction modes keep their own number keys.
 
+Back in the field, the gold outline marks the last shortcut you opened. A faded icon with a red zero means the stack ran out. The binding stays in place for your next pickup. A bar under the pick shows its remaining uses. Pinned recipes compare what you carry with the cost of one batch and mark shortages with **!**.
+
+Aim at a production machine to check its job, progress, supplies and output. The controls below it change with the machine. Building and connecting take priority while those tools are active.
+
 [Saving a shift](#saving-a-shift) preserves the layout, locks, auto-sort preference, shortcuts and recipe pin. Saves without a layout start with the default. When old food items are removed, other locked slots and shortcuts stay in place. Sorting or binding a shortcut never changes your stock.
 
 ### Field guide
 
-Press **J** while exploring to open the field guide. It starts on a suggested next step, from making a stone pick to smelting two copper ingots from one ore. Check the live supply counts and missing ingredients before leaving the workshop. Machines keep running while you read.
+Press **J** while exploring to open the field guide. The Workshop chapter starts with a stone pick and leads to two copper ingots from one ore. Check the live supply counts and missing ingredients before leaving the workshop. Machines keep running while you read.
 
-Use **↑ / ↓** to select a step and **← / →** to cycle through its destinations. **Home** returns to the suggested step. Press **Enter** to track the displayed destination and return to the valley. You can also click the rows and controls.
+After you double copper, **J** opens the Industry chapter. It follows the seven studies, your first electrically pressed plate, the factory checks and the six-coil order. A plate made by hand or a coil sitting in your pack won’t count. Use **Page Up** for Workshop and **Page Down** for Industry.
 
-Follow the heading and distance, then aim at the object for its controls. The compass points straight toward the target, so walk around obstacles. Open the guide and press **Backspace** to clear tracking. **J** or **Escape** closes the guide. Before opening it, close other panels and press **Escape** to put away any active B, H or X tool. Save shortcuts close the guide. Loading a save clears the pin.
+Use **↑ / ↓** to select a step and **← / →** to cycle through its destinations. **Home** returns to the suggested step in the latest chapter. Press **Enter** to track the displayed destination and return to the valley. You can also click the rows and controls.
+
+Follow the heading and distance, then aim at the object for its controls. The compass points straight toward the target, so walk around obstacles. Open the guide and press **Backspace** to clear tracking. **J** or **Escape** closes the guide. Before opening it, close other panels and press **Escape** to put away any active B, H or X tool. Save shortcuts close the guide. Loading a save clears the tracked destination and restores the saved recipe pin.
 
 ### First workshop
 
@@ -55,7 +61,7 @@ Gather at least 4 wood and 8 stone in addition to the pick materials. Mine the g
 | Machines | [ and ] select a product. Aim a boiler or firebrick furnace preview at an existing hearth to retrofit it. Q dismantles a station and returns materials. |
 | Storage | [ and ] select a carried item. E stores it and Z takes the output. |
 | Connections | X selects or changes the source. Aim at a destination, use [ and ] to change service, then E to connect or Q to recover. Hold Shift with E or Q to keep the source. Escape cancels. |
-| Research bench | E inserts samples. [ and ] select a study. V starts it. Once all studies finish, V starts the coil order and later reads the trace. |
+| Research bench | E inserts samples. [ and ] select a study. V starts it. Once all studies finish, V starts the coil order and later records a reading without opening the panel. |
 | Pack | Tab opens the [field pack](#field-pack). Use the number row outside the pack to inspect a bound stack. |
 
 To build a row of tin hearths, select the tin recipe on one hearth. Aim at it and press T. Use Shift+E on each clear site and E for the last one. Each machine has its own supply, job progress and connections. Changing machine type drops the copied recipe. To retrofit a hearth, start with B. A retrofit always closes the tool.
@@ -72,6 +78,8 @@ Aim at a station and press **F**. In a list, click a button or use ↑ and ↓ t
 * **2 Inventory** moves one, half or as many items as fit. Hold Shift and drag across compatible stacks to load them. Crates leave picks, pails and water in the pack. Boilers accept water.
 * **3 Routes** shows connected equipment and cargo in transit. Press R here to choose a destination, aim at it and press F to inspect the route before connecting.
 * **4 Research** and **5 Order** appear at the research bench. Check the sample wells, start or cancel a study, inspect the delivery record and take the solar reading here.
+
+To watch the instrument, aim at the research bench and press **F** then **5**. Select the first row and press **Enter** to start the order. When the bench shows six coils received and four line records, choose **Read trace** and keep the panel open for four seconds. Use **Read again** to replay the reading without spending more coils.
 
 #### Steam crusher
 

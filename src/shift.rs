@@ -3,6 +3,8 @@ mod construction;
 pub(crate) mod feedback;
 pub(crate) mod guide;
 mod interface;
+#[cfg(feature = "dev-mcp")]
+pub(crate) use interface::Group as FieldLayer;
 mod markers;
 mod pack;
 pub mod saves;
@@ -42,6 +44,7 @@ impl Plugin for ShiftPlugin {
             .add_plugins((PlantPlugin, solfall::gather_hint::GatherHintPlugin))
             .add_plugins(solfall::console_view::ConsolePlugin)
             .init_resource::<Field>()
+            .init_resource::<interface::HudIcons>()
             .add_systems(
                 PostUpdate,
                 cargo
@@ -57,6 +60,10 @@ impl Plugin for ShiftPlugin {
                     play,
                     guide::update,
                     interface::refresh,
+                    interface::icons,
+                    interface::hotbar::refresh,
+                    interface::pin::refresh,
+                    interface::station::refresh,
                     pack::refresh,
                 )
                     .chain()
@@ -97,6 +104,7 @@ pub struct Field {
     build: construction::Construction,
     workshop: workshop::Workshop,
     pack: pack::Pack,
+    last_shortcut: Option<(usize, Item)>,
     wear: u32,
     remainder: f64,
     target: Target,
@@ -117,6 +125,7 @@ impl Default for Field {
             build: default(),
             workshop: default(),
             pack: default(),
+            last_shortcut: None,
             wear: 0,
             remainder: 0.,
             target: default(),
@@ -254,7 +263,7 @@ impl Field {
     }
 
     #[cfg(feature = "dev-mcp")]
-    pub fn report(&self) -> serde_json::Value {
+    pub fn report(&self, layers: &Query<(&FieldLayer, &Node)>) -> serde_json::Value {
         let items: std::collections::BTreeMap<_, _> = self
             .works
             .factory
@@ -262,7 +271,7 @@ impl Field {
             .iter()
             .map(|(k, v)| (k.name(), v))
             .collect();
-        serde_json::json!({"items":items,"pack":self.pack.report(),"wear":self.wear,"ticks":self.works.factory.ticks,
+        serde_json::json!({"items":items,"pack":self.pack.report(), "hud":interface::hotbar::report(self, layers),"wear":self.wear,"ticks":self.works.factory.ticks,
             "objective":interface::objective(self), "workshop":self.workshop.report(&self.works,self.target), "message":self.message,"target":match self.target {Target::Resource(id)=>Some(id),_=>None}})
     }
 }

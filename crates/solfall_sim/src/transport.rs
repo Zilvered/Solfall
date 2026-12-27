@@ -3,6 +3,7 @@
 use crate::inventory::Proof;
 use crate::*;
 use StationKind::*;
+use std::cell::OnceCell;
 use std::collections::HashMap;
 
 pub(super) const SPACING: u64 = 2 * HZ as u64; // thirty items per minute
@@ -68,7 +69,7 @@ impl StationKind {
 // cannot change the station, job or belt iteration order.
 pub(super) enum Supplies {
     Scan,
-    Indexed(HashMap<(Id, LinkKind), usize>),
+    Indexed(OnceCell<HashMap<(Id, LinkKind), usize>>),
 }
 
 impl Supplies {
@@ -78,9 +79,15 @@ impl Supplies {
         if links.len() < 160 {
             return Self::Scan;
         }
+        // Skip indexing on ticks with no port requests. The first
+        // request builds the index for the rest of this tick.
+        Self::Indexed(OnceCell::new())
+    }
+
+    fn index(links: &[Link]) -> HashMap<(Id, LinkKind), usize> {
         let services = links.iter().filter(|l| l.kind != LinkKind::Belt).count();
         if services == 0 {
-            return Self::Indexed(HashMap::new());
+            return HashMap::new();
         }
         let mut inputs = HashMap::with_capacity(services);
         for (i, link) in links.iter().enumerate() {
@@ -88,12 +95,15 @@ impl Supplies {
                 inputs.entry((link.to, link.kind)).or_insert(i);
             }
         }
-        Self::Indexed(inputs)
+        inputs
     }
 
     fn inlet(&self, f: &Factory, to: Id, kind: LinkKind) -> Option<usize> {
         match self {
-            Self::Indexed(inputs) => inputs.get(&(to, kind)).copied(),
+            Self::Indexed(inputs) => inputs
+                .get_or_init(|| Self::index(&f.links))
+                .get(&(to, kind))
+                .copied(),
             Self::Scan => f.links.iter().position(|l| l.to == to && l.kind == kind),
         }
     }
