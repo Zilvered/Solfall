@@ -21,6 +21,7 @@ pub(super) struct Scene {
     placed: BTreeMap<Id, Placed>,
     links: BTreeMap<Key, Connected>,
     ghost: Option<Placed>,
+    ghost_warning: bool,
     preview: Option<(LinkPreview, Connected)>,
 }
 
@@ -44,6 +45,7 @@ struct Palette {
     body: Handle<StandardMaterial>,
     active: Handle<StandardMaterial>,
     allowed: Handle<StandardMaterial>,
+    warning: Handle<StandardMaterial>,
     denied: Handle<StandardMaterial>,
     shadow: Handle<StandardMaterial>,
     contact: BoundedMesh,
@@ -119,6 +121,7 @@ impl Painter<'_, '_> {
             body: mat(Color::WHITE, AlphaMode::Opaque),
             active: mat(Color::linear_rgb(1.28, 1.38, 1.29), AlphaMode::Opaque),
             allowed: mat(Color::srgba(0.38, 0.99, 0.86, 0.35), AlphaMode::Blend),
+            warning: mat(Color::srgba(1., 0.68, 0.15, 0.42), AlphaMode::Blend),
             denied: mat(Color::srgba(1., 0.34, 0.22, 0.4), AlphaMode::Blend),
             shadow: mat(Color::WHITE, AlphaMode::Blend),
             contact: self.upload(geometry::shadow()),
@@ -363,6 +366,7 @@ pub(super) fn draw(plant: Res<Plant>, mut state: Local<Scene>, mut brush: Painte
             p.kind != old.pose.kind || p.turns != old.pose.turns || p.valid != old.pose.valid
         })
     {
+        scene.ghost_warning = false;
         old.remove(&mut brush);
         scene.ghost = None;
     }
@@ -370,6 +374,21 @@ pub(super) fn draw(plant: Res<Plant>, mut state: Local<Scene>, mut brush: Painte
         let ghost = scene
             .ghost
             .get_or_insert_with(|| Placed::new(p, Activity::default(), true, lib, &mut brush));
+        if scene.ghost_warning != plant.preview_warning {
+            let palette = lib.palette.as_ref().unwrap();
+            let material = if plant.preview_warning {
+                &palette.warning
+            } else {
+                &palette.allowed
+            };
+            for &(_, entity) in &ghost.parts {
+                brush
+                    .commands
+                    .entity(entity)
+                    .insert(MeshMaterial3d(material.clone()));
+            }
+            scene.ghost_warning = plant.preview_warning;
+        }
         ghost.update(p, Activity::default(), &mut brush);
     }
     scene.links.retain(|&key, old| {

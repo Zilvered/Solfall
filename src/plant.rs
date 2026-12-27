@@ -144,6 +144,7 @@ pub struct Plant {
     runs: BTreeMap<Key, Run>,
     routes: BTreeMap<Key, Vec<Vec3>>,
     candidate: Option<Preview>,
+    preview_warning: bool,
     proposed: Option<LinkPreview>,
     ticks: u64,
     external_cargo: bool,
@@ -231,6 +232,12 @@ impl Plant {
 
     pub fn preview(&mut self, candidate: Option<Preview>) {
         self.candidate = candidate.filter(|p| p.base.is_finite());
+        self.preview_warning = false;
+    }
+
+    /// Warn about a legal but obstructed position without marking it invalid.
+    pub(crate) fn warn_preview(&mut self) {
+        self.preview_warning = self.candidate.is_some_and(|p| p.valid);
     }
 
     pub(crate) fn candidate(&self) -> Option<Preview> {

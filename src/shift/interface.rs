@@ -297,7 +297,15 @@ fn prompt(field: &Field, valley: &Valley, hint: &mut GatherHint) {
         .or_else(|| field.workshop.instructions(&field.works, field.target))
     {
         let (title, detail) = text.split_once('\n').unwrap_or((&text, ""));
-        hint.describe(title, detail);
+        // Keep the controls in the placement panel. A covered exhaust takes
+        // the place of "Ready to place" and leaves unrelated notices alone.
+        if let Some(warning) = field.workshop.vent_warning
+            && let Some((_, controls)) = detail.split_once('\n')
+        {
+            hint.describe(title, &format!("{warning}\n{controls}"));
+        } else {
+            hint.describe(title, detail);
+        }
         return;
     }
     match field.target {
@@ -543,9 +551,7 @@ pub(super) fn refresh(
                 if panel.top != top {
                     panel.top = top;
                 }
-                !state.hidden
-                    && !state.pack
-                    && (!f.message.is_empty() || f.workshop.vent_warning.is_some())
+                !state.hidden && !state.pack && !f.message.is_empty()
             }
         };
         let display = if show { Display::Flex } else { Display::None };
@@ -563,7 +569,7 @@ pub(super) fn refresh(
                 .instruction
                 .as_deref()
                 .map_or_else(|| objective(&f), |s| s.action.clone()),
-            FieldText::Activity => f.workshop.vent_warning.unwrap_or(&f.message).to_owned(),
+            FieldText::Activity => f.message.clone(),
         };
         if text.0 != value {
             text.0 = value;

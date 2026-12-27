@@ -373,6 +373,9 @@ impl Field {
             let warning = plant
                 .candidate()
                 .and_then(|p| super::vents::placement(p, buildings));
+            if warning.is_some() {
+                plant.warn_preview();
+            }
             if self.workshop.vent_warning != warning {
                 self.workshop.vent_warning = warning;
                 self.revision += 1;
