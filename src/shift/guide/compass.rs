@@ -1,6 +1,9 @@
-//! One tracked destination, separate from the reticle and the interaction prompt.
+//! An exploration heading above the optional destination and steering instructions.
 use super::*;
-use crate::{hud::Fonts, shift::Method};
+use crate::{
+    hud::Fonts,
+    shift::{Method, markers},
+};
 use bevy::{
     image::ImageSampler,
     render::{
@@ -15,15 +18,23 @@ use bevy::{
 use std::fmt::Write;
 
 pub(super) fn install(app: &mut App) {
-    app.add_systems(PostStartup, setup)
-        .add_systems(PostUpdate, refresh.before(UiSystem::Prepare));
+    app.add_systems(PostStartup, setup).add_systems(
+        PostUpdate,
+        refresh
+            .after_ignore_deferred(markers::UpdatePlates)
+            .before(UiSystem::Prepare),
+    );
 }
 
 #[derive(Component)]
 struct Compass;
 
 #[derive(Component)]
+struct Guidance;
+
+#[derive(Component)]
 enum Line {
+    Heading(usize),
     Destination,
     Instruction,
 }
@@ -87,64 +98,134 @@ fn setup(mut commands: Commands, fonts: Res<Fonts>, mut images: Option<ResMut<As
             .as_mut()
             .map_or_else(Handle::default, |assets| assets.add(dial(face)))
     });
-    let amber = Color::srgb_u8(248, 185, 105);
+    let strip = Node {
+        width: Percent(100.),
+        max_width: Px(MAX_WIDTH),
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
+        ..default()
+    };
     commands
         .spawn((
             Compass,
             Node {
                 display: Display::None,
                 position_type: PositionType::Absolute,
-                left: Px(LEFT),
+                left: Percent((100. - WIDTH) * 0.5),
                 top: Px(TOP),
-                max_width: Percent(MAX_WIDTH),
-                border: UiRect::left(Px(3.)),
-                padding: UiRect::axes(Px(16.), Px(10.)),
+                width: Percent(WIDTH),
+                flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
-                column_gap: Px(13.),
+                row_gap: Px(GAP),
                 ..default()
             },
-            BackgroundColor(Color::srgba_u8(14, 26, 30, 240)),
-            BorderColor(amber),
         ))
-        .with_children(|row| {
-            row.spawn((
-                Dial(faces),
-                ImageNode::default(),
+        .with_children(|root| {
+            root.spawn((
                 Node {
-                    width: Px(50.),
-                    height: Px(50.),
-                    flex_shrink: 0.,
-                    ..default()
+                    height: Px(HEADING),
+                    ..strip.clone()
                 },
-            ));
-            row.spawn(Node {
-                flex_direction: FlexDirection::Column,
-                row_gap: Px(3.),
-                ..default()
-            })
-            .with_child((
-                Line::Destination,
-                fonts.label("", 22., true, Color::srgb_u8(244, 242, 230)),
+                BackgroundColor(Color::srgba_u8(14, 26, 30, 208)),
+                BorderRadius::all(Px(6.)),
             ))
-            .with_child((Line::Instruction, fonts.label("", 19., true, amber)));
+            .with_children(|row| {
+                for i in 0..3 {
+                    if i != 0 {
+                        row.spawn((
+                            Node {
+                                width: Percent(22.),
+                                height: Px(13.),
+                                border: UiRect::bottom(Px(2.)),
+                                align_items: AlignItems::End,
+                                justify_content: JustifyContent::SpaceEvenly,
+                                ..default()
+                            },
+                            BorderColor(MUTED),
+                        ))
+                        .with_children(|scale| {
+                            for j in 0..5 {
+                                scale.spawn((
+                                    Node {
+                                        width: Px(2.),
+                                        height: Px(if j == 2 { 11. } else { 6. }),
+                                        ..default()
+                                    },
+                                    BackgroundColor(MUTED),
+                                ));
+                            }
+                        });
+                    }
+                    row.spawn(Node {
+                        width: Percent(if i == 1 { 28. } else { 14. }),
+                        justify_content: JustifyContent::Center,
+                        ..default()
+                    })
+                    .with_child((
+                        Line::Heading(i),
+                        fonts.label("", 21., true, if i == 1 { AMBER } else { CREAM }),
+                    ));
+                }
+            });
+            root.spawn((
+                Guidance,
+                Node {
+                    display: Display::None,
+                    height: Px(TRACK),
+                    column_gap: Px(10.),
+                    ..strip
+                },
+                BackgroundColor(Color::srgba_u8(14, 26, 30, 235)),
+                BorderRadius::all(Px(6.)),
+            ))
+            .with_children(|row| {
+                row.spawn((
+                    Dial(faces),
+                    ImageNode::default(),
+                    Node {
+                        width: Px(46.),
+                        height: Px(46.),
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ));
+                row.spawn(Node {
+                    flex_direction: FlexDirection::Column,
+                    row_gap: Px(2.),
+                    ..default()
+                })
+                .with_child((Line::Destination, fonts.label("", 22., true, CREAM)))
+                .with_child((Line::Instruction, fonts.label("", 19., true, AMBER)));
+            });
         });
+}
+
+// North is -Z. In-game yaw turns left, compass headings increase to the right.
+fn heading(yaw: f32) -> ([&'static str; 3], u32) {
+    let degrees = (-yaw.to_degrees()).rem_euclid(360.);
+    let center = ((degrees + 22.5) / 45.) as usize;
+    let points = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+    let labels = [center + 7, center, center + 1].map(|i| points[i % 8]);
+    (labels, degrees.round() as u32 % 360)
 }
 
 fn action(target: Target, field: &Field, valley: &Valley) -> &'static str {
     match target {
-        Target::Station(_) => "[F] Station panel",
+        Target::Station(_) => "[RMB] Station panel",
         Target::Resource(id) => match valley
             .node(id)
             .filter(|_| valley.remaining(id) > 0)
             .map(|node| field.method(node))
         {
-            Some(Method::Gather) => "[E] Gather",
-            Some(Method::Chip) => "[E] Chip by hand",
-            Some(Method::Mine) => "[E] Mine",
-            Some(Method::NeedsPick) => "[Tab] Craft a stone pick",
+            Some(Method::Gather) => "[LMB] Gather",
+            Some(Method::Chip) => "[LMB] Chip by hand",
+            Some(Method::Mine) => "[LMB] Mine",
+            Some(Method::Needs("axe")) => "[E] Equip an axe",
+            Some(Method::Needs("shovel")) => "[E] Equip a shovel",
+            Some(Method::Needs(_)) => "[E] Equip a pick",
             None => "Target unavailable",
         },
-        Target::River if field.pail_space().is_ok() => "[E] Fill pail",
+        Target::River if field.pail_space().is_ok() => "[LMB] Fill pail",
         Target::River | Target::Air => "On target",
     }
 }
@@ -170,18 +251,33 @@ fn steer(out: &mut String, fix: &Fix, pitch: f32) {
     }
 }
 
-// Reserve the same upper strip as the objective, above the 23% toast line.
-// A visible machine's status takes priority over navigation. Try a second row
-// before yielding the corner entirely, leaving the reticle and footer alone.
-const LEFT: f32 = 34.;
-const TOP: f32 = 32.;
-const MAX_WIDTH: f32 = 42.;
+const AMBER: Color = Color::srgb_u8(248, 185, 105);
+const CREAM: Color = Color::srgb_u8(244, 242, 230);
+const MUTED: Color = Color::srgb_u8(161, 186, 183);
+const WIDTH: f32 = 40.;
+const MAX_WIDTH: f32 = 560.;
+const TOP: f32 = 12.;
+const HEADING: f32 = 34.;
+const GAP: f32 = 2.;
+const TRACK: f32 = 72.;
 
-fn safe_top(view: Vec2, scale: f32, fov: f32, anchors: impl Iterator<Item = Vec3>) -> Option<f32> {
-    let width = view.x * MAX_WIDTH / 100.;
-    let height = 24. * scale + 1.25 * ((22. * scale).max(16.) + (19. * scale).max(14.));
-    let tops = [TOP * scale, (0.216 * view.y - height).max(TOP * scale)];
-    let rows = tops.map(|y| Rect::new(LEFT * scale, y, LEFT * scale + width, y + height));
+// Keep both positions above the 23% toast line. Nearby station plates take
+// priority over navigation when neither centered position is free.
+fn safe_top(
+    view: Vec2,
+    scale: f32,
+    fov: f32,
+    tracked: bool,
+    anchors: impl Iterator<Item = Vec3>,
+) -> Option<f32> {
+    let width = (view.x * WIDTH / 100.).min(MAX_WIDTH * scale);
+    let left = (view.x - width) * 0.5;
+    let height = (HEADING + if tracked { GAP + TRACK } else { 0. }) * scale;
+    let first = TOP * scale;
+    let second = (first + height + 6. * scale)
+        .min(0.216 * view.y - height)
+        .max(first);
+    let rows = [first, second].map(|y| Rect::new(left, y, left + width, y + height));
     let mut free = [true; 2];
     let focal = 0.5 * view.y / (0.5 * fov.to_radians()).tan();
     for p in anchors {
@@ -207,7 +303,7 @@ fn safe_top(view: Vec2, scale: f32, fov: f32, anchors: impl Iterator<Item = Vec3
             return None;
         }
     }
-    Some(tops[usize::from(!free[0])] / scale)
+    Some(if free[0] { TOP } else { second / scale })
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
@@ -215,45 +311,39 @@ struct View<'w, 's> {
     window: Query<'w, 's, &'static Window>,
     session: Res<'w, Session>,
     scale: Option<Res<'w, UiScale>>,
-    plant: Option<Res<'w, crate::plant::Plant>>,
+    plates: Option<Res<'w, markers::VisiblePlates>>,
 }
 
 impl View<'_, '_> {
-    fn top(&self, field: &Field, player: &Player, scale: f32) -> Option<f32> {
-        let (Ok(window), Some(plant)) = (self.window.single(), self.plant.as_deref()) else {
+    fn top(&self, player: &Player, scale: f32, tracked: bool) -> Option<f32> {
+        let (Ok(window), Some(plates)) = (self.window.single(), self.plates.as_deref()) else {
             return Some(TOP);
         };
         let eye = crate::shift::ray(player).0;
         let local = Quat::from_rotation_x(-player.pitch) * Quat::from_rotation_y(-player.yaw);
-        let anchors = field
-            .works
-            .factory
-            .stations
-            .keys()
-            .filter_map(|&id| plant.marker(id))
-            .map(|p| local * (p - eye));
+        let anchors = plates.0.iter().map(|&p| local * (p - eye));
         safe_top(
             Vec2::new(window.width(), window.height()),
             scale,
             self.session.fov,
+            tracked,
             anchors,
         )
     }
 }
 
 fn refresh(
-    guide: Res<Guide>,
-    (player, field, valley): (Res<Player>, Res<Field>, Res<Valley>),
+    (guide, player, field, valley): (Res<Guide>, Res<Player>, Res<Field>, Res<Valley>),
     view: View,
     mut root: Single<&mut Node, With<Compass>>,
+    mut card: Single<&mut Node, (With<Guidance>, Without<Compass>)>,
     pointer: Single<(&Dial, &mut ImageNode, &mut Transform)>,
     mut lines: Query<(&Line, &mut Text, &mut TextFont)>,
     mut scratch: Local<String>,
 ) {
-    // F3 occupies this same corner. The guide already suppresses the panel in menus.
     let scale = view.scale.as_ref().map_or(1., |s| s.0.max(0.01));
-    let Some(top) = (guide.show_compass && !view.session.debug)
-        .then(|| view.top(&field, &player, scale))
+    let Some(top) = (guide.show_heading && !view.session.debug)
+        .then(|| view.top(&player, scale, guide.show_compass))
         .flatten()
     else {
         if root.display != Display::None {
@@ -266,6 +356,14 @@ fn refresh(
     }
     if root.top != Px(top) {
         root.top = Px(top);
+    }
+    let display = if guide.show_compass {
+        Display::Flex
+    } else {
+        Display::None
+    };
+    if card.display != display {
+        card.display = display;
     }
     let (face, turn) = match &guide.route {
         None => (Face::Missing, 0.),
@@ -282,16 +380,27 @@ fn refresh(
         pose.rotation = rotation;
     }
 
+    let (labels, degrees) = heading(player.yaw);
     for (line, mut text, mut font) in &mut lines {
         scratch.clear();
         let size = match line {
+            Line::Heading(i) => {
+                scratch.push_str(labels[*i]);
+                if *i == 1 {
+                    write!(scratch, "  {degrees:03}°").unwrap();
+                }
+                21_f32.max(13. / scale)
+            }
+            _ if !guide.show_compass => continue,
             Line::Destination => {
                 if let Some(fix) = &guide.route {
-                    write!(scratch, "{}    ·    {:.1} m", fix.name, fix.meters).unwrap();
+                    write!(scratch, "{} · {:.1} m", fix.name, fix.meters).unwrap();
                 } else {
                     scratch.push_str("Target unavailable");
                 }
-                22_f32.max(16. / scale)
+                // At 800x500 the 286 px beside the dial fits 34 bytes of our Lato labels.
+                let minimum = if scratch.len() > 34 { 14. } else { 16. };
+                22_f32.max(minimum / scale)
             }
             Line::Instruction => {
                 if let Some(fix) = &guide.route {
@@ -335,14 +444,23 @@ mod tests {
     #[test]
     fn close_station_symbols_have_priority_over_both_compass_rows() {
         let view = Vec2::new(800., 500.);
-        let dock = |points: &[Vec3]| safe_top(view, 0.6, 90., points.iter().copied());
-        let upper = Vec3::new(-7.2, 4.8, -6.);
-        let lower = Vec3::new(-7.2, 3.6, -6.);
+        let dock = |points: &[Vec3]| safe_top(view, 0.6, 90., true, points.iter().copied());
+        let upper = Vec3::new(0., 5.4, -6.);
+        let lower = Vec3::new(0., 3.4, -6.);
         let normal = dock(&[]).unwrap();
-        assert_eq!(dock(&[upper * 2., -upper, lower]), Some(normal));
+        let left = Vec3::new(-7.2, 5.4, -6.);
+        assert_eq!(dock(&[upper * 2., -upper, lower, left]), Some(normal));
         let shifted = dock(&[upper]).unwrap();
-        assert!(shifted > normal && shifted * 0.6 + 52. < 0.23 * view.y);
+        assert!(shifted > normal && (shifted + HEADING + GAP + TRACK) * 0.6 < 0.23 * view.y);
         assert_eq!(dock(&[upper, lower]), None);
+    }
+
+    #[test]
+    fn heading_wraps_at_north_and_turns_clockwise() {
+        assert_eq!(heading(0.), (["NW", "N", "NE"], 0));
+        assert_eq!(heading(45_f32.to_radians()), (["W", "NW", "N"], 315));
+        assert_eq!(heading(-90_f32.to_radians()), (["NE", "E", "SE"], 90));
+        assert_eq!(heading(0.1_f32.to_radians()).1, 0);
     }
 
     #[test]
@@ -376,19 +494,22 @@ mod tests {
         let valley = Valley::new(0);
         let ore = Target::Resource(valley.nearest(ResourceKind::Copper, SPAWN).unwrap().id);
         let mut field = Field::default();
-        assert_eq!(action(ore, &field, &valley), "[Tab] Craft a stone pick");
+        assert_eq!(action(ore, &field, &valley), "[E] Equip a pick");
         field.works.factory.inventory.add(Item::Pick, 1);
-        assert_eq!(action(ore, &field, &valley), "[E] Mine");
+        field.pack.layout.reconcile(&field.works.factory.inventory);
+        assert_eq!(action(ore, &field, &valley), "[E] Equip a pick");
+        field.pack.layout.equip(Item::Pick);
+        assert_eq!(action(ore, &field, &valley), "[LMB] Mine");
         assert_eq!(action(Target::River, &field, &valley), "On target");
         field.works.factory.inventory.add(Item::Pail, 1);
-        assert_eq!(action(Target::River, &field, &valley), "[E] Fill pail");
+        assert_eq!(action(Target::River, &field, &valley), "[LMB] Fill pail");
         field.works.factory.inventory.add(Item::Water, 4);
         assert_eq!(action(Target::River, &field, &valley), "On target");
     }
 
-    fn visible(world: &mut World) -> bool {
+    fn visible<T: Component>(world: &mut World) -> bool {
         world
-            .query_filtered::<&Node, With<Compass>>()
+            .query_filtered::<&Node, With<T>>()
             .single(world)
             .unwrap()
             .display
@@ -396,12 +517,13 @@ mod tests {
     }
 
     fn check(world: &mut World, expected: [&str; 2], face: Face, direction: Vec3) {
-        assert!(visible(world));
+        assert!(visible::<Compass>(world) && visible::<Guidance>(world));
         let scale = world.resource::<UiScale>().0;
         let mut labels = world.query::<(&Line, &Text, &TextFont)>();
-        assert_eq!(labels.iter(world).count(), 2);
+        assert_eq!(labels.iter(world).count(), 5);
         for (line, text, font) in labels.iter(world) {
             let (i, min) = match line {
+                Line::Heading(_) => continue,
                 Line::Destination => (0, 15.99),
                 Line::Instruction => (1, 13.99),
             };
@@ -415,7 +537,7 @@ mod tests {
     }
 
     #[test]
-    fn small_window_hides_untracked_and_debug_then_reuses_faces_without_stale_actions() {
+    fn small_window_keeps_heading_while_untracked_and_hides_both_for_debug() {
         let mut app = App::new();
         app.init_resource::<Fonts>()
             .init_resource::<Assets<Image>>()
@@ -427,15 +549,28 @@ mod tests {
             .insert_resource(UiScale(0.6));
         install(&mut app);
         app.update();
-        assert!(!visible(app.world_mut()));
+        assert!(!visible::<Compass>(app.world_mut()));
+
+        app.world_mut().resource_mut::<Guide>().show_heading = true;
+        app.update();
+        assert!(visible::<Compass>(app.world_mut()));
+        let world = app.world_mut();
+        assert!(!visible::<Guidance>(world));
+        assert!(
+            world
+                .query::<(&Line, &Text)>()
+                .iter(world)
+                .any(|(l, t)| matches!(l, Line::Heading(1)) && t.0 == "E  090°")
+        );
 
         app.insert_resource(Guide {
+            show_heading: true,
             show_compass: true,
             route: Some(fix()),
             ..default()
         });
         app.update();
-        let title = "Hearth #7    ·    4.3 m";
+        let title = "Hearth #7 · 4.3 m";
         check(
             app.world_mut(),
             [title, "E    ·    Turn right  90°"],
@@ -446,10 +581,24 @@ mod tests {
         app.update();
         check(
             app.world_mut(),
-            [title, "[F] Station panel"],
+            [title, "[RMB] Station panel"],
             Face::Located,
             Vec3::NEG_Y,
         );
+        app.world_mut().resource_mut::<Guide>().route = Some(Fix {
+            name: "Firebrick furnace #4294967295".into(),
+            meters: 1414.2,
+            ..fix()
+        });
+        app.update();
+        let world = app.world_mut();
+        assert!(world.query::<(&Line, &Text, &TextFont)>().iter(world).any(
+            |(line, title, font)| {
+                matches!(line, Line::Destination)
+                    && title.0 == "Firebrick furnace #4294967295 · 1414.2 m"
+                    && (font.font_size * 0.6 - 14.).abs() < 0.01
+            }
+        ));
         app.world_mut().resource_mut::<Guide>().route = None;
         app.update();
         check(
@@ -460,7 +609,7 @@ mod tests {
         );
         app.world_mut().resource_mut::<Session>().debug = true;
         app.update();
-        assert!(!visible(app.world_mut()));
+        assert!(!visible::<Compass>(app.world_mut()));
         assert_eq!(app.world().resource::<Assets<Image>>().len(), 3);
     }
 }

@@ -19,7 +19,7 @@ await withGame(async ({ step, state, capture, cwd, sha256 }) => {
     await step(3);
     return s;
   };
-  const take = async (item, count, point, key = 'E') => {
+  const take = async (item, count, point, key = 'C') => {
     await look(...point);
     const s = await press(key);
     assert.equal(s.field.items[item], count, JSON.stringify(s));
@@ -45,7 +45,7 @@ await withGame(async ({ step, state, capture, cwd, sha256 }) => {
     assert.equal(plan.field.workshop.building, name);
     assert.match(plan.field.workshop.instructions, /Ready to place/, JSON.stringify(plan.field));
     await capture();
-    const built = await press('E');
+    const built = await press('C');
     const unit = machine(built, name);
     assert.equal(unit.pose[0][0], x);
     assert.equal(unit.pose[0][2], z);
@@ -78,11 +78,11 @@ await withGame(async ({ step, state, capture, cwd, sha256 }) => {
   await press('R');
   const bench = await place('1','Workbench',-4,0);
   assert.equal(bench.field.items.Wood, 6);
-  const milled = await press('E');
+  const milled = await press('C');
   assert.equal(milled.field.items.Plank, 4);
   await press('Next');
-  assert.equal((await press('E')).field.items.Paper, 2);
-  const removed = await press('Q');
+  assert.equal((await press('C')).field.items.Paper, 2);
+  const removed = await press('K');
   assert.equal(removed.field.items.Wood, 8);
   assert.equal(removed.field.workshop.stations.length, 0);
   await place('1','Workbench',-4,0);
@@ -91,7 +91,7 @@ await withGame(async ({ step, state, capture, cwd, sha256 }) => {
   assert.match(machine(empty,'Hearth').status, /Needs|fuel|coal/i);
   checkpoints.empty = empty;
   await capture();
-  await press('E');
+  await press('C');
   const hot = await step(90);
   const hearth = machine(hot,'Hearth');
   assert.ok(hearth.running && hearth.progress > 0 && hearth.progress < 1, JSON.stringify(hot.field));
@@ -107,7 +107,7 @@ await withGame(async ({ step, state, capture, cwd, sha256 }) => {
   const saved = await checkpoint('F6');
   assert.equal(saved.saves.saved, 1, JSON.stringify(saved));
   checkpoints.saved = saved;
-  const demolished = await press('Q');
+  const demolished = await press('K');
   assert.equal(demolished.field.workshop.stations.length, 1);
   assert.equal(demolished.field.items.Stone, 29);
   await press('R');

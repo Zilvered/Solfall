@@ -165,11 +165,15 @@ mod tests {
 
     #[test]
     fn opening_targets_match_live_gathering_and_regrowth_in_every_layout() {
-        let player = Player::in_valley();
         let field = Field::default();
         for layout in 0..=2 {
             let mut valley = Valley::new(layout);
-            for item in [Item::Wood, Item::Stone, Item::Berries] {
+            for item in [Item::Wood, Item::Stone, Item::Fiber] {
+                let mut player = Player::in_valley();
+                if item == Item::Fiber {
+                    // Walk within reach of the first grass patch.
+                    player.motion.feet.z = -3.;
+                }
                 let destination = Resource(item);
                 let first = locate(destination, &field, &valley, &player).unwrap();
                 check_aim(&first, &field, &valley, &player);

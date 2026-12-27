@@ -20,7 +20,7 @@ choices! { Item,
     Wood => "Wood", Fiber => "Fiber", Resin => "Resin", Stone => "Stone",
     Clay => "Clay", Sand => "Sand", Coal => "Coal", RawCopper => "Copper ore",
     RawTin => "Tin ore", RawIron => "Iron ore", Water => "Water (L)",
-    Berries => "Berries", Roots => "Roots", Pick => "Stone pick", Hammer => "Hammer",
+    Pick => "Stone pick", Hammer => "Hammer",
     Pail => "Water pail", Plank => "Plank", Paper => "Paper", Charcoal => "Charcoal",
     Copper => "Copper", Tin => "Tin", Iron => "Iron", BronzeBlend => "Bronze blend",
     Bronze => "Bronze", Pipe => "Bronze pipe", CrushedCopper => "Crushed copper",
@@ -31,7 +31,19 @@ choices! { Item,
     Graphite => "Graphite", MagneticRod => "Magnetic rod", Resistor => "Resistor",
     Board => "Board", Circuit => "Basic circuit", Motor => "Motor", Piston => "Piston",
     Hull => "LV hull", Rotor => "Rotor", GreenSample => "Electrical sample",
-    Belt => "Belt section", DrillHead => "Drill head", Coil => "Instrument coil"
+    Belt => "Belt section", DrillHead => "Drill head", Coil => "Instrument coil",
+    Axe => "Stone axe", Shovel => "Stone shovel", IronPick => "Iron pick",
+    IronAxe => "Iron axe", IronShovel => "Iron shovel"
+}
+
+impl Item {
+    pub const fn durability(self) -> u32 {
+        match self {
+            Self::Pick | Self::Axe | Self::Shovel => 192,
+            Self::IronPick | Self::IronAxe | Self::IronShovel => 576,
+            _ => 0,
+        }
+    }
 }
 
 choices! { Study,
@@ -131,6 +143,11 @@ macro_rules! recipes {
 use Study::*;
 recipes! {
     Pick "Stone pick" [Stone 3, Wood 2, Fiber 1] -> Pick 1, 0, None;
+    Axe "Stone axe" [Stone 2, Wood 2, Fiber 1] -> Axe 1, 0, None;
+    Shovel "Stone shovel" [Stone 1, Wood 2, Fiber 1] -> Shovel 1, 0, None;
+    IronPick "Iron pick" [Iron 3, Wood 2] -> IronPick 1, 0, None;
+    IronAxe "Iron axe" [Iron 2, Wood 2] -> IronAxe 1, 0, None;
+    IronShovel "Iron shovel" [Iron 1, Wood 2] -> IronShovel 1, 0, None;
     Hammer "Wooden hammer" [Wood 2, Fiber 1] -> Hammer 1, 0, None;
     Plank "Saw planks" [Wood 1] -> Plank 4, 0, None;
     Paper "Press paper" [Wood 1] -> Paper 2, 0, None;
@@ -174,7 +191,16 @@ recipes! {
 
 impl Recipe {
     pub const fn by_hand(self) -> bool {
-        matches!(self, Self::Pick | Self::Hammer)
+        matches!(
+            self,
+            Self::Pick
+                | Self::Hammer
+                | Self::Axe
+                | Self::Shovel
+                | Self::IronPick
+                | Self::IronAxe
+                | Self::IronShovel
+        )
     }
     pub const fn craftable(self) -> bool {
         self.seconds() == 0

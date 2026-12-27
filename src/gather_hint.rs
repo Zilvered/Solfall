@@ -67,6 +67,10 @@ impl GatherHint {
         self.detail.clear();
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.title.is_empty()
+    }
+
     /// Additional user preference. Leave at 1 if already applied through UiScale.
     pub fn set_scale(&mut self, scale: f32) {
         self.scale = if scale.is_finite() && scale > 0. {
@@ -125,7 +129,7 @@ fn setup(mut commands: Commands, fonts: Option<ResMut<Assets<Font>>>) {
                 display: Display::None,
                 position_type: PositionType::Absolute,
                 width: Val::Percent(100.),
-                bottom: Val::Percent(14.),
+                bottom: Val::Px(134.),
                 justify_content: JustifyContent::Center,
                 ..default()
             },
@@ -136,11 +140,14 @@ fn setup(mut commands: Commands, fonts: Option<ResMut<Assets<Font>>>) {
                     max_width: Val::Percent(84.),
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Center,
-                    padding: UiRect::axes(Val::Px(18.), Val::Px(10.)),
+                    padding: UiRect::axes(Val::Px(20.), Val::Px(10.)),
+                    border: UiRect::all(Val::Px(2.)),
                     row_gap: Val::Px(3.),
                     ..default()
                 },
-                BackgroundColor(Color::srgb_u8(25, 35, 40)),
+                BorderColor(Color::srgb_u8(70, 97, 110)),
+                BorderRadius::all(Val::Px(10.)),
+                BackgroundColor(Color::srgba_u8(16, 29, 38, 244)),
             ))
             .with_child(line(Line::Title, bold, Color::srgb_u8(244, 241, 232)))
             .with_child(line(Line::Detail, regular, Color::srgb_u8(237, 179, 103)));
@@ -153,7 +160,7 @@ fn refresh(
     mut root: Single<&mut Node, With<HintRoot>>,
     mut lines: Query<(&Line, &mut Text, &mut TextFont)>,
 ) {
-    let display = if hint.title.is_empty() {
+    let display = if hint.is_empty() {
         Display::None
     } else {
         Display::Flex
@@ -235,8 +242,17 @@ mod tests {
         assert_eq!(read(&mut app, Line::Title).0, "Fresh water");
         assert_eq!(read(&mut app, Line::Detail).0, "[E] Fill pail");
 
+        // Door prompts have a title but no detail and still occupy the focus area.
+        app.world_mut()
+            .resource_mut::<GatherHint>()
+            .describe("E    Close door", "");
+        app.update();
+        assert!(!app.world().resource::<GatherHint>().is_empty());
+        assert!(visible(&mut app));
+
         app.world_mut().resource_mut::<GatherHint>().clear();
         app.update();
+        assert!(app.world().resource::<GatherHint>().is_empty());
         assert!(!visible(&mut app));
         assert!(read(&mut app, Line::Detail).0.is_empty());
     }

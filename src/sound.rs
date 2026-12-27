@@ -61,6 +61,7 @@ impl Cue {
 #[derive(Clone, Copy, Debug)]
 pub struct Mix {
     pub master_volume: f32,
+    pub footstep_volume: f32,
     pub machinery_volume: f32,
     pub warning_volume: f32,
 }
@@ -69,6 +70,7 @@ impl Default for Mix {
     fn default() -> Self {
         Self {
             master_volume: 0.5,
+            footstep_volume: crate::preferences::Settings::default().footstep_volume,
             machinery_volume: 1.,
             warning_volume: 1.,
         }
@@ -107,6 +109,7 @@ impl Sounds {
         let channel = match cue {
             Cue::Production | Cue::Steam => self.mix.machinery_volume,
             Cue::Reject => self.mix.warning_volume,
+            Cue::StepDirt | Cue::StepMetal => self.mix.footstep_volume,
             _ => 1.,
         };
         let level = |n: f32| if n.is_finite() { n.clamp(0., 1.) } else { 0. };
@@ -196,6 +199,10 @@ mod tests {
             assert!(sounds.play(cue).is_none());
         }
         let mut sounds = Sounds::new(true);
+        assert_eq!(sounds.gain(Cue::StepDirt, 0.), 0.1);
+        sounds.mix.footstep_volume = 0.;
+        assert!(sounds.play(Cue::StepDirt).is_none());
+        assert!(sounds.play(Cue::StepMetal).is_none());
         assert_eq!(sounds.gain(Cue::Steam, 2.), 0.5);
         assert_eq!(sounds.gain(Cue::Production, 13.), 0.125);
         for metres in [-1., 24., f32::INFINITY, f32::NAN] {

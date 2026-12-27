@@ -39,7 +39,7 @@ await withGame(async game => {
     await press('B');
     const plan = await press(key);
     assert.equal(plan.field.workshop.building, kind);
-    const built = await press('E');
+    const built = await press('C');
     const m = built.field.workshop.stations.find(m => m.pose[0][0] === x && m.pose[0][2] === z);
     assert.equal(m?.kind, kind, JSON.stringify(built.field));
     await face(m.id);
@@ -66,10 +66,10 @@ await withGame(async game => {
   await save(3);
   const bench = await place(-4, 0, '1', 'Workbench');
   const hearth = await place(-4, 2, '2', 'Hearth');
-  await press('E');
+  await press('C');
   const kiln = await place(4, 2, '2', 'Hearth');
   await press('Next');
-  await press('E');
+  await press('C');
   const pair = await step(25);
   assert.ok(machine(pair, hearth).running && machine(pair, kiln).running);
   await save(2);
@@ -78,49 +78,49 @@ await withGame(async game => {
   // Copper continues to smelt while the second hearth makes tin and iron.
   await collectAndUnload(kiln, 'Tin', 4, 20);
   await press('Next');
-  await press('E');
+  await press('C');
   await collectAndUnload(kiln, 'Iron', 3, 15);
   await face(bench);
   await press('Next');
   await press('Next');
-  assert.equal((await press('E')).field.items['Water pail'], 1);
+  assert.equal((await press('C')).field.items['Water pail'], 1);
   await press('R');
   await step(115, ['Shift', 'D']);
   await aim(18, -0.45, 0);
-  assert.equal((await press('E')).field.items['Water (L)'], 4);
+  assert.equal((await press('C')).field.items['Water (L)'], 4);
   await press('R');
   // Save latency can shift this running hearth close to its thirteenth smelt.
   await collectAndUnload(hearth, 'Copper', 12, 60, 1);
 
   await face(bench);
   await press('Next');
-  for (let i = 0; i < 4; i++) await press('E');
+  for (let i = 0; i < 4; i++) await press('C');
   assert.equal((await state()).field.items['Bronze blend'], 16);
   await face(hearth);
   for (let i = 0; i < 3; i++) await press('Next');
-  await press('E');
+  await press('C');
   await waitForOutput(hearth, 'Bronze', 16, 80);
   assert.equal((await press('Z')).field.items.Bronze, 16);
   // Leave the hearth ready for the crusher's output when the player loads slot 1.
   assert.equal(machine(await press('Next'), hearth).job, 'Smelt crushed copper');
   await face(bench);
   await press('Next');
-  assert.equal((await press('E')).field.items['Bronze pipe'], 4);
+  assert.equal((await press('C')).field.items['Bronze pipe'], 4);
 
   await face(kiln);
   await press('B');
   await press('3');
-  assert.equal(machine(await press('E'), kiln).kind, 'Boiler');
+  assert.equal(machine(await press('C'), kiln).kind, 'Boiler');
   await face(kiln);
-  await press('E');
+  await press('C');
   const crusher = await place(4, 0, '4', 'Steam crusher');
-  const loaded = await press('E');
+  const loaded = await press('C');
   const ore = machine(loaded, crusher).input['Copper ore'];
   assert.equal(ore, 52);
   await face(kiln);
   await press('X');
   await face(crusher);
-  const connected = await press('E');
+  const connected = await press('C');
   assert.equal(connected.field.workshop.links, 1);
   assert.equal(connected.field.items['Bronze pipe'], 3);
   const crushed = await waitForOutput(crusher, 'Crushed copper', 2, 130);
@@ -131,7 +131,7 @@ await withGame(async game => {
   assert.equal((await press('Z')).field.items['Crushed copper'], 2);
   assert.equal((await press('U')).field.items['Copper ore'], ore - 1);
   await face(hearth);
-  await press('E');
+  await press('C');
   await waitForOutput(hearth, 'Copper', 2, 10);
   report.end = await press('Z');
   assert.equal(report.end.field.items.Copper, 2);

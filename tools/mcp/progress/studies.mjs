@@ -39,7 +39,7 @@ export async function studies(game) {
       s = await press('Next');
     }
     assert.ok(s.field.workshop.instructions.includes(product), s.field.workshop.instructions);
-    for (let i = 0; i < batches; i++) s = await press('E');
+    for (let i = 0; i < batches; i++) s = await press('C');
     assert.equal(s.field.items[item], before + batches * yieldPerBatch, s.field.message);
   }
   async function complete(name, seconds, produced, remaining) {
@@ -72,7 +72,7 @@ export async function studies(game) {
   await collect(hearth, 'Bronze', 8);
   await craft(sample, 4, 4);
   await face(game, lab);
-  const loaded = await press('E');
+  const loaded = await press('C');
   assert.equal(machine(loaded, lab).input[sample], 18);
   assert.equal(loaded.field.items.Bronze, 7);
   assert.equal(loaded.field.items.Stone, basic.field.items.Stone);
@@ -90,7 +90,7 @@ export async function studies(game) {
   await press('Next');
   await press('V');
   for (let i = 0; i < 6; i++) await step(300);
-  assert.equal((await press('F')).console.id, lab);
+  assert.equal((await press('I')).console.id, lab);
   const halfway = await press('4');
   assert.equal(halfway.console.tab, 'Research');
   assert.ok(Math.abs(machine(halfway, lab).progress - 0.5) < 0.01);

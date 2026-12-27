@@ -137,10 +137,19 @@ fn setup(mut commands: Commands, fonts: Res<Fonts>) {
                     [26., 9., 220., 69.],
                     fonts.label("Field guide", 38., true, IVORY),
                 );
-                cell(
+                button(
                     panel,
-                    [250., 13., 420., 64.],
-                    fonts.label("THE FIRST SHIFT", 20., true, GOLD),
+                    &fonts,
+                    [245., 18., 254., 52.],
+                    Choice::Chapter(Chapter::Workshop),
+                    "PgUp    Workshop",
+                );
+                button(
+                    panel,
+                    &fonts,
+                    [509., 18., 259., 52.],
+                    Choice::Chapter(Chapter::Industry),
+                    "PgDn    Industry",
                 );
                 button(
                     panel,
@@ -336,6 +345,8 @@ fn enabled(guide: &Guide, choice: Choice) -> bool {
             .is_some_and(|e| e.targets.len() > 1),
         Choice::Track => guide.preview.is_some() && guide.destination().is_some(),
         Choice::Clear => guide.pin.is_some(),
+        Choice::Chapter(Chapter::Workshop) => true,
+        Choice::Chapter(Chapter::Industry) => guide.industry_unlocked,
         Choice::Goal => guide.goal < guide.entries.len(),
         Choice::Close => true,
     }
@@ -352,7 +363,8 @@ fn clicks(mut guide: ResMut<Guide>, buttons: Query<(&Choice, &Interaction), Chan
 }
 
 fn paint(guide: &Guide, choice: Choice, interaction: Interaction) -> (Color, Color) {
-    let selected = choice == Choice::Select(guide.selected);
+    let selected =
+        choice == Choice::Select(guide.selected) || choice == Choice::Chapter(guide.chapter);
     let edge = if selected { GOLD } else { Color::NONE };
     let fill = if !enabled(guide, choice) {
         INK
@@ -446,6 +458,11 @@ impl Label {
                 ),
             },
             Self::Button(choice, name) => {
+                let name = if choice == Choice::Chapter(Chapter::Industry) && !g.industry_unlocked {
+                    "After double copper"
+                } else {
+                    name
+                };
                 let color = if !enabled(g, choice) {
                     Color::srgb_u8(143, 162, 157)
                 } else if choice == Choice::Track {
@@ -590,7 +607,9 @@ mod tests {
                 .map(|c| metrics.advance_width(map.map(c)))
                 .sum::<f32>()
         };
-        for e in &g.entries {
+        let late = industry::entries(&Default::default());
+        assert_eq!(late.len(), STEPS);
+        for e in g.entries.iter().chain(late.iter()) {
             assert!(width(e.title) <= 278., "{}", e.title);
             assert!(e.costs.len() <= COSTS);
             for cost in &e.costs {

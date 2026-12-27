@@ -3,6 +3,8 @@
 use crate::inventory::Proof;
 use crate::*;
 use StationKind::*;
+use std::cell::OnceCell;
+use std::collections::HashMap;
 
 pub(super) const SPACING: u64 = 2 * HZ as u64; // thirty items per minute
 pub(super) const TRAVEL: u64 = HZ as u64 / 2; // four metres per second
@@ -59,6 +61,62 @@ impl StationKind {
             Hearth | FirebrickFurnace => 2,
             _ => 1,
         }
+    }
+}
+
+// Links can be reordered or replaced between ticks, including through the
+// public vector. Index just this step. Only look up entries by key so the map
+// cannot change the station, job or belt iteration order.
+pub(super) enum Supplies {
+    Scan,
+    Indexed(OnceCell<HashMap<(Id, LinkKind), usize>>),
+}
+
+impl Supplies {
+    pub(super) fn for_tick(links: &[Link]) -> Self {
+        // A direct search is cheaper on small workshops. The busy benchmark
+        // breaks even at about 150 links. Avoid reserving space for belts.
+        if links.len() < 160 {
+            return Self::Scan;
+        }
+        // Skip indexing on ticks with no port requests. The first
+        // request builds the index for the rest of this tick.
+        Self::Indexed(OnceCell::new())
+    }
+
+    fn index(links: &[Link]) -> HashMap<(Id, LinkKind), usize> {
+        let services = links.iter().filter(|l| l.kind != LinkKind::Belt).count();
+        if services == 0 {
+            return HashMap::new();
+        }
+        let mut inputs = HashMap::with_capacity(services);
+        for (i, link) in links.iter().enumerate() {
+            if link.kind != LinkKind::Belt {
+                inputs.entry((link.to, link.kind)).or_insert(i);
+            }
+        }
+        inputs
+    }
+
+    fn inlet(&self, f: &Factory, to: Id, kind: LinkKind) -> Option<usize> {
+        match self {
+            Self::Indexed(inputs) => inputs
+                .get_or_init(|| Self::index(&f.links))
+                .get(&(to, kind))
+                .copied(),
+            Self::Scan => f.links.iter().position(|l| l.to == to && l.kind == kind),
+        }
+    }
+
+    pub(super) fn source(&self, f: &Factory, to: Id, kind: LinkKind) -> Option<Id> {
+        self.inlet(f, to, kind).map(|i| f.links[i].from)
+    }
+
+    pub(super) fn meter(&self, f: &mut Factory, to: Id, kind: LinkKind) {
+        let i = self.inlet(f, to, kind).expect("routed supply");
+        let l = &mut f.links[i];
+        l.last_tick = f.ticks;
+        l.transfers += 1;
     }
 }
 
@@ -159,23 +217,6 @@ impl Factory {
             recovered.put(c.item, 1, c.proof);
         }
         recovered.drain_to(&mut self.inventory, &mut self.progress);
-    }
-
-    pub(super) fn source(&self, id: Id, kind: LinkKind) -> Option<Id> {
-        self.links
-            .iter()
-            .find(|l| l.to == id && l.kind == kind)
-            .map(|l| l.from)
-    }
-
-    pub(super) fn meter(&mut self, to: Id, kind: LinkKind) {
-        let l = self
-            .links
-            .iter_mut()
-            .find(|l| l.kind == kind && l.to == to)
-            .expect("routed supply");
-        l.last_tick = self.ticks;
-        l.transfers += 1;
     }
 
     fn accepts_cargo(&self, id: Id, item: Item, proof: Option<Proof>) -> bool {

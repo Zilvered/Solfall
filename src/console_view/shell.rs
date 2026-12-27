@@ -18,7 +18,10 @@ const WARN: Color = rgb(0xffb094);
 pub(super) fn pointer(
     mut view: ResMut<ConsoleView>,
     controls: Query<(&Control, &Interaction)>,
-    mouse: Res<ButtonInput<MouseButton>>,
+    (mouse, wheel): (
+        Res<ButtonInput<MouseButton>>,
+        Option<Res<bevy::input::mouse::AccumulatedMouseScroll>>,
+    ),
     keys: Res<ButtonInput<KeyCode>>,
     window: Single<&Window>,
     touches: Res<Touches>,
@@ -41,7 +44,10 @@ pub(super) fn pointer(
         s.sweep.clear();
     }
     // A completed transaction can reorder rows beneath a stationary mouse.
-    if !moved && !click {
+    let scroll = wheel.map_or(0., |w| w.delta.y);
+    let single =
+        s.tab == Tab::Inventory && (mouse.just_pressed(MouseButton::Right) || scroll != 0.);
+    if !moved && !click && !single {
         return;
     }
     if let Some((&control, _)) = controls.iter().find(|(_, i)| {
@@ -51,6 +57,18 @@ pub(super) fn pointer(
             Interaction::Hovered
         }
     }) {
+        if single && let Control::Press(r, _) | Control::Focus(r, _) = control {
+            use solfall_console::inventory::Command;
+            let first = s.rows().get(r).and_then(|row| row.buttons.first());
+            if first.is_some_and(|b| match b.action {
+                Action::Inventory(Command::Insert { .. }) => scroll <= 0.,
+                Action::Inventory(Command::Withdraw { .. }) => scroll >= 0.,
+                _ => false,
+            }) {
+                s.pointer = Some(Control::Press(r, 0));
+            }
+            return;
+        }
         s.pointer = match control {
             Control::Press(r, _) | Control::Focus(r, _) if sweep => Some(Control::Sweep(r)),
             _ if click => Some(control),
@@ -183,7 +201,11 @@ pub(super) fn render(
     mut nodes: Query<&mut Node>,
 ) {
     let dirty = std::mem::take(&mut view.dirty);
-    let Some(s) = view.screen.as_ref() else {
+    let Some(s) = view
+        .screen
+        .as_ref()
+        .filter(|_| view.custom_station_id().is_none())
+    else {
         if let Some(root) = canvas.root.take() {
             commands.entity(root).despawn();
             canvas.panel = None;

@@ -29,8 +29,8 @@ fn valley_can_cross_the_shallows_reach_a_bank_and_walk_to_the_boundary() {
 
 #[test]
 fn node_identity_matches_generator_revision() {
-    // Persisted reserves are addressed by node ordinal. Any change here requires
-    // a generator revision and a migration decision before shipping.
+    // Generator 1, excluding retired entries only. The signature covers each
+    // surviving ID, kind, yield and horizontal position to the centimetre.
     let signatures = [0, 1, 2].map(|layout| {
         let valley = Valley::new(layout);
         let mut h: u64 = 0xcbf29ce484222325;
@@ -45,16 +45,16 @@ fn node_identity_matches_generator_revision() {
                 h = (h ^ u64::from(word)).wrapping_mul(0x100000001b3);
             }
         }
-        h
+        (valley.nodes().len(), valley.resources.slots(), h)
     });
     assert_eq!(
         (GENERATOR, signatures),
         (
             1,
             [
-                3763656365828524388,
-                13475169528947157449,
-                6929061431030749725
+                (5649, 6055, 10656922236306983246),
+                (5650, 6059, 18302172265794309950),
+                (5678, 6080, 8716961665980951061),
             ]
         )
     );
@@ -102,12 +102,12 @@ fn guaranteed_opening_and_alternate_seams_in_every_layout() {
     for layout in 0..=2 {
         let v = Valley::new(layout);
         let second = Valley::new(layout);
-        assert!(v.nodes.len() > 3000);
-        assert_eq!(v.nodes.len(), second.nodes.len());
-        for (id, n) in v.nodes().iter().enumerate() {
-            assert_eq!(n.id as usize, id);
-            assert_eq!(n.position, second.nodes()[id].position);
-            assert_eq!(n.kind, second.nodes()[id].kind);
+        assert_eq!(v.nodes().len(), second.nodes().len());
+        for n in v.nodes() {
+            let other = second.node(n.id).unwrap();
+            assert_eq!(n.id, other.id);
+            assert_eq!(n.position, other.position);
+            assert_eq!(n.kind, other.kind);
             assert!(in_bounds(n.position.x, n.position.z));
             assert!(!water(n.position.x, n.position.z), "wet node {n:?}");
         }
@@ -115,8 +115,6 @@ fn guaranteed_opening_and_alternate_seams_in_every_layout() {
             (Wood, 8),
             (Fiber, 6),
             (Resin, 8),
-            (Roots, 2),
-            (Berries, 2),
             (Stone, 21),
             (Copper, 7200),
             (Iron, 7200),
@@ -146,6 +144,51 @@ fn guaranteed_opening_and_alternate_seams_in_every_layout() {
     }
     positions.dedup();
     assert_eq!(positions.len(), 3);
+}
+
+#[test]
+fn legacy_harvest_drops_only_retired_patches_and_keeps_distant_drill_targets() {
+    // One seeded gap and one late drill site per original layout. These IDs
+    // are above both the authored gaps and, for the seams, the packed length.
+    for (layout, gap, id, kind, x, z) in [
+        (0, 66, 6048, Copper, 290.663, 493.654),
+        (1, 77, 6055, Tin, 443.362, 492.931),
+        (2, 65, 6067, Copper, 221.485, 489.801),
+    ] {
+        let mut v = Valley::new(layout);
+        let seam = *v.node(id).unwrap();
+        assert_eq!(seam.kind, kind);
+        assert!(seam.position.xz().distance(Vec2::new(x, z)) < 0.001);
+        assert_eq!(v.harvest(35, u32::MAX, 0), 7200);
+        assert_eq!(v.harvest(id, 64, 0), 64);
+        let mut legacy = v.state().clone();
+        let retired = [6, 8, 14, 17, 47, gap];
+        for old in retired {
+            legacy.changes.insert(
+                old,
+                Change {
+                    remaining: if old == 6 { 3 } else { 0 },
+                    returns_at: (old != 6).then_some(180),
+                },
+            );
+        }
+        let mut loaded = Valley::restore(layout, legacy).unwrap();
+        assert_eq!(loaded.state(), v.state());
+        for old in retired {
+            assert!(loaded.node(old).is_none());
+            assert_eq!(loaded.harvest(old, 1, 0), 0);
+            assert!(!loaded.set_drilled(old, true));
+            loaded.highlight(Some(old));
+            assert_eq!(loaded.selected, None);
+        }
+        loaded.regrow(600, |_| panic!("retired patch requested regrowth"));
+        assert_eq!(loaded.remaining(35), 0);
+        assert_eq!(loaded.drill_site(x, z).unwrap().id, id);
+        assert!(loaded.set_drilled(id, true));
+        assert!(loaded.drill_site(x, z).is_none());
+        assert_eq!(loaded.harvest(id, 1, 600), 1);
+        assert_eq!(loaded.remaining(id), seam.capacity - 65);
+    }
 }
 
 #[test]
@@ -184,7 +227,8 @@ fn one_reserve_for_drill_and_hand_survives_reload_and_exhaustion() {
 #[test]
 fn a_blocked_regrowth_remains_due_across_reload() {
     let mut v = Valley::new(2);
-    let n = *v.nearest(Berries, SPAWN).unwrap();
+    let n = *v.nearest(Fiber, SPAWN).unwrap();
+    assert_eq!(n.id, 7);
     assert!(!v.set_drilled(n.id, true));
     v.highlight(Some(n.id));
     assert_eq!(v.selected, Some(n.id));
@@ -193,12 +237,12 @@ fn a_blocked_regrowth_remains_due_across_reload() {
     assert_eq!(v.remaining(n.id), n.capacity - 2);
     v.harvest(n.id, n.capacity, 500);
     assert_eq!(v.selected, None);
-    v.regrow(679, |_| false);
+    v.regrow(619, |_| false);
     assert_eq!(v.remaining(n.id), 0);
-    v.regrow(680, |p| p == n.position);
+    v.regrow(620, |p| p == n.position);
     let mut v = Valley::restore(2, v.state().clone()).unwrap();
     assert_eq!(v.remaining(n.id), 0);
-    v.regrow(681, |_| false);
+    v.regrow(621, |_| false);
     assert_eq!(v.remaining(n.id), n.capacity);
     assert!(v.state().changes.is_empty());
 }

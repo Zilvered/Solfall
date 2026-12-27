@@ -13,7 +13,7 @@ export async function opening(game) {
     await press('B');
     const preview = await press('5');
     assert.match(preview.field.workshop.instructions, reason);
-    const attempt = await press('E');
+    const attempt = await press('C');
     assert.match(attempt.field.message, reason);
     assert.deepEqual(attempt.field.workshop.stations, preview.field.workshop.stations);
     assert.deepEqual(attempt.field.items, preview.field.items);
@@ -26,7 +26,7 @@ export async function opening(game) {
     const preview = (await press(key)).field.workshop;
     assert.equal(preview.building, kind);
     assert.match(preview.instructions, /Ready to place/);
-    const s = await press('E');
+    const s = await press('C');
     const station = s.field.workshop.stations.find(m =>
       m.kind === kind && m.pose[0][0] === x && m.pose[0][2] === z);
     assert.ok(station, s.field.message);
@@ -55,7 +55,7 @@ export async function opening(game) {
   async function craft(item, count, advance = true) {
     let s = await face(game, bench);
     if (advance) s = await press('Next');
-    const made = await press('E');
+    const made = await press('C');
     assert.equal(made.field.items[item], (s.field.items[item] ?? 0) + count, made.field.message);
   }
 
@@ -90,20 +90,20 @@ export async function opening(game) {
   await press('R');
   await step(120, ['Shift', 'D']);
   await aim(19, -0.45, 0);
-  assert.equal((await press('E')).field.items['Water (L)'], 4);
+  assert.equal((await press('C')).field.items['Water (L)'], 4);
   await press('R');
   await collect(b, 'Bronze', 8);
-  await press('Q');
+  await press('K');
   await collect(a, 'Bronze', 12);
   await craft('Bronze pipe', 4);
 
   const boiler = await place('3', 'Boiler', 4, -2);
-  await press('E');
+  await press('C');
   const crusher = await place('4', 'Steam crusher', 4, 2);
   await face(game, boiler);
   await press('X');
   await face(game, crusher);
-  assert.equal((await press('E')).field.workshop.links, 1);
+  assert.equal((await press('C')).field.workshop.links, 1);
   const loaded = await feed(game, crusher, 'Crush copper');
   assert.match(machine(await step(6), crusher).status, /warming/i);
   await capture();
@@ -118,7 +118,7 @@ export async function opening(game) {
   assert.match((await press('V')).field.message, /Mechanical sample/i);
   await craft('Mechanical sample', 4);
   await face(game, lab);
-  await press('F');
+  await press('I');
   assert.equal((await press('4')).console.tab, 'Research');
   assert.equal(machine(await press('Enter'), lab).input['Mechanical sample'], 4);
   await press('Escape');
@@ -126,7 +126,7 @@ export async function opening(game) {
   const active = await step(90);
   assert.match(machine(active, lab).status, /Basic Mechanics/);
   assert.ok(machine(active, lab).progress > 0);
-  await press('F');
+  await press('I');
   assert.equal((await press('4')).console.tab, 'Research');
   await capture();
   assert.ok((await press('H')).console.hint > 0);
@@ -135,7 +135,7 @@ export async function opening(game) {
   assert.equal(refund.field.items['Mechanical sample'], 4);
   assert.equal(machine(refund, lab).progress, 0);
   await press('Escape');
-  await press('E');
+  await press('C');
   await press('V');
   const retry = await step(30);
   const study = machine(retry, lab);

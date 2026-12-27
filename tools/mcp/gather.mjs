@@ -2,34 +2,24 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { controls } from './field-kit.mjs';
 import { withGame } from './session.mjs';
 
-await withGame(async ({ step, state, capture, cwd, sha256 }) => {
-  const checkpoints = { sha256 };
-  const look = async (x, y, z) => {
-    const s = await state();
-    const [px, py, pz] = s.feet;
-    const yaw = Math.atan2(px-x, pz-z) * 180 / Math.PI;
-    const pitch = Math.atan2(y-py-1.65, Math.hypot(x-px, z-pz)) * 180 / Math.PI;
-    const dx = ((s.yaw-yaw+540)%360-180)/0.12;
-    return step(2, [], [dx/2, (s.pitch-pitch)/0.24]);
-  };
-  const press = async key => {
-    const s = await step(1, [key]);
-    await step(3);
-    return s;
-  };
-  const take = async (item, count, point, key = 'E') => {
-    await look(...point);
-    const s = await press(key);
-    assert.equal(s.field.items[item], count, JSON.stringify(s));
-    checkpoints[item] = s;
-    return s;
-  };
+const args = process.argv.slice(2).filter(arg => arg !== '--default-graphics');
+assert.ok(args.length === 0 || (args.length === 1 && ['0', '1', '2'].includes(args[0])),
+  'Usage: node tools/mcp/gather.mjs [0|1|2] [--default-graphics]');
+const layout = Number(args[0] ?? 0);
 
+await withGame(async game => {
+  const { step, capture, cwd, sha256, perform } = game;
+  const { press, aim, trip, take } = controls(game);
+  const checkpoints = { sha256, layout };
+  const offset = (layout - 1) * 0.48;
   const start = await step(30);
   assert.ok(start.hidden && !start.pack);
   assert.deepEqual(start.field.items, {});
+  assert.equal(start.saves.layout, layout);
+  assert.ok(!('food' in start.field));
   const raw = await press('F4');
   assert.equal(raw.smooth, false);
   await press('Tab');
@@ -38,21 +28,22 @@ await withGame(async ({ step, state, capture, cwd, sha256 }) => {
   assert.deepEqual(short.field.items, {});
   await press('Escape');
 
-  const aim = await look(1.72, 0.16, -3.3);
-  assert.equal(aim.field.message, '', 'Closing the pack clears stale recipe feedback');
+  const wood = await aim(2.2 + offset, 0.16, -3.3);
+  assert.equal(wood.field.message, '', 'Closing the pack clears stale recipe feedback');
   await capture();
   await press('Tab');
-  await step(2, ['E']);
-  await step(1, ['E','Escape']);
-  const held = await step(24, ['E']);
+  await step(2, ['C']);
+  await step(1, ['C', 'Escape']);
+  const held = await step(24, ['C']);
   assert.deepEqual(held.field.items, {}, 'A held inventory key cannot start harvesting on exit');
   await step(3);
-  await take('Wood', 4, [1.72, 0.16, -3.3]);
-  await take('Stone', 4, [-1.16, 0.18, -4.6]);
-  await take('Berries', 4, [-3.89, 0.46, -3.2]);
+  checkpoints.Wood = await take('Wood', 4, 'C');
+  await aim(-0.68 + offset, 0.18, -4.6);
+  checkpoints.Stone = await take('Stone', 4, 'C');
   await press('R');
-  await step(28, ['W']);
-  await take('Fiber', 4, [3.12, 0.42, -6.9]);
+  await step(35, ['W']);
+  await aim(3.6 + offset, 0.42, -6.9);
+  checkpoints.Fiber = await take('Fiber', 4, 'C');
   const open = await press('Tab');
   assert.ok(open.pack && !open.paused);
   const cursor = await step(4, ['W'], [80, 30]);
@@ -61,24 +52,31 @@ await withGame(async ({ step, state, capture, cwd, sha256 }) => {
   assert.equal(cursor.yaw, open.yaw);
   await step(2);
   const tool = await press('1');
-  assert.deepEqual(tool.field.items, { Wood: 2, Stone: 1, Fiber: 3, Berries: 4, 'Stone pick': 1 });
+  assert.deepEqual(tool.field.items, { Wood: 2, Stone: 1, Fiber: 3, 'Stone pick': 1 });
+  assert.equal(tool.field.wear, 0);
   await capture();
   checkpoints.tool = tool;
   const closed = await press('Escape');
   assert.ok(!closed.pack && !closed.paused);
-  await press('R');
-  await step(60, ['Shift','A']);
-  await step(75, ['Shift','W']);
-  const ore = await take('Copper ore', 64, [-8, 0.8, -14], 'G');
+
+  const [x, z] = start.copper;
+  const approach = await trip(x, z);
+  assert.ok(Math.hypot(approach.feet[0] - x, approach.feet[2] - (z + 4)) < 0.01, 'Sprint to copper');
+  const ore = await take('Copper ore', 64);
+  assert.deepEqual(ore.field.items, { ...tool.field.items, 'Copper ore': 64 });
   assert.equal(ore.field.wear, 64);
-  assert.ok(ore.field.food < start.field.food);
+  checkpoints['Copper ore'] = ore;
   await capture();
-  const snack = await press('C');
-  assert.ok(snack.field.food > ore.field.food && snack.field.items.Berries === 3);
+  const afterClick = await perform({op:'step',frames:2,pointer:[0.5,0.5],left:true});
+  assert.equal(afterClick.field.items['Copper ore'],65);
+  assert.equal(afterClick.field.wear,65);
+  assert.doesNotMatch(afterClick.field.objective + ' ' + afterClick.field.message, /\b(eat|food|hunger)\b/i);
+  checkpoints.afterClick=afterClick;
+  await step(2);
   const paused = await press('Escape');
   const waiting = await step(30, ['G']);
   assert.deepEqual(paused.field, waiting.field, 'The factory and field must pause together');
   checkpoints.end = waiting;
-  writeFileSync(join(cwd,'gather.json'), JSON.stringify(checkpoints, null, 2));
-  console.log('Opening checks passed', { frames: waiting.frame, goods: snack.field.items, wear: snack.field.wear });
-}, { layout: 0 });
+  writeFileSync(join(cwd, 'gather.json'), JSON.stringify(checkpoints, null, 2));
+  console.log('Opening checks passed', { layout, frames: waiting.frame, goods: ore.field.items, wear: ore.field.wear });
+}, { layout });

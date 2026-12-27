@@ -3,6 +3,7 @@
 mod backdrop;
 pub mod building;
 pub mod checkpoint;
+mod graphics;
 mod hud;
 #[cfg(test)]
 mod input_tests;
@@ -24,14 +25,12 @@ pub mod valley;
 mod yard;
 
 use bevy::{
-    core_pipeline::tonemapping::Tonemapping,
     input::mouse::AccumulatedMouseMotion,
-    pbr::{CascadeShadowConfigBuilder, DirectionalLightShadowMap, ShadowFilteringMethod},
     prelude::*,
-    render::view::ColorGrading,
     window::{CursorGrabMode, WindowResizeConstraints, WindowResolution},
     winit::{UpdateMode, WinitSettings},
 };
+use graphics::{Graphics, render::setup};
 use motion::{EYE_HEIGHT, Motion};
 use yard::{SPAWN, Walls};
 const VERSION: &str = "0.0.2a";
@@ -46,6 +45,7 @@ pub struct Session {
     pub debug: bool,
     pub reset: bool,
     pub sensitivity: f32,
+    pub footsteps: f32,
     pub fov: f32,
     pub fps: f32,
     pub position: Vec3,
@@ -64,6 +64,7 @@ impl Default for Session {
             debug: false,
             reset: false,
             sensitivity: 0.12,
+            footsteps: solfall::preferences::Settings::default().footstep_volume,
             fov: 70.,
             fps: 0.,
             position: SPAWN,
@@ -160,70 +161,9 @@ impl Player {
     }
 }
 
-#[derive(Resource, Default)]
-struct Graphics {
-    low: bool,
-}
-
-fn setup(mut commands: Commands, graphics: Res<Graphics>, valley: Option<Res<valley::Valley>>) {
-    let (msaa, filter, size) = if graphics.low {
-        (Msaa::Off, ShadowFilteringMethod::Hardware2x2, 1024)
-    } else {
-        (Msaa::Sample4, ShadowFilteringMethod::Gaussian, 2048)
-    };
-    commands.insert_resource(DirectionalLightShadowMap { size });
-    commands.spawn((
-        DirectionalLight {
-            shadows_enabled: true,
-            // The narrower hardware filter needs less offset at half resolution.
-            shadow_normal_bias: if graphics.low { 0.85 } else { 1.55 },
-            shadow_depth_bias: 0.005,
-            ..default()
-        },
-        Transform::default().looking_to(-yard::SUN, Vec3::Y),
-        CascadeShadowConfigBuilder {
-            num_cascades: 2,
-            minimum_distance: 0.035,
-            first_cascade_far_bound: 8.,
-            maximum_distance: 32.,
-            overlap_proportion: 0.15,
-        }
-        .build(),
-    ));
-    // Keep the low preset on the direct LDR path. On the HDR path a quarter
-    // stop holds midtone separation as the curve rolls off bright surfaces.
-    let mut grade = ColorGrading::default();
-    let tone = if graphics.low {
-        Tonemapping::None
-    } else {
-        grade.global.exposure = 0.25;
-        Tonemapping::SomewhatBoringDisplayTransform
-    };
-    let mut camera = commands.spawn((
-        Camera3d::default(),
-        Camera {
-            hdr: !graphics.low,
-            ..default()
-        },
-        tone,
-        grade,
-        msaa,
-        filter,
-        Projection::Perspective(PerspectiveProjection {
-            fov: 70_f32.to_radians(),
-            near: 0.035,
-            far: if valley.is_some() { 4000. } else { 500. },
-            ..default()
-        }),
-        Transform::from_translation(SPAWN + Vec3::Y * EYE_HEIGHT).looking_to(Vec3::X, Vec3::Y),
-    ));
-    if valley.is_some() {
-        camera.insert(valley::fog());
-    }
-}
-
 #[derive(bevy::ecs::system::SystemParam)]
 struct PlayerInput<'w, 's> {
+    graphics: Option<Res<'w, graphics::Panel>>,
     console: Option<ResMut<'w, solfall::console_view::ConsoleView>>,
     guide: Option<ResMut<'w, shift::guide::Guide>>,
     saves: Option<Res<'w, shift::saves::Report>>,
@@ -274,7 +214,7 @@ fn controls(
         }
         s.pack = false;
         s.paused = true;
-    } else if !in_console && !guide_input {
+    } else if !in_console && !guide_input && input.graphics.is_none_or(|panel| !panel.open) {
         let cancel_tool = !s.paused
             && !s.pack
             && keys.just_pressed(Escape)
@@ -283,10 +223,17 @@ fn controls(
                 .as_deref_mut()
                 .is_some_and(shift::Field::cancel_tool);
         if s.pack && keys.just_pressed(Escape) {
-            s.pack = false;
+            s.pack = input
+                .field
+                .as_deref_mut()
+                .is_some_and(shift::Field::cancel_pack_gesture);
         } else if keys.just_pressed(Escape) && !cancel_tool {
             s.paused = !s.paused;
-        } else if !s.paused && input.field.is_some() && keys.just_pressed(Tab) {
+        } else if !s.paused
+            && input.field.as_ref().is_some_and(|f| {
+                keys.just_pressed(Tab) || (keys.just_pressed(KeyE) && f.inventory_key())
+            })
+        {
             s.pack = !s.pack;
             if let Some(f) = input.field.as_deref_mut() {
                 f.cancel_tool();
@@ -358,9 +305,7 @@ fn controls(
     let down = |k| f32::from((ready && keys.pressed(k)) as u8);
     let dir = Quat::from_rotation_y(p.yaw)
         * Vec3::new(down(KeyD) - down(KeyA), 0., down(KeyS) - down(KeyW));
-    let sprint = ready
-        && keys.pressed(ShiftLeft)
-        && input.field.as_deref().is_none_or(shift::Field::can_sprint);
+    let sprint = ready && keys.pressed(ShiftLeft);
     let jump = ready && keys.just_pressed(Space);
     if let Some(region) = input.valley.as_deref() {
         input.nearby.clear();
@@ -493,10 +438,12 @@ fn main() -> AppExit {
         ..default()
     }))
     .insert_resource(ClearColor(yard::SKY))
-    .insert_resource(Graphics {
-        low: (tour && workshop && !recording)
-            || std::env::args_os().any(|arg| arg == "--low-graphics"),
-    })
+    .insert_resource(graphics::Panel::launch(
+        (remote || (!test && !tour)).then(|| checkpoint::root(remote)),
+        (tour && workshop && !recording) || std::env::args_os().any(|arg| arg == "--low-graphics"),
+    ))
+    .init_resource::<Graphics>()
+    .add_systems(PreStartup, graphics::initialize)
     .init_resource::<Player>()
     .init_resource::<Session>()
     .add_systems(Startup, setup);
@@ -516,7 +463,12 @@ fn main() -> AppExit {
         app.add_systems(Startup, yard::setup);
     }
     if !tour {
-        app.add_systems(Startup, hud::setup);
+        app.add_systems(Startup, (hud::setup, hud::load_footsteps))
+            .add_systems(PostStartup, graphics::menu::setup)
+            .add_systems(
+                Update,
+                (graphics::render::apply, graphics::menu::paint).after(graphics::interact),
+            );
     }
     if test || tour {
         app.insert_resource(WinitSettings {
@@ -550,7 +502,14 @@ fn main() -> AppExit {
     } else {
         app.add_systems(
             Update,
-            (hud::buttons, controls, camera, hud::refresh).chain(),
+            (
+                hud::buttons,
+                controls,
+                graphics::interact,
+                camera,
+                hud::refresh,
+            )
+                .chain(),
         );
     }
     surface::install(&mut app);
@@ -586,13 +545,17 @@ mod checks {
 
     #[test]
     fn both_profiles_cover_the_yard_with_one_shadow_casting_sun() {
-        use bevy::pbr::CascadeShadowConfig;
+        use bevy::{
+            core_pipeline::tonemapping::Tonemapping,
+            pbr::{CascadeShadowConfig, DirectionalLightShadowMap, ShadowFilteringMethod},
+            render::view::ColorGrading,
+        };
         for (low, size, filter) in [
             (true, 1024, ShadowFilteringMethod::Hardware2x2),
             (false, 2048, ShadowFilteringMethod::Gaussian),
         ] {
             let mut app = App::new();
-            app.insert_resource(Graphics { low })
+            app.insert_resource(Graphics::for_launch(low))
                 .add_systems(Startup, setup);
             app.update();
             let world = app.world_mut();

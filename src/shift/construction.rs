@@ -97,8 +97,8 @@ impl Construction {
     pub(crate) fn instructions(&self) -> Option<String> {
         if !self.enabled {
             return match self.prompt {
-                Prompt::Door(true) => Some("E    Close door".into()),
-                Prompt::Door(false) => Some("E    Open door".into()),
+                Prompt::Door(true) => Some("C    Close door".into()),
+                Prompt::Door(false) => Some("C    Open door".into()),
                 _ => None,
             };
         }
@@ -368,7 +368,7 @@ fn update(
             && terrain(eye, dir, limit).is_none()
         {
             field.build.prompt = Prompt::Door(site.buildings().get(id).is_some_and(|p| p.open));
-            if keys.just_pressed(KeyE) {
+            if keys.just_pressed(KeyC) {
                 let outcome = door(field, site, id, feet);
                 field.tell(outcome);
                 return true;
@@ -498,9 +498,9 @@ mod tests {
         r.press(&[KeyH]);
         assert!(!r.field.build.active());
         r.player.pitch = 0.;
-        assert!(r.press(&[KeyE]));
+        assert!(r.press(&[KeyC]));
         assert!(r.site.buildings().get(2).unwrap().open);
-        assert!(r.press(&[KeyE]));
+        assert!(r.press(&[KeyC]));
         assert!(!r.site.buildings().get(2).unwrap().open);
         r.press(&[KeyH]);
         r.press(&[KeyQ]);

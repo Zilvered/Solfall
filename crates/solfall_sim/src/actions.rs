@@ -230,6 +230,39 @@ impl Factory {
         Ok(())
     }
 
+    /// Keep any in-flight bill intact. Route partial collection through the same
+    /// proof accounting as the full output buffer.
+    pub fn withdraw_one(&mut self, id: Id, item: Item) -> Result<(), String> {
+        let s = self
+            .stations
+            .get_mut(&id)
+            .ok_or("Station no longer exists")?;
+        if self.inventory.get(item) == u32::MAX {
+            return Err("Pack full".into());
+        }
+        if s.output.get(item) > 0 {
+            let mut unit = crate::Inventory::default();
+            let proof = s.output.mark(item);
+            unit.put(item, 1, proof);
+            s.output.take(item, 1);
+            unit.drain_to(&mut self.inventory, &mut self.progress);
+        } else {
+            if s.kind == ResearchBench || s.input.get(item) == 0 {
+                return Err("No matching stack".into());
+            }
+            let committed = s
+                .recipe
+                .filter(|_| s.work > 0)
+                .and_then(|r| r.inputs().iter().find(|(k, _)| *k == item))
+                .map_or(0, |&(_, n)| n);
+            if s.input.get(item) <= committed {
+                return Err("Reserved for the active batch".into());
+            }
+            s.input.transfer(&mut self.inventory, item, 1);
+        }
+        Ok(())
+    }
+
     pub fn collect(&mut self, id: Id) -> Result<(), String> {
         let s = self
             .stations

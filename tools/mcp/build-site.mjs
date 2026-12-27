@@ -50,8 +50,8 @@ await withGame(async ({ step, state, capture, cwd, sha256 }) => {
   const bench = await press('E');
   assert.equal(bench.field.workshop.stations[0]?.kind, 'Workbench', describe(bench));
   await aim(-4, 0.7, 0);
-  for (const n of [4, 8]) assert.equal((await press('E')).field.items.Plank, n);
-  const stock = await press('Q');
+  for (const n of [4, 8]) assert.equal((await press('C')).field.items.Plank, n);
+  const stock = await press('K');
   assert.equal(stock.field.workshop.stations.length, 0);
   assert.deepEqual(stock.field.items, { Wood: 10, Stone: 32, Plank: 8 });
   evidence.stock = stock;
@@ -85,7 +85,7 @@ await withGame(async ({ step, state, capture, cwd, sha256 }) => {
   const closed = await aim(-12, 1.65, -5);
   assert.match(closed.site.instructions, /Open door/i, describe(closed));
   await capture();
-  site(await press('E'), 2, 1);
+  site(await press('C'), 2, 1);
   const saved = site(await checkpoint('F6'), 2, 1);
   assert.equal(saved.saves.saved, 1, describe(saved));
   evidence.saved = saved;
@@ -110,7 +110,7 @@ await withGame(async ({ step, state, capture, cwd, sha256 }) => {
   site(await press('E'), 2);
   const stopped = site(await step(50, ['W', 'Shift']), 2);
   assert.ok(stopped.feet[2] > -4.7 && stopped.feet[2] < -4.5, describe(stopped));
-  site(await press('E'), 2, 1);
+  site(await press('C'), 2, 1);
   const through = site(await step(18, ['W', 'Shift']), 2, 1);
   assert.ok(through.feet[2] < -6 && through.grounded, describe(through));
   evidence.stopped = stopped;

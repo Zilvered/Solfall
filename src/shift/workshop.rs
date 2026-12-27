@@ -68,7 +68,7 @@ fn summary(bag: &Inventory) -> String {
 
 fn storable(bag: &Inventory) -> impl Iterator<Item = (Item, u32)> {
     bag.iter()
-        .filter(|(i, _)| !matches!(i, Item::Water | Item::Pick | Item::Pail))
+        .filter(|(i, _)| i.durability() == 0 && !matches!(i, Item::Water | Item::Pail))
 }
 
 fn order_ready(f: &solfall_sim::Factory) -> bool {
@@ -149,9 +149,9 @@ impl Workshop {
         if let Some(id) = self.source {
             let name = works.factory.stations.get(&id)?.kind.name();
             let commands = if self.connected {
-                "F Inspect    Q Remove    Shift+Q Remove and repeat    Esc Cancel"
+                "I Inspect    Q Remove    Shift+Q Remove and repeat    Esc Cancel"
             } else {
-                "[  ] Service    F Inspect    E Connect    Shift+E Repeat    Esc Cancel"
+                "[  ] Service    I Inspect    E Connect    Shift+E Repeat    Esc Cancel"
             };
             return Some(format!("{name} #{id}    →    {}\n{commands}", self.note));
         }
@@ -160,7 +160,7 @@ impl Workshop {
         };
         let f = &works.factory;
         let s = f.stations.get(&id)?;
-        let name = format!("{}   [F] Panel   [T] Copy", s.kind.name());
+        let name = format!("{}   [I] Panel   [T] Copy", s.kind.name());
         let state = f.status(id);
         let mut output = summary(&s.output);
         if !output.is_empty() {
@@ -172,7 +172,7 @@ impl Workshop {
                 let (i, n) = r.output();
                 let need = f.can_craft(r, 1).err().unwrap_or_else(|| "Ready".into());
                 format!(
-                    "{name}    /    {n} {}    ·    {need}\n{}\n[  ]   Recipe     E   Make     Q   Dismantle",
+                    "{name}    /    {n} {}    ·    {need}\n{}\n[  ]   Recipe     C   Make     K   Dismantle",
                     i.name(),
                     bill(r.inputs())
                 )
@@ -193,7 +193,7 @@ impl Workshop {
                     )
                 };
                 format!(
-                    "{name}   ·   {state}\n{selection}\n[  ]   Study     E   Insert     V   Start / Read     U   Return     Q   Remove"
+                    "{name}   ·   {state}\n{selection}\n[  ]   Study     C   Insert     V   Start / Read     U   Return     K   Remove"
                 )
             }
             Kind::Crate => {
@@ -202,7 +202,7 @@ impl Workshop {
                     |(i, n)| format!("{} in pack  ·  {n}", i.name()),
                 );
                 format!(
-                    "{name}   /   {state}{output}\n{choice}\n[  ]   Item     E   Store     Z   Collect     X   Line     Q   Remove"
+                    "{name}   /   {state}{output}\n{choice}\n[  ]   Item     C   Store     Z   Collect     X   Line     K   Remove"
                 )
             }
             _ => {
@@ -235,7 +235,7 @@ impl Workshop {
                 };
                 let power = if s.paused { "Resume" } else { "Pause" };
                 format!(
-                    "{name}{job}   ·   {state}{output}{load}\n{recipe}E   Feed    Z   Collect    U   Return    P   {power}    X   Line    Q   Remove"
+                    "{name}{job}   ·   {state}{output}{load}\n{recipe}C   Feed    Z   Collect    U   Return    P   {power}    X   Line    K   Remove"
                 )
             }
         })
@@ -373,9 +373,6 @@ impl Field {
         let Target::Station(id) = self.target else {
             return false;
         };
-        if keys.just_pressed(KeyC) {
-            return false;
-        }
         if keys.just_pressed(KeyT) {
             self.copy_station(id);
             return true;
@@ -385,13 +382,13 @@ impl Field {
             self.note("Aim at a destination".into());
             return true;
         }
-        if keys.just_pressed(KeyQ) {
+        if keys.just_pressed(KeyK) {
             let result = self.works.dismantle(valley, area.feet, id);
             if result.is_ok() {
                 self.target = Target::Air;
             }
             self.tell(result.map(|_| "Dismantled    ·    Materials returned".into()));
-        } else if keys.any_just_pressed([KeyE, KeyZ, KeyV, KeyU, KeyP, BracketLeft, BracketRight]) {
+        } else if keys.any_just_pressed([KeyC, KeyZ, KeyV, KeyU, KeyP, BracketLeft, BracketRight]) {
             let result = self.operate(id, keys);
             self.tell(result);
         } else {
@@ -518,9 +515,9 @@ impl Field {
                 w.bench = cycle(w.bench, Kind::Workbench.recipes().len(), prev);
                 return Ok(String::new());
             }
-            Kind::Workbench if keys.just_pressed(KeyE) => {
+            Kind::Workbench if keys.just_pressed(KeyC) => {
                 let job = w.bench_job();
-                return self.craft(job);
+                return self.craft(job, false);
             }
             Kind::ResearchBench if keys.just_pressed(KeyV) => {
                 if f.progress.order_active {
@@ -542,7 +539,7 @@ impl Field {
                 w.stock = cycle(w.stock, count, prev);
                 return Ok(String::new());
             }
-            Kind::Crate if keys.just_pressed(KeyE) => {
+            Kind::Crate if keys.just_pressed(KeyC) => {
                 let (item, n) = w
                     .cargo(&f.inventory)
                     .ok_or("Choose an item from your pack")?;
@@ -563,7 +560,7 @@ impl Field {
                 f.select(id, next)?;
                 return Ok(String::new());
             }
-            _ if keys.just_pressed(KeyE) => f.auto_feed(id)?,
+            _ if keys.just_pressed(KeyC) => f.auto_feed(id)?,
             _ if keys.just_pressed(KeyZ) => {
                 let label = summary(&s.output);
                 f.collect(id)?;

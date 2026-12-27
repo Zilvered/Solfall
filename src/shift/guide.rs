@@ -1,6 +1,8 @@
-//! Optional guidance for the first workshop. All values come from the live valley.
+//! Optional guidance through the first shift. All values come from the live valley.
 mod compass;
+mod industry;
 mod navigation;
+mod order;
 mod panel;
 mod steps;
 #[cfg(test)]
@@ -45,8 +47,16 @@ struct Entry {
     done: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Chapter {
+    #[default]
+    Workshop,
+    Industry,
+}
+
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Choice {
+    Chapter(Chapter),
     Select(usize),
     Prev,
     Next,
@@ -59,6 +69,8 @@ pub(super) enum Choice {
 #[derive(Resource, Default)]
 pub(crate) struct Guide {
     pub(crate) open: bool,
+    chapter: Chapter,
+    industry_unlocked: bool,
     entries: Vec<Entry>,
     selected: usize,
     goal: usize,
@@ -66,7 +78,8 @@ pub(crate) struct Guide {
     preview: Option<Fix>,
     pin: Option<Destination>,
     route: Option<Fix>,
-    show_compass: bool,
+    show_heading: bool,
+    pub(super) show_compass: bool,
     aimed: bool,
     click: Option<Choice>,
     opening: bool,
@@ -107,10 +120,28 @@ impl Guide {
         self.preview = None;
     }
 
+    fn current_chapter(&self) -> Chapter {
+        if self.industry_unlocked {
+            Chapter::Industry
+        } else {
+            Chapter::Workshop
+        }
+    }
+
+    fn open_chapter(&mut self, chapter: Chapter) {
+        if chapter == Chapter::Industry && !self.industry_unlocked {
+            return;
+        }
+        self.chapter = chapter;
+        self.opening = true;
+        self.preview = None;
+    }
+
     fn choose(&mut self, choice: Choice) {
         match choice {
             Choice::Select(index) => self.select(index),
-            Choice::Goal => self.select(self.goal),
+            Choice::Chapter(chapter) => self.open_chapter(chapter),
+            Choice::Goal => self.open_chapter(self.current_chapter()),
             Choice::Prev | Choice::Next => {
                 let Some(entry) = self.entries.get(self.selected) else {
                     return;
@@ -141,6 +172,10 @@ impl Guide {
         let count = self.entries.len().max(1);
         if keys.any_just_pressed([KeyJ, Escape]) {
             Some(Choice::Close)
+        } else if keys.just_pressed(PageUp) {
+            Some(Choice::Chapter(Chapter::Workshop))
+        } else if keys.just_pressed(PageDown) {
+            Some(Choice::Chapter(Chapter::Industry))
         } else if keys.just_pressed(Home) {
             Some(Choice::Goal)
         } else if keys.just_pressed(ArrowDown) {
@@ -162,9 +197,18 @@ impl Guide {
 
     fn rebuild(&mut self, field: &Field) {
         let old_target = self.destination();
-        let entries = steps::entries(field);
-        self.goal = steps::goal(field, &entries);
-        self.entries = entries;
+        self.entries = match self.chapter {
+            Chapter::Workshop => steps::entries(field),
+            Chapter::Industry => industry::entries(&field.works.factory),
+        };
+        self.goal = match self.chapter {
+            Chapter::Workshop => steps::goal(field, &self.entries),
+            Chapter::Industry => self
+                .entries
+                .iter()
+                .position(|step| !step.done)
+                .unwrap_or(self.entries.len() - 1),
+        };
         if self.opening || self.selected >= self.entries.len() {
             self.select(self.goal);
             self.opening = false;
@@ -208,7 +252,9 @@ pub(crate) fn input(
         return false;
     }
     guide.open = true;
-    guide.opening = true;
+    guide.industry_unlocked = field.works.factory.progress.copper_trial;
+    let chapter = guide.current_chapter();
+    guide.open_chapter(chapter);
     guide.click = None;
     true
 }
@@ -249,12 +295,15 @@ pub(super) fn update(
     if blocked && guide.open {
         guide.close();
     }
-    let show = guide.pin.is_some()
-        && !session.debug
+    let heading = !session.debug
         && !blocked
         && !guide.open
         && !field.build.active()
         && field.workshop.objective().is_none();
+    if guide.show_heading != heading {
+        guide.show_heading = heading;
+    }
+    let show = guide.pin.is_some() && heading;
     if show != guide.show_compass {
         guide.show_compass = show;
     }
@@ -318,8 +367,10 @@ impl Guide {
             .collect::<Vec<_>>();
         json!({
             "open": self.open, "selected": self.selected, "goal": self.goal,
+            "chapter": match self.chapter { Chapter::Workshop => "Workshop", Chapter::Industry => "Industry" },
             "focus": self.focus, "title": entry.map(|e| e.title),
             "action": entry.map(|e| &e.action), "costs": costs,
+            "detail": entry.map(|e| &e.detail), "done": entry.is_some_and(|e| e.done),
             "preview": self.preview.as_ref().map(mark), "route": self.route.as_ref().map(mark),
             "tracked": self.pin.is_some(), "aimed": self.show_compass && self.aimed,
             "visible": self.show_compass

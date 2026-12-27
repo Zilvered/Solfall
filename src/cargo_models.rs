@@ -120,7 +120,7 @@ impl CargoModels<'_, '_> {
     }
 }
 
-fn model(item: Item) -> Mesh {
+pub fn model(item: Item) -> Mesh {
     let sun = crate::palette::SUN.normalize();
     let warm = Vec3::new(0.97, 0.80, 0.64);
     let cool = Vec3::new(0.45, 0.53, 0.62);

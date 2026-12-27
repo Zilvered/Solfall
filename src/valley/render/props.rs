@@ -7,7 +7,7 @@ pub(super) fn draw(y: &mut Yard, n: &Node, detailed: bool) {
     match n.kind {
         Wood if n.height < 1. => windfall(y, n.position, &mut rng),
         Wood | Resin => pine(y, n, &mut rng, detailed),
-        Fiber | Berries | Roots => plant(y, n, &mut rng, detailed),
+        Fiber => fiber(y, n, &mut rng, detailed),
         _ => outcrop(y, n, &mut rng, detailed),
     }
 }
@@ -25,7 +25,7 @@ fn light(dir: Vec3) -> f32 {
     (0.51 + dir.dot(Vec3::new(-0.49, 0., 0.26))).clamp(0., 1.)
 }
 
-// A five-sided broken lump. Also used for angular crown clusters and fruit.
+// A five-sided broken lump, also used for angular crown clusters.
 fn lump(y: &mut Yard, p: Vec3, r: Vec3, c: Vec3, rng: &mut Scatter) {
     let angle = TAU * rng.unit();
     let peak = p + r * Vec3::new(0.23, 1., -0.15);
@@ -257,7 +257,7 @@ fn pine(y: &mut Yard, n: &Node, rng: &mut Scatter, detailed: bool) {
     }
 }
 
-fn plant(y: &mut Yard, n: &Node, rng: &mut Scatter, detailed: bool) {
+fn fiber(y: &mut Yard, n: &Node, rng: &mut Scatter, detailed: bool) {
     let p = n.position;
     let clumps = if detailed { 9 } else { 3 };
     for i in 0..clumps {
@@ -266,47 +266,13 @@ fn plant(y: &mut Yard, n: &Node, rng: &mut Scatter, detailed: bool) {
             p + dir * (0.24 + 0.22 * rng.unit()) + Vec3::Y * n.height * (0.57 + 0.44 * rng.unit());
         let c = rgb(0x4a8c3a).lerp(rgb(0xa4b73b), light(dir));
         let base = p - Vec3::Y * 0.041;
-        match n.kind {
-            Berries => {
-                lump(
-                    y,
-                    tip * 0.75 + p * 0.25,
-                    Vec3::new(0.28, 0.32, 0.27),
-                    c * 0.64,
-                    rng,
-                );
-                if detailed {
-                    for off in [0., 0.12] {
-                        let fruit = tip + dir * 0.10 - Vec3::Y * off;
-                        lump(y, fruit, Vec3::splat(0.073), rgb(0xff3240), rng);
-                    }
-                }
-            }
-            Fiber => {
-                let wing = dir.cross(Vec3::Y) * 0.036;
-                y.tint(
-                    [base - wing, base + wing, tip],
-                    [c * 0.42, c * 0.55, rgb(0xffce69)],
-                );
-                if detailed {
-                    lump(y, tip, Vec3::new(0.038, 0.14, 0.039), rgb(0xffdf91), rng);
-                }
-            }
-            _ => {
-                let wing = dir.cross(Vec3::Y) * 0.127;
-                let joint = p.lerp(tip, 0.63);
-                y.tint([base, joint + wing, tip], [c * 0.42, c, c]);
-                y.tint([base, tip, joint - wing], [c * 0.36, c * 0.81, c * 0.73]);
-                if detailed {
-                    lump(
-                        y,
-                        p + dir * 0.18,
-                        Vec3::new(0.09, 0.18, 0.085),
-                        rgb(0xd76c23),
-                        rng,
-                    );
-                }
-            }
+        let wing = dir.cross(Vec3::Y) * 0.036;
+        y.tint(
+            [base - wing, base + wing, tip],
+            [c * 0.42, c * 0.55, rgb(0xffce69)],
+        );
+        if detailed {
+            lump(y, tip, Vec3::new(0.038, 0.14, 0.039), rgb(0xffdf91), rng);
         }
     }
 }
