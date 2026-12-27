@@ -41,7 +41,7 @@ export async function trace(game) {
   async function order() {
     await press('R');
     await face(game, lab.id);
-    assert.equal((await press('F')).console.id, lab.id);
+    assert.equal((await press('I')).console.id, lab.id);
     const s = await press('5');
     assert.equal(s.console.tab, 'Order');
     assert.equal(s.console.row, 0);

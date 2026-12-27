@@ -77,7 +77,7 @@ const settings = await replay('menu', { lowGraphics: true }, async (game, start,
   assert.equal(built.field.workshop.stations[0].kind, 'Workbench');
   await game.step(10, ['W']);
   await aim(-4, 0.7, 0);
-  const before = await take('Plank', 4, 'E');
+  const before = await take('Plank', 4, 'C');
   const low = await shot('before', before);
   const pause = await press('Escape');
   assert.ok(pause.paused);
@@ -203,7 +203,7 @@ const settings = await replay('menu', { lowGraphics: true }, async (game, start,
   assert.equal(world.pitch, before.pitch);
   assert.equal(world.yaw, before.yaw);
   assert.ok(!low.equals(await shot('after', world)), 'Expected a visible difference');
-  const after = await take('Plank', 8, 'E');
+  const after = await take('Plank', 8, 'C');
   assert.equal(after.field.items.Wood, 6);
   const walk = await game.step(60, ['W']);
   assert.notDeepEqual(walk.feet, after.feet);

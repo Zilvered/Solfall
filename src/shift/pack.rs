@@ -1,20 +1,25 @@
 //! A movable view of the factory inventory. No gesture owns or spends cargo.
 mod catalog;
-mod crusher;
+mod gestures;
 pub(super) mod layout;
+mod machine;
 mod view;
 
 use super::{Field, Session};
 use bevy::input::keyboard::KeyboardInput;
 use bevy::{prelude::*, ui::RelativeCursorPosition};
 use catalog::Category;
-use crusher::{Op, Snapshot};
 use layout::{Layout, PAGE_SIZE};
+use machine::{Op, Snapshot};
 use solfall::console_view::{ConsoleView, StationInput, Tab as StationTab};
 use solfall_console::inventory::Quantity;
 use solfall_sim::{Item, Recipe};
 
 pub(super) use view::{refresh, setup};
+
+pub(super) fn supports(kind: solfall_sim::StationKind) -> bool {
+    Snapshot::supports(kind)
+}
 
 #[derive(Default)]
 pub(super) struct Pack {
@@ -25,6 +30,15 @@ pub(super) struct Pack {
     typing: bool,
     uses: bool,
     grab: Option<Grab>,
+    stroke: Option<gestures::Stroke>,
+    last_click: Option<(usize, Item, bool, u64)>,
+    source: Option<usize>,
+    book: bool,
+    starred: bool,
+    history: Vec<Item>,
+    variant: usize,
+    previous: Option<Recipe>,
+    make: Option<Recipe>,
     machine: Option<Snapshot>,
     pub(super) request: Option<StationInput>,
 }
@@ -34,6 +48,7 @@ struct Grab {
     slot: usize,
     item: Item,
     pointer: bool,
+    amount: u32,
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +56,11 @@ pub(super) enum Action {
     Slot(usize),
     Shortcut(usize),
     Filter(Category),
+    Book,
+    Starred,
+    Restock,
+    Ingredient(usize),
+    Make,
     Search,
     Clear,
     Lock,
@@ -57,7 +77,7 @@ pub(super) enum Action {
     Close,
 }
 
-fn number(keys: &ButtonInput<KeyCode>) -> Option<usize> {
+pub(super) fn number(keys: &ButtonInput<KeyCode>) -> Option<usize> {
     use KeyCode::*;
     [
         Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9, Digit0,
@@ -69,36 +89,28 @@ fn number(keys: &ButtonInput<KeyCode>) -> Option<usize> {
 impl Field {
     pub fn cancel_pack_gesture(&mut self) -> bool {
         let p = &mut self.pack;
+        p.stroke = None;
         if p.typing {
             p.typing = false;
             p.search.clear();
+            p.book = false;
+            p.select_first();
         } else if p.grab.take().is_none() {
             return false;
         }
         true
     }
 
-    pub fn open_shortcut(&mut self, keys: &ButtonInput<KeyCode>) -> bool {
-        if self.building() || keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
-            return false;
-        }
-        let Some(index) = number(keys) else {
-            return false;
-        };
-        let Some(item) = self.pack.layout.shortcuts[index] else {
-            return false;
-        };
-        self.pack.layout.reconcile(&self.works.factory.inventory);
-        if self.pack.focus(item) {
-            self.last_shortcut = Some((index, item));
-            return true;
-        }
-        self.tell(Err(format!("{}   ·   None in pack", item.name())));
-        false
+    pub fn inventory_key(&self) -> bool {
+        !self.pack.typing && !self.building()
     }
 }
 
 impl Pack {
+    pub(super) fn remember(&mut self, recipe: Recipe) {
+        self.previous = Some(recipe);
+    }
+
     pub(super) fn focus_input(&mut self, factory: &solfall_sim::Factory, id: solfall_sim::Id) {
         if self.filter == Category::All
             && self.search.is_empty()
@@ -111,11 +123,10 @@ impl Pack {
     }
 
     fn focus(&mut self, item: Item) -> bool {
-        let Some(slot) =
-            (0..self.layout.pages() * PAGE_SIZE).find(|&i| self.layout.item(i) == Some(item))
-        else {
+        let Some(slot) = self.layout.find(item).filter(|&i| i < layout::BAR) else {
             return false;
         };
+        self.book = false;
         self.filter = Category::All;
         self.search.clear();
         self.cursor = slot;
@@ -123,29 +134,71 @@ impl Pack {
         true
     }
 
+    fn catalog(&self) -> impl Iterator<Item = Item> + '_ {
+        Item::ALL.iter().copied().filter(|&i| {
+            self.filter.matches(i, &self.search)
+                && (!self.starred || self.layout.favorites.contains(&i))
+        })
+    }
+
+    fn pages(&self) -> usize {
+        if self.book {
+            self.catalog().count().div_ceil(PAGE_SIZE).max(1)
+        } else {
+            self.layout.pages()
+        }
+    }
+
+    fn page(&mut self, delta: isize) {
+        self.cursor = (self.cursor as isize + delta * PAGE_SIZE as isize)
+            .rem_euclid((self.pages() * PAGE_SIZE) as isize) as usize;
+    }
+
     fn visible(&self, slot: usize) -> Option<Item> {
+        if self.book {
+            return self.catalog().nth(slot);
+        }
         self.layout
             .item(slot)
             .filter(|&i| self.filter.matches(i, &self.search))
     }
 
     fn select_first(&mut self) {
-        if self.visible(self.cursor).is_none() {
-            self.cursor = (0..self.layout.pages() * PAGE_SIZE)
+        self.variant = 0;
+        self.uses = false;
+        if self.book {
+            self.cursor = 0;
+        } else if self.visible(self.cursor).is_none() {
+            self.cursor = (0..self.pages() * PAGE_SIZE)
                 .find(|&s| self.visible(s).is_some())
                 .unwrap_or(0);
         }
     }
 
-    fn assign(&mut self, key: usize, item: Option<Item>) {
-        if let Some(item) = item {
-            for slot in &mut self.layout.shortcuts {
-                if *slot == Some(item) {
-                    *slot = None;
-                }
-            }
-        }
-        self.layout.shortcuts[key] = item;
+    fn browse(&mut self, item: Item, uses: bool) {
+        self.book = true;
+        self.filter = Category::All;
+        self.starred = false;
+        self.search.clear();
+        self.cursor = item as usize;
+        self.uses = uses;
+        self.variant = 0;
+        self.grab = None;
+    }
+
+    fn recipe(&self) -> Option<Recipe> {
+        let item = self.visible(self.cursor)?;
+        catalog::recipes(item)
+            .nth(self.variant)
+            .or_else(|| catalog::recipe(item))
+    }
+
+    fn usage(&self, item: Item, index: usize) -> Option<Recipe> {
+        catalog::uses(item).nth(if self.uses {
+            self.variant * 4 + index
+        } else {
+            index
+        })
     }
 
     fn edit_search(&mut self, key: KeyCode, text: &str) {
@@ -168,103 +221,118 @@ impl Pack {
     }
 
     fn begin(&mut self, pointer: bool) {
-        if let Some(item) = self.visible(self.cursor) {
-            self.grab = Some(Grab {
-                slot: self.cursor,
-                item,
-                pointer,
-            });
-        }
+        self.pickup(self.cursor, false, pointer);
     }
 
     fn transfer(&mut self, op: Op) {
         let Some(machine) = &self.machine else { return };
         let label = match op {
             Op::Load(..) => "Input loaded",
-            Op::Pause if machine.paused => "Crusher resumed",
-            Op::Pause => "Crusher paused",
+            Op::Pause if machine.paused => "Machine resumed",
+            Op::Pause => "Machine paused",
             Op::Collect => "All output collected",
+            Op::Withdraw(_) => "One returned to pack",
+            Op::NextRecipe if !machine.can_change_recipe() => return,
             Op::NextRecipe => "Recipe changed",
         };
         self.request = Some(StationInput::Execute(machine.command(op), label));
     }
 
-    fn drop_at(&mut self, target: Option<Action>) {
-        let Some(grab) = self.grab.take() else {
-            return;
-        };
-        if self.layout.item(grab.slot) != Some(grab.item) {
-            return;
-        }
-        match target {
-            Some(Action::Slot(to))
-                if self.layout.item(to).is_none() || self.visible(to).is_some() =>
-            {
-                if self.layout.move_slot(grab.slot, to) {
-                    self.cursor = to;
-                }
-            }
-            Some(Action::Shortcut(n)) => self.assign(n, Some(grab.item)),
-            Some(Action::Load) => self.transfer(Op::Load(grab.item, Quantity::One)),
-            _ => {}
-        }
-    }
-
     fn choose(&mut self, action: Action, right: bool) {
-        if right && !matches!(action, Action::Slot(_) | Action::Shortcut(_)) {
-            return;
-        }
         self.typing = false;
         self.grab = None;
         let selected = self.visible(self.cursor);
         match action {
-            Action::Slot(n) => {
-                self.cursor = n;
-                self.uses = false;
-                if right && self.visible(n).is_some() {
-                    self.layout.toggle_lock(n);
-                } else if !right {
-                    self.begin(true);
+            Action::Slot(n) if self.book => {
+                if self.visible(n).is_some() {
+                    self.cursor = n;
+                    self.variant = 0;
+                    self.uses = right;
                 }
             }
-            Action::Shortcut(n) => {
-                if right {
-                    self.assign(n, None);
-                } else if let Some(item) = self.layout.shortcuts[n] {
-                    self.focus(item);
-                } else if selected.is_some() {
-                    self.assign(n, selected);
+            Action::Slot(_) | Action::Shortcut(_) => {}
+            Action::Book | Action::Starred => {
+                let fav = action == Action::Starred;
+                self.book = !self.book || self.starred != fav;
+                self.starred = self.book && fav;
+                self.history.clear();
+                self.cursor = 0;
+                self.select_first();
+            }
+            Action::Ingredient(i) => {
+                if let Some(next) = self.shown(view::Place::Ingredient(i)) {
+                    if let Some(item) = selected
+                        && self.history.len() < 64
+                    {
+                        self.history.push(item);
+                    }
+                    self.browse(next, false);
+                }
+            }
+            Action::Restock => self.layout.manual_refill = !self.layout.manual_refill,
+            Action::Make => {
+                if let Some(m) = &self.machine {
+                    self.transfer(Op::Load(
+                        m.input,
+                        Quantity::Stack(self.unlocked_count(m.input)),
+                    ));
+                } else if let Some(recipe) = self.recipe().filter(|r| r.craftable()) {
+                    self.make = Some(recipe);
+                } else {
+                    self.choose(Action::Book, false);
                 }
             }
             Action::Filter(category) => {
                 self.filter = category;
                 self.select_first();
             }
-            Action::Search => self.typing = true,
+            Action::Search => {
+                self.filter = Category::All;
+                self.typing = true;
+                self.book = true;
+                self.starred = false;
+                self.cursor = 0;
+            }
             Action::Inventory => self.request = Some(StationInput::Tab(StationTab::Inventory)),
             Action::Routes => self.request = Some(StationInput::Tab(StationTab::Routes)),
             Action::Close => self.request = Some(StationInput::Close),
+            Action::Collect if right => {
+                if let Some(m) = &self.machine {
+                    self.transfer(Op::Withdraw(m.output));
+                }
+            }
             Action::Collect => self.transfer(Op::Collect),
             Action::NextRecipe => self.transfer(Op::NextRecipe),
             Action::Pause => self.transfer(Op::Pause),
             Action::Load => {
                 if let Some(m) = &self.machine {
-                    self.transfer(Op::Load(m.input, Quantity::One));
+                    self.transfer(if right {
+                        Op::Withdraw(m.input)
+                    } else {
+                        Op::Load(m.input, Quantity::One)
+                    });
                 }
             }
             Action::Clear => {
                 self.search.clear();
+                self.history.clear();
+                self.book = false;
+                self.starred = false;
                 self.filter = Category::All;
                 self.select_first();
             }
-            Action::Lock if selected.is_some() => self.layout.toggle_lock(self.cursor),
+            Action::Lock if !self.book && selected.is_some() => {
+                self.layout.toggle_lock(self.cursor)
+            }
             Action::Auto | Action::Sort => {
                 if action == Action::Auto {
                     self.layout.auto_sort = !self.layout.auto_sort;
                 }
                 if action == Action::Sort || self.layout.auto_sort {
                     self.layout.sort();
-                    if let Some(item) = selected {
+                    if let Some(item) = selected
+                        && !self.book
+                    {
                         self.cursor = (0..self.layout.pages() * PAGE_SIZE)
                             .find(|&i| self.layout.item(i) == Some(item))
                             .unwrap_or(0);
@@ -272,13 +340,16 @@ impl Pack {
                 }
             }
             Action::Pin => {
-                if let Some(recipe) = selected.and_then(catalog::recipe) {
+                if let Some(recipe) = self.recipe() {
                     self.layout.pinned = (self.layout.pinned != Some(recipe)).then_some(recipe);
                 } else {
                     self.layout.pinned = None;
                 }
             }
-            Action::Uses if selected.and_then(catalog::recipe).is_some() => self.uses = !self.uses,
+            Action::Uses if selected.is_some() => {
+                self.uses = !self.uses;
+                self.variant = 0;
+            }
             _ => {}
         }
     }
@@ -298,10 +369,17 @@ impl Pack {
             return None;
         }
         let shift = keys.any_pressed([ShiftLeft, ShiftRight]);
+        if keys.any_pressed([ControlLeft, ControlRight]) && keys.just_pressed(KeyF) {
+            self.choose(Action::Search, false);
+            return None;
+        }
         if let Some(m) = &self.machine {
             if shift && keys.just_pressed(KeyG) {
                 self.grab = None;
-                self.transfer(Op::Load(m.input, Quantity::Max));
+                self.transfer(Op::Load(
+                    m.input,
+                    Quantity::Stack(self.unlocked_count(m.input)),
+                ));
                 return None;
             }
             for (key, action) in [
@@ -310,7 +388,7 @@ impl Pack {
                 (Space, Action::Pause),
                 (KeyR, Action::NextRecipe),
             ] {
-                if keys.just_pressed(key) {
+                if keys.just_pressed(key) && !(self.book && key == KeyR) {
                     self.choose(action, false);
                     return None;
                 }
@@ -318,8 +396,9 @@ impl Pack {
         }
         if let Some(n) = number(keys) {
             if shift {
-                if let Some(item) = self.visible(self.cursor) {
-                    self.assign(n, Some(item));
+                if !self.book && self.visible(self.cursor).is_some() {
+                    self.layout.move_slot(self.cursor, layout::BAR + n);
+                    self.grab = None;
                 }
             } else if self.machine.is_some() && n < 3 {
                 match n {
@@ -327,54 +406,55 @@ impl Pack {
                     2 => self.choose(Action::Routes, false),
                     _ => {}
                 }
-            } else if n < 2 {
+            } else if self.machine.is_none() && n < 4 {
                 self.grab = None;
-                return Some([Recipe::Pick, Recipe::Hammer][n]);
-            } else if let Some(item) = self.layout.shortcuts[n] {
-                self.focus(item);
+                return Some([Recipe::Pick, Recipe::Hammer, Recipe::Axe, Recipe::Shovel][n]);
             }
             return None;
         }
-        let len = self.layout.pages() * PAGE_SIZE;
+        let len = self.pages() * PAGE_SIZE;
         for (key, delta) in [
             (ArrowLeft, -1),
             (ArrowRight, 1),
             (ArrowUp, -10),
             (ArrowDown, 10),
-            (BracketLeft, -60),
-            (BracketRight, 60),
+            (BracketLeft, -(PAGE_SIZE as isize)),
+            (BracketRight, PAGE_SIZE as isize),
         ] {
             if keys.just_pressed(key) {
                 self.cursor = (self.cursor as isize + delta).rem_euclid(len as isize) as usize;
                 self.uses = false;
+                self.variant = 0;
                 return None;
             }
         }
         if keys.just_pressed(Enter) {
-            if self.grab.is_some() {
+            if self.book {
+                self.choose(Action::Make, false);
+            } else if self.grab.is_some() {
                 self.drop_at(Some(Action::Slot(self.cursor)));
             } else {
                 self.begin(false);
             }
-        } else if keys.any_just_pressed([KeyQ, KeyE]) {
-            let count = Category::ALL.len();
-            let delta = if keys.just_pressed(KeyQ) {
-                count - 1
-            } else {
-                1
-            };
-            self.choose(
-                Action::Filter(Category::ALL[(self.filter as usize + delta) % count]),
-                false,
-            );
+        } else if keys.just_pressed(Space) && self.machine.is_none() {
+            return self.previous;
+        } else if keys.just_pressed(Backspace)
+            && let Some(item) = self.history.pop()
+        {
+            self.browse(item, false);
+        } else if keys.any_just_pressed([KeyA, KeyR, KeyU]) {
+            if let Some(item) = self.visible(self.cursor) {
+                self.inspect(keys, item);
+            }
         } else {
             for (key, action) in [
                 (KeyL, Action::Lock),
                 (KeyS, Action::Sort),
-                (KeyA, Action::Auto),
+                (KeyO, Action::Auto),
+                (KeyB, Action::Book),
+                (KeyN, Action::Restock),
                 (KeyP, Action::Pin),
-                (KeyF, Action::Search),
-                (KeyU, Action::Uses),
+                (KeyM, Action::Make),
                 (Backspace, Action::Clear),
             ] {
                 if keys.just_pressed(key) {
@@ -384,6 +464,83 @@ impl Pack {
             }
         }
         None
+    }
+
+    fn inspect(&mut self, keys: &ButtonInput<KeyCode>, item: Item) {
+        if keys.just_pressed(KeyCode::KeyA) {
+            if !self.layout.favorites.insert(item) {
+                self.layout.favorites.remove(&item);
+            }
+            return;
+        }
+        let uses = keys.just_pressed(KeyCode::KeyU);
+        if self.book && self.visible(self.cursor) == Some(item) && self.uses == uses {
+            let count = if uses {
+                catalog::uses(item).count().div_ceil(4)
+            } else {
+                catalog::recipes(item).count()
+            };
+            self.variant = (self.variant + 1) % count.max(1);
+        } else {
+            self.browse(item, uses);
+        }
+    }
+
+    pub(in crate::shift) fn inventory_action(
+        &mut self,
+        f: &mut solfall_sim::Factory,
+        command: solfall_console::inventory::Command,
+    ) -> Result<(), String> {
+        use solfall_console::inventory::{Command, apply_available};
+        let track = matches!(
+            command,
+            Command::Insert { .. } | Command::DepositMatching(_)
+        );
+        let before = track.then(|| f.inventory.iter().collect::<Vec<_>>());
+        apply_available(f, command, |item| self.unlocked_count(item))?;
+        if let Some(before) = before {
+            for (item, old) in before {
+                let n = old.saturating_sub(f.inventory.get(item));
+                if n > 0 {
+                    self.spent(item, n);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn spent(&mut self, item: Item, amount: u32) {
+        let Some(from) = self.source.take() else {
+            // Keep locked stacks intact on a bulk load, even when the other
+            // stack is equipped. The ledger has already accepted the transfer.
+            let mut left = amount;
+            for slot in (0..self.layout.pages() * PAGE_SIZE).chain(layout::BAR..=layout::OFF) {
+                if !self.layout.locked(slot) && self.layout.stock(slot) == Some(item) {
+                    let n = self.layout.count(slot).min(left);
+                    self.layout.remove(slot, n);
+                    left -= n;
+                    if left == 0 {
+                        break;
+                    }
+                }
+            }
+            return;
+        };
+        if self.layout.stock(from) != Some(item) {
+            return;
+        }
+        self.layout.remove(from, amount);
+        if let Some(g) = self.grab.as_mut()
+            && g.slot == from
+        {
+            g.amount = g.amount.saturating_sub(amount);
+            if g.amount == 0 {
+                self.grab = None;
+            }
+        }
+        if (layout::BAR..=layout::OFF).contains(&from) {
+            self.layout.replace(from, item);
+        }
     }
 
     #[cfg(feature = "dev-mcp")]
@@ -398,17 +555,24 @@ impl Pack {
         serde_json::json!({"slots": slots, "cursor":self.cursor, "selected":self.visible(self.cursor).map(Item::name),
             "category":self.filter.name(), "search":self.search, "typing":self.typing, "moving":self.grab.is_some(),
             "auto":self.layout.auto_sort, "shortcuts":self.layout.shortcuts.map(|x| x.map(Item::name)),
-            "pinned":self.layout.pinned.map(Recipe::name)})
+            "pinned":self.layout.pinned.map(Recipe::name), "book":self.book,"recipe":self.recipe().map(Recipe::name),
+            "favorites":self.layout.favorites,"uses":self.uses,"variant":self.variant,"refill":!self.layout.manual_refill,
+            "counts":(0..self.layout.pages()*PAGE_SIZE).map(|n|self.layout.count(n)).collect::<Vec<_>>(),
+            "carried":self.grab.map(|g|g.amount),"offhand":self.layout.stock(layout::OFF).map(Item::name),
+            "equipped":self.layout.selected,"held":self.layout.held().map(Item::name)})
     }
 }
 
 pub(super) fn input(
-    mut session: ResMut<Session>,
+    (mut session, player): (ResMut<Session>, Option<Res<crate::Player>>),
     mut field: ResMut<Field>,
     console: Option<Res<ConsoleView>>,
     keys: Res<ButtonInput<KeyCode>>,
-    mouse: Option<Res<ButtonInput<MouseButton>>>,
     buttons: Query<(&Action, &RelativeCursorPosition)>,
+    (mouse, wheel): (
+        Option<Res<ButtonInput<MouseButton>>>,
+        Option<Res<bevy::input::mouse::AccumulatedMouseScroll>>,
+    ),
     mut events: EventReader<KeyboardInput>,
 ) {
     let f = &mut *field;
@@ -421,10 +585,12 @@ pub(super) fn input(
     }
     if !active {
         p.grab = None;
+        p.stroke = None;
+        p.last_click = None;
         p.typing = false;
         return;
     }
-    // A world shortcut can open this screen. Never turn that same key into a craft.
+    // Never carry an opening input into crafting or machine commands.
     if (session.pack && !f.message_in_pack) || station != p.machine.as_ref().map(|m| m.id) {
         return;
     }
@@ -435,50 +601,79 @@ pub(super) fn input(
     {
         f.revision += 1;
     }
-    if station.is_some() && keys.just_pressed(KeyCode::Escape) {
+    use KeyCode::*;
+    if station.is_some()
+        && (keys.just_pressed(Escape) || (!p.typing && keys.any_just_pressed([KeyE, Tab])))
+    {
         if !f.cancel_pack_gesture() {
             f.pack.request = Some(StationInput::Close);
         }
         return;
     }
     let page = p.cursor / PAGE_SIZE;
+    let hover = buttons.iter().find_map(|(&a, pos)| {
+        pos.mouse_over().then_some(match a {
+            Action::Slot(n) => Action::Slot(n + page * PAGE_SIZE),
+            _ => a,
+        })
+    });
+    let shift = keys.any_pressed([ShiftLeft, ShiftRight]);
+    let ctrl = keys.any_pressed([ControlLeft, ControlRight]);
+    p.source = None;
     if let Some(m) = mouse {
-        let hover = || {
-            buttons.iter().find_map(|(&a, pos)| {
-                pos.mouse_over().then_some(match a {
-                    Action::Slot(n) => Action::Slot(n + page * PAGE_SIZE),
-                    _ => a,
-                })
-            })
-        };
-        let right = m.just_pressed(MouseButton::Right);
-        if m.just_pressed(MouseButton::Left) || right {
-            if let Some(action) = hover() {
-                if action == Action::Close && !right && session.pack {
-                    p.typing = false;
-                    p.grab = None;
-                    session.pack = false;
-                    f.action = None;
-                    return;
-                }
-                p.choose(action, right);
-                if station.is_some()
-                    && !right
-                    && keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
-                    && let Some(grab) = p.grab.take()
-                {
-                    p.transfer(Op::Load(grab.item, Quantity::Max));
-                }
-                if p.request.is_some() {
-                    return;
-                }
-            } else {
-                p.typing = false;
+        if hover == Some(Action::Close) && m.just_pressed(MouseButton::Left) && session.pack {
+            p.typing = false;
+            p.grab = None;
+            session.pack = false;
+            f.action = None;
+            return;
+        }
+        p.pointer(hover, &m, shift, f.works.factory.ticks);
+        if p.request.is_some() {
+            return;
+        }
+    }
+    if let Some(w) = wheel
+        && w.delta.y != 0.
+    {
+        p.scroll(hover, w.delta.y);
+        f.revision += 1;
+    }
+    if !p.typing
+        && let Some(slot) = hover.and_then(Action::position)
+    {
+        if p.accessible(slot) {
+            if let Some(to) = number(&keys)
+                .map(|n| layout::BAR + n)
+                .or_else(|| (!ctrl && keys.just_pressed(KeyF)).then_some(layout::OFF))
+            {
                 p.grab = None;
+                p.stroke = None;
+                p.layout.move_slot(slot, to);
+                return;
+            }
+            if keys.just_pressed(KeyQ)
+                && let Some(player) = player
+            {
+                p.grab = None;
+                p.stroke = None;
+                f.drop_stack(slot, ctrl, &player);
+                return;
+            }
+            if keys.just_pressed(KeyL) {
+                p.layout.toggle_lock(slot);
+                return;
             }
         }
-        if m.just_released(MouseButton::Left) && p.grab.is_some_and(|g| g.pointer) {
-            p.drop_at(hover());
+        if keys.any_just_pressed([KeyR, KeyU, KeyA])
+            && let Some(item) = if slot < layout::BAR {
+                p.visible(slot)
+            } else {
+                p.layout.stock(slot)
+            }
+        {
+            p.inspect(&keys, item);
+            return;
         }
     }
     // Physical text is ordered, respects keyboard layout and may include repeats.
@@ -491,7 +686,7 @@ pub(super) fn input(
         }
         return;
     }
-    if let Some(recipe) = p.keyboard(&keys) {
+    if let Some(recipe) = p.keyboard(&keys).or_else(|| p.make.take()) {
         f.action = Some(recipe);
     }
 }
@@ -514,9 +709,48 @@ mod tests {
         bag.add(Item::Wood, 9);
         bag.add(Item::Stone, 6);
         bag.add(Item::Pick, 1);
-        f.wear = 47;
         f.pack.layout.reconcile(bag);
+        f.pack.layout.damage(2, 47);
         f
+    }
+
+    #[test]
+    fn recipe_key_and_button_only_request_a_change_when_an_alternative_exists() {
+        use solfall_console::{Action::Station, station::Command::Select};
+        use solfall_sim::{Factory, StationKind, Tile};
+
+        for kind in [StationKind::Bender, StationKind::Wiremill] {
+            let mut f = Factory::default();
+            f.progress.studies.extend(kind.unlock());
+            for &(item, count) in kind.cost() {
+                f.inventory.add(item, count);
+            }
+            let id = f.place(kind, Tile::default()).unwrap();
+            let mut pack = Pack {
+                machine: Some(Snapshot::read(&f, id).unwrap()),
+                ..default()
+            };
+            assert_eq!(pack.keyboard(&keys(&[KeyR])), None);
+            let keyboard = pack.request.take();
+            pack.choose(Action::NextRecipe, false);
+            for request in [keyboard, pack.request] {
+                if kind == StationKind::Bender {
+                    assert!(request.is_none());
+                } else {
+                    let Some(StationInput::Execute(action, _)) = request else {
+                        panic!("Expected a wiremill recipe change");
+                    };
+                    assert_eq!(
+                        action,
+                        Station(Select {
+                            id,
+                            expected: Some(Recipe::CopperWire),
+                            recipe: Recipe::TinWire,
+                        })
+                    );
+                }
+            }
+        }
     }
 
     #[test]
@@ -539,13 +773,17 @@ mod tests {
         p.drop_at(None);
         assert_eq!(p.layout, probe);
         assert_eq!(f.works.factory, before);
-        assert_eq!(f.wear, 47);
+        assert_eq!(
+            f.pack.layout.wear(f.pack.layout.find(Item::Pick).unwrap()),
+            47
+        );
     }
 
     #[test]
     fn search_consumes_actions_and_escape_cancels_one_gesture() {
         let mut f = field();
-        for key in [KeyF, KeyP, KeyI, KeyC, KeyK, Digit1, Backspace] {
+        f.pack.keyboard(&keys(&[ControlLeft, KeyF]));
+        for key in [KeyP, KeyI, KeyC, KeyK, Digit1, Backspace] {
             assert_eq!(f.pack.keyboard(&keys(&[key])), None);
         }
         assert_eq!(f.pack.search, "pick");
@@ -616,8 +854,7 @@ mod tests {
         f.pack.keyboard(&keys(&[ShiftLeft, Digit1]));
         assert_eq!(f.pack.layout.shortcuts[1], None);
         f.pack.focus(Item::Wood);
-        assert!(f.open_shortcut(&keys(&[Digit1])));
-        assert_eq!(f.pack.visible(f.pack.cursor), Some(Item::Pick));
+        assert_eq!(f.pack.visible(f.pack.cursor), Some(Item::Wood));
         let mut app = App::new();
         app.insert_resource(f)
             .insert_resource(Session {
@@ -631,6 +868,37 @@ mod tests {
         let f = app.world().resource::<Field>();
         assert_eq!(f.action, None);
         assert_eq!(f.works.factory, before);
-        assert_eq!(f.wear, 47);
+        assert_eq!(
+            f.pack.layout.wear(f.pack.layout.find(Item::Pick).unwrap()),
+            47
+        );
+    }
+
+    #[test]
+    fn bulk_transfer_spends_unlocked_bar_units_before_locked_pack_units() {
+        let mut p = field().pack;
+        assert_eq!(p.layout.pour(0, layout::BAR, 4), 4);
+        p.layout.toggle_lock(0);
+        assert_eq!(p.unlocked_count(Item::Wood), 4);
+        p.spent(Item::Wood, 4);
+        assert_eq!(p.layout.count(0), 5);
+        assert!(p.layout.locked(0));
+        assert_eq!(p.layout.held(), None);
+    }
+
+    #[test]
+    fn search_all_leaves_the_previous_category_and_navigates_recipes() {
+        let mut p = field().pack;
+        p.choose(Action::Filter(Category::Tools), false);
+        p.keyboard(&keys(&[ControlLeft, KeyF]));
+        p.edit_search(KeyC, "Steel plate");
+        p.edit_search(Enter, "");
+        assert_eq!(p.recipe(), Some(Recipe::SteelPlate));
+        p.keyboard(&keys(&[KeyR]));
+        assert_eq!(p.recipe(), Some(Recipe::PressPlate));
+        p.choose(Action::Ingredient(0), false);
+        assert_eq!(p.visible(p.cursor), Some(Item::Steel));
+        p.keyboard(&keys(&[Backspace]));
+        assert_eq!(p.visible(p.cursor), Some(Item::SteelPlate));
     }
 }

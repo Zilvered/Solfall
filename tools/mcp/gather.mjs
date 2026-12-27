@@ -11,7 +11,7 @@ assert.ok(args.length === 0 || (args.length === 1 && ['0', '1', '2'].includes(ar
 const layout = Number(args[0] ?? 0);
 
 await withGame(async game => {
-  const { step, capture, cwd, sha256 } = game;
+  const { step, capture, cwd, sha256, perform } = game;
   const { press, aim, trip, take } = controls(game);
   const checkpoints = { sha256, layout };
   const offset = (layout - 1) * 0.48;
@@ -32,18 +32,18 @@ await withGame(async game => {
   assert.equal(wood.field.message, '', 'Closing the pack clears stale recipe feedback');
   await capture();
   await press('Tab');
-  await step(2, ['E']);
-  await step(1, ['E', 'Escape']);
-  const held = await step(24, ['E']);
+  await step(2, ['C']);
+  await step(1, ['C', 'Escape']);
+  const held = await step(24, ['C']);
   assert.deepEqual(held.field.items, {}, 'A held inventory key cannot start harvesting on exit');
   await step(3);
-  checkpoints.Wood = await take('Wood', 4, 'E');
+  checkpoints.Wood = await take('Wood', 4, 'C');
   await aim(-0.68 + offset, 0.18, -4.6);
-  checkpoints.Stone = await take('Stone', 4, 'E');
+  checkpoints.Stone = await take('Stone', 4, 'C');
   await press('R');
   await step(35, ['W']);
   await aim(3.6 + offset, 0.42, -6.9);
-  checkpoints.Fiber = await take('Fiber', 4, 'E');
+  checkpoints.Fiber = await take('Fiber', 4, 'C');
   const open = await press('Tab');
   assert.ok(open.pack && !open.paused);
   const cursor = await step(4, ['W'], [80, 30]);
@@ -67,12 +67,12 @@ await withGame(async game => {
   assert.equal(ore.field.wear, 64);
   checkpoints['Copper ore'] = ore;
   await capture();
-  const afterC = await press('C');
-  assert.deepEqual(afterC.field.items, ore.field.items);
-  assert.equal(afterC.field.wear, ore.field.wear);
-  assert.equal(afterC.field.message, ore.field.message);
-  assert.doesNotMatch(afterC.field.objective + ' ' + afterC.field.message, /\b(eat|food|hunger)\b/i);
-  checkpoints.afterC = afterC;
+  const afterClick = await perform({op:'step',frames:2,pointer:[0.5,0.5],left:true});
+  assert.equal(afterClick.field.items['Copper ore'],65);
+  assert.equal(afterClick.field.wear,65);
+  assert.doesNotMatch(afterClick.field.objective + ' ' + afterClick.field.message, /\b(eat|food|hunger)\b/i);
+  checkpoints.afterClick=afterClick;
+  await step(2);
   const paused = await press('Escape');
   const waiting = await step(30, ['G']);
   assert.deepEqual(paused.field, waiting.field, 'The factory and field must pause together');

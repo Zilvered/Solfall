@@ -1,5 +1,5 @@
-//! Field shortcuts reference the same stacks as the pack. Highlighting only
-//! indicates the last stack opened by number, never an equipped tool.
+//! Show actual equipped stacks and remaining tool durability.
+use super::super::pack::layout::{BAR, durability};
 use super::*;
 use bevy::ecs::system::SystemParam;
 
@@ -104,19 +104,17 @@ struct Stack {
 
 impl Stack {
     fn read(field: &Field, i: usize) -> Self {
-        let Some(item) = field.pack.layout.shortcuts[i] else {
-            return Self::default();
-        };
-        let count = field.works.factory.inventory.get(item);
+        let layout = &field.pack.layout;
+        let slot = BAR + i;
+        let item = layout.item(slot);
+        let count = layout.count(slot);
         Self {
-            item: Some(item),
+            item,
             count,
-            uses: if item == Item::Pick && count > 0 {
-                PICK_USES - field.wear
-            } else {
-                0
-            },
-            active: count > 0 && field.last_shortcut == Some((i, item)),
+            uses: layout
+                .stock(slot)
+                .map_or(0, |t| durability(t).saturating_sub(layout.wear(slot))),
+            active: layout.selected == i,
         }
     }
 
@@ -200,7 +198,7 @@ pub(in crate::shift) fn refresh(field: Res<Field>, icons: Res<HudIcons>, mut cel
     }
     for (Wear(i), mut bar) in &mut cells.bars {
         if let Some(s) = changed(*i) {
-            bar.width = Px(63. * s.uses as f32 / PICK_USES as f32);
+            bar.width = Px(63. * s.uses as f32 / s.item.map_or(1, durability).max(1) as f32);
         }
     }
     *cells.previous = next;
@@ -239,19 +237,22 @@ mod tests {
     fn shortcut_identity_and_stock_must_still_match() {
         let mut field = Field::default();
         field.works.factory.inventory.add(Item::Stone, 32);
-        field.last_shortcut = Some((9, Item::Stone));
+        field.pack.layout.selected = 9;
         assert_eq!(Stack::read(&field, 9).amount(), "");
         field.pack.layout.shortcuts[9] = Some(Item::Stone);
+        field.pack.layout.reconcile(&field.works.factory.inventory);
         let stack = Stack::read(&field, 9);
         assert!(stack.active);
         assert_eq!(stack.amount(), "32");
-        field.pack.layout.shortcuts[9] = Some(Item::Wood);
+        field.pack.layout.toggle_lock(BAR + 9);
+        field.works.factory.inventory.take(Item::Stone, 32);
+        field.pack.layout.reconcile(&field.works.factory.inventory);
         let empty = Stack::read(&field, 9);
-        assert_eq!(empty.item, Some(Item::Wood));
+        assert_eq!(empty.item, Some(Item::Stone));
         assert_eq!(empty.amount(), "0");
         field.works.factory.inventory.add(Item::Wood, 12);
-        assert!(!Stack::read(&field, 9).active);
-        assert_eq!(field.works.factory.inventory.get(Item::Stone), 32);
+        assert!(Stack::read(&field, 9).active);
+        assert_eq!(field.works.factory.inventory.get(Item::Stone), 0);
     }
 
     #[test]
@@ -259,16 +260,16 @@ mod tests {
         let mut field = Field::default();
         field.pack.layout.shortcuts[0] = Some(Item::Pick);
         field.pack.layout.shortcuts[1] = Some(Item::Hammer);
-        field.last_shortcut = Some((0, Item::Pick));
         field.works.factory.inventory.add(Item::Pick, 2);
         field.works.factory.inventory.add(Item::Hammer, 1);
-        field.wear = 64;
+        field.pack.layout.reconcile(&field.works.factory.inventory);
+        field.pack.layout.damage(BAR, 64);
         assert_eq!(Stack::read(&field, 0).uses, 128);
         assert_eq!(Stack::read(&field, 1).uses, 0);
         assert!(field.works.factory.inventory.take(Item::Pick, 2));
-        field.wear = 0;
+        field.pack.layout.reconcile(&field.works.factory.inventory);
         let empty = Stack::read(&field, 0);
-        assert!(!empty.active);
+        assert!(empty.active);
         assert_eq!(empty.uses, 0);
     }
 }

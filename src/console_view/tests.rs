@@ -106,6 +106,36 @@ fn escape_and_removal_close_before_any_stale_commit() {
     assert_eq!(view.input(&f, &hit(Enter)), None);
 }
 
+fn supports(kind: K) -> bool {
+    matches!(kind, K::Crusher | K::Wiremill | K::Bender)
+}
+
+#[test]
+fn custom_controls_replace_only_the_station_tab_of_registered_machines() {
+    let mut f = Factory::default();
+    let workbench = install(&mut f, K::Workbench);
+    let mut view = ConsoleView::default();
+    view.use_custom_station(supports);
+    view.open(&f, workbench).unwrap();
+    assert_eq!(view.custom_station_id(), None);
+
+    for kind in [K::Crusher, K::Wiremill, K::Bender] {
+        f.progress.studies.extend(kind.unlock());
+        let id = install(&mut f, kind);
+        view.open(&f, id).unwrap();
+        assert_eq!(view.custom_station_id(), Some(id));
+        let tab = Some(StationInput::Tab(Tab::Inventory));
+        assert_eq!(view.station_input(&f, tab, |_| Ok(())), None);
+        assert_eq!(view.tab(), Some(Tab::Inventory));
+        assert_eq!(view.custom_station_id(), None);
+        assert_eq!(view.input(&f, &hit(KeyCode::Digit3)), None);
+        assert_eq!(view.tab(), Some(Tab::Routes));
+        assert_eq!(view.custom_station_id(), None);
+        assert_eq!(view.input(&f, &hit(Digit1)), None);
+        assert_eq!(view.custom_station_id(), Some(id));
+    }
+}
+
 #[test]
 fn custom_controls_only_dispatch_for_the_open_station_and_current_recipe() {
     use solfall_console::inventory::{Command as Transfer, Port, Quantity};
@@ -115,7 +145,7 @@ fn custom_controls_only_dispatch_for_the_open_station_and_current_recipe() {
     let other = install(&mut f, K::Crusher);
     f.inventory.add(Item::RawCopper, 1);
     let mut view = ConsoleView::default();
-    view.use_custom_station(K::Crusher);
+    view.use_custom_station(supports);
     view.open(&f, id).unwrap();
     let port = Port::from(&f.stations[&id]);
     let request = |action| Some(StationInput::Execute(action, "Load"));
@@ -153,6 +183,7 @@ fn custom_controls_only_dispatch_for_the_open_station_and_current_recipe() {
     assert_eq!(intent, Some(Intent::Execute(load)));
     assert_eq!(view.station_input(&f, request(load), |_| Ok(())), None);
     submit(&mut view, &mut f, intent);
+    assert_eq!(view.notice(), "Load");
     assert_eq!(f.stations[&id].input.get(Item::RawCopper), 1);
     assert!(f.stations[&other].input.is_empty());
 }
@@ -162,15 +193,18 @@ fn custom_station_closes_even_without_input_when_the_station_is_replaced_or_remo
     let mut f = Factory::default();
     install(&mut f, K::Workbench);
     let id = install(&mut f, K::Crusher);
-    let mut replacement = Factory::default();
-    install(&mut replacement, K::Workbench);
-    assert_eq!(install(&mut replacement, K::Boiler), id);
     let mut view = ConsoleView::default();
-    view.use_custom_station(K::Crusher);
-    for changed in [&replacement, &Factory::default()] {
+    view.use_custom_station(supports);
+    for kind in [Some(K::Boiler), Some(K::Wiremill), None] {
+        let mut changed = Factory::default();
+        if let Some(kind) = kind {
+            install(&mut changed, K::Workbench);
+            changed.progress.studies.extend(kind.unlock());
+            assert_eq!(install(&mut changed, kind), id);
+        }
         view.open(&f, id).unwrap();
         assert_eq!(
-            view.station_input(changed, None, |_| Ok(())),
+            view.station_input(&changed, None, |_| Ok(())),
             Some(Intent::Close)
         );
         assert!(!view.is_open());
@@ -186,7 +220,7 @@ fn returning_from_custom_station_checks_the_retained_route_before_showing_it() {
     f.progress.studies.insert(Study::MaterialHandling);
     f.inventory.add(Item::Belt, 1);
     let mut view = ConsoleView::default();
-    view.use_custom_station(K::Crusher);
+    view.use_custom_station(supports);
     view.open_route(&f, from, to).unwrap();
     assert_eq!(view.input(&f, &hit(Digit1)), None);
     assert_eq!(view.custom_station_id(), Some(from));

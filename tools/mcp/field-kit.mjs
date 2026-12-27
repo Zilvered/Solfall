@@ -57,7 +57,7 @@ async function start(game, layout, batch) {
       await game.step(35, ['W']);
     }
     await aim(x + offset, y, z);
-    await take(name, batch ? count : 4, batch ? 'G' : 'E');
+    await take(name, batch ? count : 4, batch ? 'G' : 'C');
   }
   await press('Tab');
   await take('Stone pick', 1, '1');
@@ -98,18 +98,18 @@ async function recover(game) {
   for (const total of [64, 128, 192]) await take('Copper ore', total);
   const broken = await game.state();
   assert.ok(!broken.field.items['Stone pick']);
-  assert.deepEqual((await press('E')).field.items, broken.field.items);
+  assert.deepEqual((await press('C')).field.items, broken.field.items);
   await trip(-23, -18);
   await game.capture();
   assert.equal((await press('G')).field.items.Stone, 1);
-  const chipped = await game.step(26, ['E']);
+  const chipped = await game.step(26, ['C']);
   assert.equal(chipped.field.items.Stone, 3);
   assert.equal(chipped.field.wear, 0);
   await game.step(3);
   await press('Tab');
   await take('Stone pick', 1, '1');
   await press('Escape');
-  await take('Stone', 1, 'E');
+  await take('Stone', 1, 'C');
   await trip(...copper);
   // One use spent on stone leaves a final partial batch of 63.
   for (const total of [256, 320, 383]) await take('Copper ore', total);

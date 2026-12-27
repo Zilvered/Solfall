@@ -4,7 +4,7 @@
 
 ## Before development resumes
 
-**Phase 0 · Pending until the weekly reset.** Complete the [Nanolize trial](../design/10-roadmap.md#nanolize-trial) before starting the UI and simulation overhauls. Decision 023 covers evaluation only.
+**Phase 0 · Windows setup pending.** The owner paused the [Nanolize trial](../design/10-roadmap.md#nanolize-trial) for hands-on inventory testing. Resume setup after the playtest fixes. Decision 023 covers evaluation only.
 
 - [ ] Verify Windows and Codex setup in isolation.
 - [ ] Compare one Rust task with and without Nano Coding. Test a separate Nanolize rewrite on a small copy.
@@ -24,9 +24,19 @@ Apply [decision 020](decisions.md) from the first workshop onward. For each mile
 
 ## UI and inventory overhaul
 
-The first [field pack](../README.md#field-pack) pass adds the shared ten-column grid, search, locks, saved shortcuts and recipe pins. [Pack checks](../tools/mcp/README.md#field-pack) cover keyboard and pointer transfers within the pack. The [steam crusher](../README.md#steam-crusher) combines its live controls and the pack. [Crusher checks](../tools/mcp/README.md#crusher-controls) cover stopping, resuming, moving materials, collecting output and losing steam. Other stations retain their existing controls.
+The [field pack](../README.md#field-pack) now has counted stacks, real hotbar and offhand slots, tool wear, a searchable catalog and favorites. [Pack checks](../tools/mcp/README.md#field-pack) cover keyboard and pointer transfers within the pack. The [crusher, wiremill and LV bender](../README.md#crusher-wiremill-and-lv-bender) share that grid with their live controls. [Crusher checks](../tools/mcp/README.md#crusher-controls) cover blocked output and steam loss. [Wiremill and bender checks](../tools/mcp/README.md#wiremill-and-bender-controls) cover recipe selection, power use, transfers and pausing across tabs.
 
 The [Advanced Graphics](../design/09-technology.md#advanced-graphics) menu supports individual settings, a 15-second preview and restoring choices after restart. Before handing off to the public factory benchmark, compare runs with one setting changed and complete the [benchmark readiness checks](../design/09-technology.md#graphics-checks-before-the-public-benchmark) on both target PCs.
+
+### Hands-on inventory and tools
+
+Keep the field pack's colors, icons and industrial panels. Give the player direct control over individual stacks, held tools and transfers. Apply [decision 024](decisions.md) to the HUD, storage, machines, input hints and saves together.
+
+- **Hands.** Give the pack five rows of ten slots, a separate ten-slot hotbar and an offhand. Show the selected item in first person. Switching hands or scrolling never opens a menu. Mining, chopping and digging require the appropriate equipped tool. Animate contact, show wear, support stronger tools and replace exhausted equipment from spare stock when enabled. Leave branches, grass and loose stone available by hand.
+- **Transfers.** Support picking up, swapping and merging stacks, splitting, placing one, distributing by drag, collecting matching items, moving multiple stacks, wheel transfers, number swaps, offhand swaps and recoverable drops. Keep equipment, locked slots, machine input rules and item counts intact through sorting, quick deposits and reloads.
+- **Recipes.** Search all items, including undiscovered inventory entries. Browse production and uses, bookmark items, pin a recipe and inspect the ingredient tree, shortages, batch sizes, duration, machine, power tier and fluid requirements. Fill a compatible process from available stock. Support repeating the previous recipe, crafting the maximum and clearing a selection without losing inputs.
+- **Footsteps.** Start quieter, soften attacks, vary successive steps and distinguish natural ground from constructed surfaces. Give footsteps an independent saved volume control down to silence. Keep machine alerts audible.
+- **Acceptance.** Start empty, gather starter supplies, equip a pick, switch away and verify mining stops. Split and recombine stock across the pack and hotbar. Load and empty a machine, recover a dropped item, reload and compare totals and wear. Check recipe navigation with missing materials. Verify footsteps independently of machine audio and check both small and normal windows.
 
 ## Immediate milestone
 

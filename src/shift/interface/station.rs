@@ -122,14 +122,14 @@ pub(super) fn spawn(parent: &mut ChildSpawnerCommands, fonts: &Fonts) {
 
 fn shortcuts(parent: &mut ChildSpawnerCommands, fonts: &Fonts) {
     for (key, action, visibility) in [
-        ("F", "Panel", None),
-        ("E", "Load", Some(Part::Load)),
+        ("I", "Panel", None),
+        ("C", "Load", Some(Part::Load)),
         ("Z", "Collect", Some(Part::Collect)),
         ("U", "Return", Some(Part::Return)),
         ("P", "Pause", None),
         ("X", "Line", None),
         ("T", "Copy", None),
-        ("Q", "Remove", None),
+        ("K", "Remove", None),
     ] {
         let mut group = parent.spawn(Node {
             align_items: AlignItems::Center,

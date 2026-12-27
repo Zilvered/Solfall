@@ -25,7 +25,7 @@ impl Field {
                 .can_connect(valley, area, key.from, key.to, key.kind)
         };
         if !view.is_open() {
-            if self.build.active() || self.workshop.placing || !keys.just_pressed(KeyCode::KeyF) {
+            if self.build.active() || self.workshop.placing || !keys.just_pressed(KeyCode::KeyI) {
                 return false;
             }
             let Target::Station(id) = self.target else {
@@ -65,7 +65,7 @@ impl Field {
             Some(Intent::Close) => self.cue = Some(Cue::Button),
             Some(Intent::PickDestination(id)) => {
                 self.workshop.source = Some(id);
-                self.note("Aim at a destination and press F to inspect".into());
+                self.note("Aim at a destination and press I to inspect".into());
             }
             Some(Intent::Execute(action)) => {
                 let result = match action {
@@ -82,7 +82,11 @@ impl Field {
                         .id()
                         .is_some_and(|id| self.works.reachable(area.feet, id)) =>
                     {
-                        solfall_console::apply(&mut self.works.factory, action)
+                        if let Action::Inventory(command) = action {
+                            self.pack.inventory_action(&mut self.works.factory, command)
+                        } else {
+                            solfall_console::apply(&mut self.works.factory, action)
+                        }
                     }
                     _ => Err("Move closer to the station".into()),
                 };

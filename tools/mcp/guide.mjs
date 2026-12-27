@@ -114,9 +114,9 @@ await withGame(async game => {
   const close = await sight('Fallen branch', wood);
   assert.ok(close.guide.route.meters < first.guide.route.meters - 0.5);
   await shot('on-target', close);
-  assert.equal((await step(1, ['E'])).field.items.Wood, 4);
-  page(await step(1, ['E', 'J', 'G']), 0);
-  const held = await step(25, ['Shift', 'W', 'Space', 'E', 'R'], [8, -3]);
+  assert.equal((await step(1, ['C'])).field.items.Wood, 4);
+  page(await step(1, ['C', 'J', 'G']), 0);
+  const held = await step(25, ['Shift', 'W', 'Space', 'C', 'R'], [8, -3]);
   page(held, 0);
   assert.ok(held.field.ticks > close.field.ticks);
   assert.equal(held.field.target, null);
@@ -124,8 +124,8 @@ await withGame(async game => {
   assert.deepEqual(held.feet, close.feet);
   assert.equal(held.yaw, close.yaw);
   assert.equal(held.pitch, close.pitch);
-  await step(1, ['Escape', 'E', 'G', 'W']);
-  const back = screen(await step(25, ['E', 'W']));
+  await step(1, ['Escape', 'C', 'G', 'W']);
+  const back = screen(await step(25, ['C', 'W']));
   assert.deepEqual(back.feet, close.feet);
   assert.deepEqual(back.field.items, held.field.items);
   assert.equal(back.guide.aimed, true);
@@ -189,7 +189,7 @@ await withGame(async game => {
   assert.equal(screen(await press('J'), 'routing').field.workshop.source, bench.id);
   screen(await press('Escape'));
 
-  screen(await press('F'), 'console');
+  screen(await press('I'), 'console');
   await press('Down');
   await press('Down');
   assert.equal(screen(await press('J'), 'console').console.row, 2);

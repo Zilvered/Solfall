@@ -25,7 +25,7 @@ export async function feed(game, id, job) {
   let s = await face(game, id);
   for (let i = 0; i < 8 && machine(s, id).job !== job; i++) s = await press('Next');
   assert.equal(machine(s, id).job, job);
-  return press('E');
+  return press('C');
 }
 
 export async function craft(game, item, batches = 1, yieldPerBatch = 1) {
@@ -37,7 +37,7 @@ export async function craft(game, item, batches = 1, yieldPerBatch = 1) {
     .endsWith(yieldPerBatch + ' ' + item);
   for (let i = 0; i < 21 && !selected(); i++) s = await press('Next');
   assert.ok(selected(), 'Cannot select ' + item);
-  for (let i = 0; i < batches; i++) s = await press('E');
+  for (let i = 0; i < batches; i++) s = await press('C');
   assert.equal(s.field.items[item], before + batches * yieldPerBatch, item + ' · ' + s.field.message);
 }
 
@@ -48,7 +48,7 @@ export async function place(game, kind, x, z, ...keys) {
   for (const key of keys) s = await press(key);
   assert.equal(s.field.workshop.building, kind);
   assert.match(s.field.workshop.instructions, /Ready to place/);
-  const built = await press('E');
+  const built = await press('C');
   assert.equal(built.field.workshop.stations.length, s.field.workshop.stations.length + 1, built.field.message);
   const m = built.field.workshop.stations.at(-1);
   assert.equal(m.kind, kind, built.field.message);
@@ -65,7 +65,7 @@ export async function connect(game, from, to, kind, approach) {
   assert.equal((await press('X')).field.workshop.source, from);
   if (approach) await approach();
   await face(game, to);
-  const s = await press('E');
+  const s = await press('C');
   assert.equal(s.field.workshop.links, before.field.workshop.links + 1, s.field.message);
   const route = s.field.workshop.routes.find(r => r.from === from && r.to === to && r.kind === kind);
   assert.ok(route, s.field.message);

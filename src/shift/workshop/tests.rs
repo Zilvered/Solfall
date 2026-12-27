@@ -205,7 +205,7 @@ fn retrofit_confirmation_rechecks_a_hearth_that_just_started_smelting() {
 
     // The loaded hearth has controls, Inputs, Firebox, then the Boiler retrofit.
     for key in [
-        KeyCode::KeyF,
+        KeyCode::KeyI,
         KeyCode::ArrowDown,
         KeyCode::ArrowDown,
         KeyCode::ArrowDown,
@@ -303,11 +303,11 @@ fn crusher_rechecks_reach_before_a_transfer() {
     }
     field.works.factory.inventory.add(Item::RawCopper, 1);
     let mut view = ConsoleView::default();
-    view.use_custom_station(Kind::Crusher);
+    view.use_custom_station(crate::shift::pack::supports);
     let mut plant = Plant::default();
     assert!(field.operate_console(
         &mut view,
-        &input(KeyCode::KeyF),
+        &input(KeyCode::KeyI),
         &player,
         &valley,
         &mut plant,

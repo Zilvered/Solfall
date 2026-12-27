@@ -40,7 +40,7 @@ await withGame(async game => {
   assert.ok(routes.some(r => r.kind === 'Steam pipe' && r.to === target));
   if (process.argv.includes('--full-output')) {
     // Let the real connected line fill the 64-unit buffer without collecting.
-    let s = await press('F');
+    let s = await press('I');
     for (let batch = 0; batch < 33 && crusher(s).status !== 'Output full'; batch++) {
       s = await step(600);
     }
@@ -81,7 +81,7 @@ await withGame(async game => {
     return s;
   }
 
-  const opened = await panel('F');
+  const opened = await panel('I');
   const loaded = await panel('G');
   const spent = { ...stock, 'Copper ore': stock['Copper ore'] - 1 };
   assert.deepEqual(loaded.field.items, spent);
@@ -101,7 +101,8 @@ await withGame(async game => {
   assert.deepEqual(crusher(held), stalled);
   await capture();
 
-  await panel('F');
+  await step(1,['Ctrl','F']);
+  await step(2);
   await panel('W');
   const filtered = await panel('Enter');
   assert.equal(filtered.field.pack.search, 'w');
@@ -158,14 +159,14 @@ await withGame(async game => {
   assert.deepEqual(crusher(done).input, {});
   assert.equal(crusher(done).produced, initial.produced + 2);
   // Real hit testing with normalized coordinates at both supported test sizes.
-  const station = await panel('F');
+  const station = await panel('I');
   const pointer = (xy, keys = []) =>
     game.perform({ op: 'step', frames: 2, pointer: xy, left: true, keys });
   function slot(name) {
     const [n] = station.field.pack.slots.find(([, item]) => item === name);
     const small = process.env.SOLFALL_MCP_SMALL === '1';
     const x = small ? 0.086 + 0.062 * (n % 10) : 0.085 + 0.0675 * (n % 10);
-    const y = small ? 0.413 + 0.058 * Math.floor(n / 10) : 0.39 + 0.064 * Math.floor(n / 10);
+    const y = small ? 0.419 + 0.070 * Math.floor(n / 10) : 0.397 + 0.077 * Math.floor(n / 10);
     return [x, y];
   }
   async function drag(name, target) {
@@ -185,12 +186,19 @@ await withGame(async game => {
   assert.deepEqual(incompatible.field.items, expected);
   assert.deepEqual(crusher(incompatible).input, {});
   const dropped = await drag('Copper ore', input);
-  assert.deepEqual(crusher(dropped).input, { 'Copper ore': 1 });
-  assert.equal(dropped.field.items['Copper ore'], expected['Copper ore'] - 1);
+  assert.deepEqual(crusher(dropped).input, crusher(full).input);
+  assert.deepEqual(dropped.field.items, full.field.items);
+  // Return one from the paused inlet, then quick-load the returned stack.
+  await game.perform({op:'step',frames:2,pointer:input,wheel:1});
+  const returned=await step(2);
+  assert.equal(returned.field.items['Copper ore'],1);
+  const [n]=returned.field.pack.slots.find(([,name])=>name==='Copper ore');
+  assert.equal(n,station.field.pack.slots.find(([,name])=>name==='Copper ore')[0]);
   await pointer(slot('Copper ore'), ['Shift']);
   const stacked = await step(3);
   assert.deepEqual(crusher(stacked).input, crusher(full).input);
   assert.deepEqual(stacked.field.items, full.field.items);
+  await game.perform({op:'step', frames:2, pointer:[0.98,0.98]});
 
   // Pull the only pipe, resume, and verify a missing supply blocks the batch.
   await panel('3', 'Routes');
@@ -219,7 +227,7 @@ await withGame(async game => {
   let loadedAgain = await press('F9');
   for (let i = 0; i < 120 && loadedAgain.saves.busy; i++) loadedAgain = await step(1);
   assert.equal(loadedAgain.saves.restores, 2);
-  const reopened = await panel('F');
+  const reopened = await panel('I');
   assert.deepEqual(crusher(reopened), crusher(cold));
   assert.deepEqual(reopened.field.items, cold.field.items);
   assert.ok(!reopened.field.pack.moving);

@@ -32,67 +32,80 @@ await withGame(async game => {
   await press('Tab');
   await take('Stone pick', 1, '1');
   const start = await take('Hammer', 1, '2');
-  const { items, wear } = start.field;
+  const { items } = start.field;
   const pack = state => {
     assert.ok(state.hidden && state.pack && !state.paused);
     assert.deepEqual(state.field.items, items);
-    assert.equal(state.field.wear, wear);
     return state.field.pack;
   };
-  const original = pack(start).slots;
-  assert.deepEqual(original.slice(0, 2), [[0, 'Wood', false], [1, 'Fiber', false]]);
-
-  // Center of the first two slots at both 960 × 540 and 800 × 500.
-  assert.ok(pack(await pointer(0.085, 0.225, { left: true })).moving);
-  await pointer(0.15, 0.225, { left: true });
-  assert.deepEqual(pack(await step(2)).slots.slice(0, 2), [[0, 'Fiber', false], [1, 'Wood', false]]);
-  await pointer(0.15, 0.225, { right: true });
-  await step(2);
-  await pointer(0.15, 0.225, { left: true });
-  await pointer(0.15, 0.86, { left: true });
-  assert.equal(pack(await step(2)).shortcuts[0], 'Wood');
-  assert.deepEqual(pack(await press('S')).slots[1], [1, 'Wood', true]);
-
-  // Neither a cancelled drag nor crossing a locked destination spends a unit.
-  const sorted = pack(await step(2)).slots;
-  await pointer(0.085, 0.225, { left: true });
-  await pointer(0.15, 0.225, { left: true });
-  assert.deepEqual(pack(await step(2)).slots, sorted);
-  await pointer(0.085, 0.225, { left: true });
-  await pointer(0.99, 0.98, { left: true });
-  assert.deepEqual(pack(await step(2)).slots, sorted);
-  assert.equal(pack(await press('E')).category, 'Materials');
-  assert.equal(pack(await press('Q')).category, 'All');
-  await press('F');
-  for (const k of ['P', 'I', 'C', 'K']) await press(k);
-  const search = pack(await press('Enter'));
-  assert.equal(search.search, 'pick');
-  assert.equal(search.selected, 'Stone pick');
+  const at = (index, buttons) => pointer(0.085 + index*0.066, 0.235, buttons);
+  async function click(index, buttons = {left:true}) {
+    await at(index,buttons);
+    return pack(await step(2));
+  }
+  const original = pack(start);
+  assert.deepEqual(original.slots, [[0,'Wood',false],[1,'Stone',false],[2,'Fiber',false]]);
+  assert.deepEqual(original.shortcuts.slice(0,2), ['Stone pick','Hammer']);
+  assert.deepEqual(original.counts.slice(0,3), [8,29,14]);
+  // Split, place one in an empty slot, drop the remainder, then collect all.
+  assert.equal((await click(0,{right:true})).carried,4);
+  assert.equal((await click(3,{right:true})).counts[3],1);
+  assert.deepEqual((await click(4)).counts.slice(0,5),[4,29,14,1,3]);
+  await click(0);
+  assert.equal((await click(0)).carried,8);
+  assert.equal(pack(await press('Escape')).moving,false);
+  // Left-drag over two slots distributes. Dragging right places one per slot.
+  await step(18);
+  await at(0,{left:true});
+  await at(3,{left:true});
+  await at(4,{left:true});
+  assert.deepEqual(pack(await step(2)).counts.slice(0,5),[0,29,14,4,4]);
+  await click(3);
+  await at(5,{right:true});
+  await at(6,{right:true});
+  assert.deepEqual(pack(await step(2)).counts.slice(3,7),[2,4,1,1]);
+  assert.equal(pack(await press('Escape')).moving,false);
+  await at(4);
+  assert.ok(pack(await press('L')).slots.some(([n,,lock])=>n===4 && lock));
+  await click(4,{keys:['Shift'],left:true});
+  assert.equal(pack(await press('S')).counts[4],4);
+  await press('L');
+  await press('S');
+  await at(0);
+  // Swapping and scrolling are actual transfers, never duplicate references.
+  assert.equal(pack(await press('0')).shortcuts[9],'Wood');
+  assert.equal(pack(await press('0')).counts[0],8);
+  assert.equal(pack(await at(0,{wheel:-1})).counts[0],7);
+  assert.equal(pack(await at(0,{wheel:1})).counts[0],8);
+  assert.equal(pack(await press('F')).offhand,'Wood');
+  assert.equal(pack(await press('F')).offhand,null);
+  const shifted = await click(1,{left:true,keys:['Shift']});
+  assert.equal(shifted.shortcuts[2],'Fiber');
+  assert.equal(shifted.counts[1],0);
+  await pointer(0.98,0.9);
+  await chord('Ctrl','F');
+  for (const key of ['I','R','O','N','Space','P','I','C','K']) await press(key);
+  const iron = pack(await press('Enter'));
+  assert.equal(iron.selected,'Iron pick');
+  assert.equal(iron.recipe,'Iron pick');
+  assert.ok(iron.book && !iron.typing);
+  assert.deepEqual(pack(await press('A')).favorites,['IronPick']);
+  assert.equal(pack(await press('P')).pinned,'Iron pick');
+  await capture();
   await press('Backspace');
-  await press('L');
-  await chord('Shift', '2');
-  await press('P');
-  const ready = pack(await press('A'));
-  assert.ok(ready.auto);
-  assert.equal(ready.pinned, 'Stone pick');
-  assert.equal(ready.shortcuts[1], 'Stone pick');
-  assert.ok(ready.slots.find(([, name, locked]) => name === 'Stone pick' && locked));
+  await press('O');
+  const ready = pack(await checkpoint('F6'));
+  assert.ok(ready.auto && ready.pinned === 'Iron pick');
+  await press('N');
+  await press('O');
+  assert.equal((await checkpoint('F9')).saves.restores,1);
+  const restored = await press('1');
+  assert.ok(!restored.pack && restored.field.hud.visible);
+  assert.equal(restored.field.pack.held,'Stone pick');
+  for (const key of ['slots','counts','shortcuts','offhand','pinned','favorites','refill','auto']) {
+    assert.deepEqual(restored.field.pack[key],ready[key],key);
+  }
+  assert.deepEqual(restored.field.items,items);
   await capture();
-
-  assert.equal((await checkpoint('F6')).saves.saved, 1);
-  await press('A');
-  await press('P');
-  await press('L');
-  assert.equal((await checkpoint('F9')).saves.restores, 1);
-  // Opening shortcut 2 must not also craft a hammer.
-  const restored = pack(await press('2'));
-  assert.equal(restored.selected, 'Stone pick');
-  for (const key of ['slots', 'shortcuts', 'pinned', 'auto']) assert.deepEqual(restored[key], ready[key]);
-  await capture();
-  await press('Enter');
-  await press('Down');
-  assert.equal(pack(await press('Escape')).moving, false);
-  assert.equal((await press('Escape')).pack, false);
-  assert.equal(pack(await press('1')).selected, 'Wood');
-  console.log('Pack passed. Totals, lock positions, tool wear, shortcuts and recipe restored.');
+  console.log('Physical stacks, split and drag, collect, locks, quick moves, wheel, offhand, catalog and reload passed.');
 }, { layout: 0 });

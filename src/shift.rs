@@ -5,6 +5,7 @@ pub(crate) mod guide;
 mod interface;
 #[cfg(feature = "dev-mcp")]
 pub(crate) use interface::Group as FieldLayer;
+mod hands;
 mod markers;
 mod pack;
 pub mod saves;
@@ -25,8 +26,8 @@ use solfall::sound::Cue;
 use solfall_sim::{HZ, Id, Item, Recipe};
 
 const REACH: f32 = 6.;
-const PICK_USES: u32 = 192;
-const TAKE_KEY: KeyCode = KeyCode::KeyE;
+const PICK_USES: u32 = Item::Pick.durability();
+const TAKE_KEY: KeyCode = KeyCode::KeyC;
 const BATCH_KEY: KeyCode = KeyCode::KeyG;
 
 pub struct ShiftPlugin;
@@ -51,13 +52,15 @@ impl Plugin for ShiftPlugin {
                     .before(bevy::transform::TransformSystem::TransformPropagate)
                     .before(bevy::render::view::VisibilitySystems::CalculateBounds),
             )
-            .add_systems(PostStartup, interface::setup)
+            .add_systems(PostStartup, (interface::setup, hands::setup))
+            .add_systems(Update, hands::draw.after(crate::camera))
             .add_systems(
                 Update,
                 (
                     interface::clicks,
                     pack::input,
                     play,
+                    hands::sync,
                     guide::update,
                     interface::refresh,
                     interface::icons,
@@ -73,12 +76,16 @@ impl Plugin for ShiftPlugin {
             );
         app.world_mut()
             .resource_mut::<solfall::console_view::ConsoleView>()
-            .use_custom_station(solfall_sim::StationKind::Crusher);
+            .use_custom_station(pack::supports);
     }
 }
 
-fn cargo(plant: Res<Plant>, mut models: solfall::cargo_models::CargoModels) {
-    models.sync(plant.cargo_poses());
+fn cargo(plant: Res<Plant>, field: Res<Field>, mut models: solfall::cargo_models::CargoModels) {
+    models.sync(
+        plant
+            .cargo_poses()
+            .chain(field.drops.iter().map(hands::Drop::pose)),
+    );
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
@@ -95,7 +102,7 @@ enum Method {
     Gather,
     Chip,
     Mine,
-    NeedsPick,
+    Needs(&'static str),
 }
 
 #[derive(Resource)]
@@ -104,8 +111,8 @@ pub struct Field {
     build: construction::Construction,
     workshop: workshop::Workshop,
     pack: pack::Pack,
-    last_shortcut: Option<(usize, Item)>,
-    wear: u32,
+    drops: Vec<hands::Drop>,
+    swing: Option<(u64, u64)>,
     remainder: f64,
     target: Target,
     action: Option<Recipe>,
@@ -125,8 +132,8 @@ impl Default for Field {
             build: default(),
             workshop: default(),
             pack: default(),
-            last_shortcut: None,
-            wear: 0,
+            drops: default(),
+            swing: None,
             remainder: 0.,
             target: default(),
             action: None,
@@ -170,22 +177,31 @@ impl Field {
         }
     }
 
-    fn craft(&mut self, recipe: Recipe) -> Result<String, String> {
-        self.works.factory.craft(recipe, 1)?;
-        Ok(format!("Made  {}", recipe.output().0.name()))
-    }
-
-    fn method(&self, node: &valley::Node) -> Method {
-        let stone = node.kind == ResourceKind::Stone && node.height > 0.5;
-        if !stone && !node.kind.drillable() {
-            Method::Gather
-        } else if self.works.factory.inventory.get(Item::Pick) > 0 {
-            Method::Mine
-        } else if stone {
-            Method::Chip
+    fn craft(&mut self, recipe: Recipe, maximum: bool) -> Result<String, String> {
+        let bag = &self.works.factory.inventory;
+        let batches = if maximum {
+            recipe
+                .inputs()
+                .iter()
+                .map(|&(k, n)| bag.get(k) / n)
+                .min()
+                .unwrap_or(1)
+                .max(1)
         } else {
-            Method::NeedsPick
+            1
+        };
+        self.works.factory.craft(recipe, batches)?;
+        self.pack.remember(recipe);
+        let item = recipe.output().0;
+        self.pack.layout.reconcile(&self.works.factory.inventory);
+        if pack::layout::limit(item) == 1 {
+            self.pack.layout.equip(item);
         }
+        Ok(format!(
+            "Made {} × {}",
+            batches * recipe.output().1,
+            item.name()
+        ))
     }
 
     fn pail_space(&self) -> Result<u32, &'static str> {
@@ -217,23 +233,25 @@ impl Field {
         let node = valley.node(id).ok_or("Resource unavailable")?;
         let item = node.kind.item();
         let method = self.method(node);
-        let rock = method != Method::Gather;
-        let chip = method == Method::Chip;
-        if method == Method::NeedsPick || (chip && group) {
-            return Err("Make a stone pick in the field pack.".into());
+        if let Method::Needs(tool) = method {
+            return Err(format!("Equip a {tool} on the hotbar   ·   E to craft"));
         }
+        if method == Method::Chip && group {
+            return Err("Equip a pick to mine batches".into());
+        }
+        let l = &mut self.pack.layout;
+        let slot = l.hand();
+        let tool = l.held().filter(|_| method == Method::Mine);
         let limit = if group {
             64
-        } else if rock {
-            1
-        } else {
+        } else if method == Method::Gather {
             4
-        };
-        let max = if rock {
-            limit.min(PICK_USES - self.wear)
         } else {
-            limit
+            1
         };
+        let max = tool.map_or(limit, |t| {
+            limit.min(pack::layout::durability(t) - l.wear(slot))
+        });
         let count = valley.harvest(id, max, self.works.factory.ticks / u64::from(HZ));
         if count == 0 {
             return Err("Deposit exhausted".into());
@@ -241,12 +259,19 @@ impl Field {
         let bag = &mut self.works.factory.inventory;
         bag.add(item, count);
         let mut broken = "";
-        if rock && !chip {
-            self.wear += count;
-            if self.wear == PICK_USES {
-                bag.take(Item::Pick, 1);
-                self.wear = 0;
-                broken = "    ·    Pick worn out";
+        if let Some(tool) = tool {
+            let wear = l.wear(slot) + count;
+            if wear == pack::layout::durability(tool) {
+                bag.take(tool, 1);
+                l.remove(slot, 1);
+                l.replace(slot, tool);
+                broken = if l.held().is_some() {
+                    "    ·    Spare equipped"
+                } else {
+                    "    ·    Tool worn out"
+                };
+            } else {
+                l.damage(slot, wear);
             }
         }
         Ok(format!(
@@ -271,7 +296,7 @@ impl Field {
             .iter()
             .map(|(k, v)| (k.name(), v))
             .collect();
-        serde_json::json!({"items":items,"pack":self.pack.report(), "hud":interface::hotbar::report(self, layers),"wear":self.wear,"ticks":self.works.factory.ticks,
+        serde_json::json!({"items":items,"pack":self.pack.report(), "hud":interface::hotbar::report(self, layers),"wear":self.pack.layout.wear(self.pack.layout.hand()),"drops":self.drops,"swing":self.swing,"ticks":self.works.factory.ticks,
             "objective":interface::objective(self), "workshop":self.workshop.report(&self.works,self.target), "message":self.message,"target":match self.target {Target::Resource(id)=>Some(id),_=>None}})
     }
 }
@@ -314,9 +339,13 @@ fn aim(
 }
 
 fn play(
-    keys: Res<ButtonInput<KeyCode>>,
+    (keys, mouse, wheel): (
+        Res<ButtonInput<KeyCode>>,
+        Res<ButtonInput<MouseButton>>,
+        Res<bevy::input::mouse::AccumulatedMouseScroll>,
+    ),
     player: Res<Player>,
-    (session, guide): (Res<Session>, Res<guide::Guide>),
+    (session, guide, mut ui_was_open): (Res<Session>, Res<guide::Guide>, Local<bool>),
     time: Res<Time<Real>>,
     mut field: ResMut<Field>,
     mut valley: ResMut<Valley>,
@@ -327,7 +356,12 @@ fn play(
         ResMut<solfall::console_view::ConsoleView>,
     ),
 ) {
-    if session.paused || session.pack || guide.owns_input() || !keys.pressed(TAKE_KEY) {
+    // Menu buttons act on press, so their dismissal edge must not swing
+    // the tool or place a block in the world underneath.
+    let world_click = !*ui_was_open;
+    *ui_was_open = session.paused || session.pack || guide.owns_input() || console.is_open();
+    let holding = keys.pressed(TAKE_KEY) || mouse.pressed(MouseButton::Left);
+    if session.paused || session.pack || guide.owns_input() || !holding {
         field.next_take = None;
     }
     let f = &mut *field;
@@ -382,7 +416,35 @@ fn play(
         return;
     }
     use KeyCode::*;
+    let mut keys = std::borrow::Cow::Borrowed(&*keys);
     if !session.pack {
+        if !console.is_open() && !keys.any_just_pressed([Tab, Escape]) {
+            if f.building() {
+                if keys.just_pressed(KeyC) {
+                    keys.to_mut().press(KeyE);
+                }
+                if keys.just_pressed(KeyK) {
+                    keys.to_mut().press(KeyQ);
+                }
+            } else {
+                f.hands_input(&keys, wheel.delta.y, &player);
+            }
+            if world_click && mouse.just_pressed(MouseButton::Right) {
+                if f.building() {
+                    keys.to_mut().press(KeyE);
+                } else if matches!(f.target, Target::Station(_)) {
+                    keys.to_mut().press(KeyI);
+                } else if f.recover(player.motion.feet) {
+                    return;
+                } else if target == Target::Air {
+                    keys.to_mut().press(KeyC);
+                }
+            }
+            if mouse.just_pressed(MouseButton::Middle) {
+                keys.to_mut().press(KeyT);
+            }
+        }
+
         console.update_trace(time.delta_secs());
         if f.operate_console(
             &mut console,
@@ -416,12 +478,38 @@ fn play(
     let mut cue = Cue::Resolve;
     let outcome = if session.pack {
         let Some(recipe) = clicked else { return };
-        f.craft(recipe)
+        if !recipe.by_hand()
+            && !f.works.factory.stations.iter().any(|(&id, s)| {
+                s.kind == solfall_sim::StationKind::Workbench
+                    && f.works.reachable(player.motion.feet, id)
+            })
+        {
+            Err(if !recipe.craftable() {
+                "Use the indicated production machine"
+            } else {
+                "Stand near a workbench to craft this"
+            }
+            .into())
+        } else {
+            f.craft(recipe, keys.any_pressed([ShiftLeft, ShiftRight]))
+        }
     } else if keys.just_pressed(BATCH_KEY)
         || keys.just_pressed(TAKE_KEY)
+        || (world_click && mouse.just_pressed(MouseButton::Left))
         || (target != Target::Air && f.next_take.is_some_and(|due| f.works.factory.ticks >= due))
     {
-        f.next_take = keys.pressed(TAKE_KEY).then_some(f.works.factory.ticks + 7);
+        let period = if f
+            .pack
+            .layout
+            .held()
+            .is_some_and(|i| pack::layout::durability(i) > PICK_USES)
+        {
+            4
+        } else {
+            7
+        };
+        f.next_take = holding.then_some(f.works.factory.ticks + period);
+        f.swing = Some((f.works.factory.ticks, period));
         if let Target::Resource(id) = target
             && let Some(node) = valley.node(id)
         {
@@ -432,7 +520,11 @@ fn play(
                 _ => Cue::Resolve,
             };
         }
-        f.take(&mut valley, keys.just_pressed(BATCH_KEY))
+        let result = f.take(&mut valley, keys.just_pressed(BATCH_KEY));
+        if result.is_err() {
+            f.next_take = None;
+        }
+        result
     } else {
         return;
     };
@@ -485,8 +577,8 @@ mod tests {
         for _ in 0..3 {
             f.take(&mut v, false).unwrap();
         }
-        assert_eq!(f.wear, 0);
-        f.craft(Recipe::Pick).unwrap();
+        assert_eq!(f.pack.layout.wear(f.pack.layout.hand()), 0);
+        f.craft(Recipe::Pick, false).unwrap();
         assert_eq!(f.works.factory.inventory.get(Item::Pick), 1);
     }
 
@@ -504,17 +596,75 @@ mod tests {
             f.target = Target::Resource(v.nearest(kind, Vec3::ZERO).unwrap().id);
             f.take(&mut v, false).unwrap();
         }
-        f.craft(Recipe::Pick).unwrap();
+        f.craft(Recipe::Pick, false).unwrap();
         f.target = Target::Resource(copper);
         for mined in [64, 128, 192] {
             f.take(&mut v, true).unwrap();
             assert_eq!(f.works.factory.inventory.get(Item::RawCopper), mined);
-            assert_eq!(f.wear, mined % PICK_USES);
+            assert_eq!(f.pack.layout.wear(f.pack.layout.hand()), mined % PICK_USES);
         }
         assert_eq!(v.remaining(copper), 7008);
         assert_eq!(f.works.factory.inventory.get(Item::Pick), 0);
         assert!(f.take(&mut v, true).is_err());
         assert_eq!(v.remaining(copper), 7008);
         f.works.factory.validate().unwrap();
+    }
+
+    #[test]
+    fn equipped_tool_tier_and_slot_determine_wear_and_batch_size() {
+        let mut valley = Valley::new(0);
+        let id = valley.nearest(ResourceKind::Iron, Vec3::ZERO).unwrap().id;
+        let mut f = Field {
+            target: Target::Resource(id),
+            ..default()
+        };
+        let bag = &mut f.works.factory.inventory;
+        bag.add(Item::IronPick, 1);
+        bag.add(Item::Axe, 1);
+        f.pack.layout.reconcile(bag);
+        assert!(f.take(&mut valley, true).is_err());
+        f.pack.layout.equip(Item::Axe);
+        assert!(f.take(&mut valley, true).is_err());
+        f.pack.layout.equip(Item::IronPick);
+        for _ in 0..8 {
+            f.take(&mut valley, true).unwrap();
+        }
+        assert_eq!(f.pack.layout.wear(f.pack.layout.hand()), 512);
+        f.take(&mut valley, true).unwrap();
+        assert_eq!(f.works.factory.inventory.get(Item::RawIron), 576);
+        assert_eq!(f.pack.layout.held(), None);
+        assert!(f.take(&mut valley, true).is_err());
+    }
+
+    #[test]
+    fn stacks_of_water_cannot_be_separated_from_their_pails() {
+        let mut f = Field::default();
+        f.works.factory.inventory.add(Item::Pail, 1);
+        f.water().unwrap();
+        f.pack.layout.reconcile(&f.works.factory.inventory);
+        for item in [Item::Water, Item::Pail] {
+            f.drop_stack(
+                f.pack.layout.find(item).unwrap(),
+                true,
+                &Player::in_valley(),
+            );
+        }
+        assert!(f.drops.is_empty());
+        assert!(f.water().is_err());
+        assert_eq!(f.works.factory.inventory.get(Item::Water), 4);
+    }
+
+    #[test]
+    fn a_max_craft_does_not_change_the_next_single_craft() {
+        let mut f = Field::default();
+        f.works.factory.inventory.add(Item::Wood, 8);
+        f.works.factory.inventory.add(Item::Fiber, 4);
+        f.craft(Recipe::Hammer, true).unwrap();
+        assert_eq!(f.works.factory.inventory.get(Item::Hammer), 4);
+        f.works.factory.inventory.add(Item::Wood, 8);
+        f.works.factory.inventory.add(Item::Fiber, 4);
+        f.craft(Recipe::Hammer, false).unwrap();
+        assert_eq!(f.works.factory.inventory.get(Item::Hammer), 5);
+        assert_eq!(f.works.factory.inventory.get(Item::Wood), 6);
     }
 }

@@ -32,6 +32,7 @@ pub enum Layer {
 pub enum Readout {
     Fov,
     Sensitivity,
+    Footsteps,
     Telemetry,
 }
 
@@ -349,6 +350,28 @@ fn menu(
                 });
         }
     }
+    panel
+        .spawn(at(38., 686., 166., 40.))
+        .with_child(f.label("Footsteps", 21., false, IVORY));
+    panel
+        .spawn((
+            Button,
+            FootstepSlider,
+            bevy::ui::RelativeCursorPosition::default(),
+            centered(189., 685., 269., 44.),
+            BackgroundColor(SLATE),
+        ))
+        .with_children(|bar| {
+            bar.spawn((
+                FootstepFill,
+                at(0., 17., 0., 10.),
+                BackgroundColor(GOLD),
+                bevy::ui::FocusPolicy::Pass,
+            ));
+        });
+    panel
+        .spawn(centered(461., 686., 85., 40.))
+        .with_child((Readout::Footsteps, f.label("", 21., true, GOLD)));
     for (x, y, width, key, action) in [
         (38., 594., 69., "WASD", "Move"),
         (207., 594., 57., "Shift", "Sprint"),
@@ -356,8 +379,6 @@ fn menu(
         (38., 642., 36., "R", "Reset"),
         (207., 642., 43., "Esc", "Pause"),
         (377., 642., 38., "F3", "Stats"),
-        (38., 690., 38., "F4", "Toggle smoothing"),
-        (303., 690., 38., "F5", "Hold for test pan"),
     ] {
         let keycap = Node {
             border: UiRect::all(Px(2.)),
@@ -515,12 +536,53 @@ pub fn setup(
     commands.insert_resource(f);
 }
 
+#[derive(Component)]
+pub struct FootstepSlider;
+
+#[derive(Component)]
+pub struct FootstepFill;
+
+pub fn load_footsteps(panel: Res<crate::graphics::Panel>, mut session: ResMut<Session>) {
+    if let Some(path) = &panel.root
+        && let Ok(level) = solfall::preferences::video::footsteps(path)
+    {
+        session.footsteps = level;
+    }
+}
+
 pub fn buttons(
     panel: Option<Res<crate::graphics::Panel>>,
     mut session: ResMut<Session>,
     mut controls: Query<(&Interaction, &Action, &mut BackgroundColor), Changed<Interaction>>,
     mut exit: EventWriter<AppExit>,
+    slider: Query<(&Interaction, &bevy::ui::RelativeCursorPosition), With<FootstepSlider>>,
+    mut fill: Query<&mut Node, With<FootstepFill>>,
+    mut dirty: Local<bool>,
 ) {
+    if session.paused
+        && panel.as_ref().is_none_or(|p| !p.open)
+        && let Ok((Interaction::Pressed, pos)) = slider.single()
+        && let Some(xy) = pos.normalized
+    {
+        let level = ((xy.x * 1.06 - 0.03).clamp(0., 1.) * 100.).round() / 100.;
+        if level != session.footsteps {
+            session.footsteps = level;
+            *dirty = true;
+        }
+    } else if std::mem::take(&mut *dirty)
+        && let Some(path) = panel.as_ref().and_then(|p| p.root.as_ref())
+        && let Err(error) = solfall::preferences::video::save_footsteps(path, session.footsteps)
+    {
+        warn!("Could not save footstep volume: {error}");
+    }
+    if session.paused
+        && let Ok(mut bar) = fill.single_mut()
+    {
+        let width = Percent(session.footsteps * 100.);
+        if bar.width != width {
+            bar.width = width;
+        }
+    }
     for (interaction, action, mut background) in &mut controls {
         background.0 = action.color(*interaction);
         if !session.paused
@@ -548,7 +610,7 @@ pub fn buttons(
 
 #[derive(Default)]
 pub struct HudCache {
-    camera: Option<(f32, f32)>,
+    camera: Option<(f32, f32, f32)>,
     next_sample: Option<f64>,
 }
 
@@ -597,7 +659,7 @@ pub fn refresh(
     } else if sample {
         cache.next_sample = Some(now + 0.1);
     }
-    let camera = (session.fov, session.sensitivity);
+    let camera = (session.fov, session.sensitivity, session.footsteps);
     let changed = session.paused && cache.camera != Some(camera);
     if !sample && !changed {
         return;
@@ -607,6 +669,8 @@ pub fn refresh(
     }
     for (field, mut text) in &mut readouts {
         let value = match field {
+            Readout::Footsteps if changed && session.footsteps == 0. => "Muted".into(),
+            Readout::Footsteps if changed => format!("{:.0}%", session.footsteps * 100.),
             Readout::Fov if changed => format!("{:.0}°", session.fov),
             Readout::Sensitivity if changed => format!("{:.2}", session.sensitivity),
             Readout::Telemetry if sample => {

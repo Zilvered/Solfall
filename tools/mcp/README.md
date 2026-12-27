@@ -46,11 +46,13 @@ For a valley check, run `node tools/mcp/valley.mjs 0` and repeat with 1 and 2. E
 
 ## Field pack
 
-Run `node tools/mcp/pack.mjs` for an empty start, a pick and hammer, drag and drop, locked and cancelled moves, search, shortcuts, a pinned recipe, sorting and reloading. Repeat with `$env:SOLFALL_MCP_SMALL = "1"` in PowerShell to test the minimum window. Check both private captures for legible counts, wear, locks and recipe costs. The replay checks for unchanged stock after every move and after the hotbar reopens the pack.
+Run `node tools/mcp/pack.mjs` to gather and craft, split and distribute stacks, test locks, hover swaps, matching collection, wheel transfers, the offhand, recipe search, favorites, pins and reload. Repeat with `$env:SOLFALL_MCP_SMALL = "1"` in PowerShell to check the minimum window.
 
-Run `node tools/mcp/field-hud.mjs` and repeat with `--small` for the workshop HUD. Inspect the private screenshots for shortcut stock, wear, recipe shortages, objective and F3 clearance. The replay mines through one pick, restores it with 128 uses, refills a depleted shortcut and checks placement, panel and menu priority. It also tracks a workbench, loads a hearth, pauses and resumes smelting and collects copper. Check the last two images for the rated output, progress, pause state and tracked direction.
+Run `node tools/mcp/hands.mjs` at the standard test size. Check first-person grip and contact, equipped tool requirements, changing slots while mining, drop recovery across reload, closing a panel over a seam and the saved footstep volume. This replay passes only settings to a second private launch. Hidden runs never open a sound device.
 
-The existing `step` request also accepts `pointer: [x, y]` in normalized window coordinates from the top left. Include `left: true` or `right: true` on every held step. Omitting the button releases it at the last position. The hidden test client clears the virtual cursor before the window backend runs.
+Run `node tools/mcp/field-hud.mjs` and repeat with `--small` for the workshop HUD. Inspect the private screenshots for equipped stock, wear, recipe shortages, objective and F3 clearance. The replay mines through one pick, restores it with 128 uses, selects an empty hand and checks placement, panel and menu priority. It also tracks a workbench, loads a hearth, pauses and resumes smelting and collects copper. Check the last two images for the rated output, progress, pause state and tracked direction.
+
+The existing `step` request also accepts `pointer: [x, y]` in normalized window coordinates from the top left. Include `left: true`, `right: true` or `middle: true` on every held step. Set `wheel` to 1 or −1 for a single detent. `Ctrl` can be combined with other virtual keys. Omitting the button releases it at the last position. The hidden test client clears the virtual cursor before the window backend runs.
 
 ## First production and saves
 
@@ -68,7 +70,7 @@ Run `node tools/mcp/copy.mjs` to gather one stone batch, rotate a hearth and set
 
 Run `node tools/mcp/console.mjs` on low graphics to build a workbench, open its panel, verify that movement and reset are blocked, and recover from a wood shortage. The replay checks the plank yield and dismantling refund. Inspect the three game captures for the missing cost, the completed craft and the return to the world.
 
-Run `node tools/mcp/gather.mjs 0` and repeat with 1 and 2. Each run starts with an empty pack, makes a pick, sprints to the local copper seam and mines 64 units. Check that C leaves the pack and mining feedback alone and that the screenshots have no hunger bar. Omitting the layout selects 0.
+Run `node tools/mcp/gather.mjs 0` and repeat with 1 and 2. Each run starts with an empty pack, makes a pick, sprints to the local copper seam and mines 64 units. Check that left-click then mines a single unit and that the screenshots have no hunger bar. Omitting the layout selects 0.
 
 Run `node tools/mcp/mill.mjs` to mine copper and coal, place a workbench, craft planks and paper, dismantle and replace the bench, then build and run a hearth. The test pauses a batch, saves to the private test slot, dismantles the machine and reloads before finishing and collecting an ingot. The private `mill.json` contains the executable hash, inventory, station and save checkpoints. Inspect the sibling PNGs to compare the placement preview, missing-input state, running rate and completed output.
 
@@ -96,7 +98,7 @@ Run `node tools/mcp/steam.mjs` with the development build. It gathers the stock 
 
 For a short hands-on test, copy only the three `manual-*.sav` files from that run to a new `Playtest/Solfall/saves` folder beside a matching **ordinary** game executable. Leave the normal game saves untouched. In PowerShell 7.4 or newer, run `./tools/mcp/play-workshop.ps1 -Game ./target/prototype/solfall.exe` with the path to that executable. The game keeps progress in this separate profile.
 
-Press F9 to load the operating crusher. Collect with Z, turn to the brick hearth behind you and press E to smelt the crushed ore. Press Z after ten seconds to collect two ingots. For two working hearths press F7 once before loading, or twice for a stocked pack and an empty site.
+Press F9 to load the operating crusher. Collect with Z, turn to the brick hearth behind you and press C to smelt the crushed ore. Press Z after ten seconds to collect two ingots. For two working hearths press F7 once before loading, or twice for a stocked pack and an empty site.
 
 ### Crusher controls
 
@@ -109,6 +111,16 @@ node tools/mcp/crusher.mjs --full-output
 ~~~
 
 The short replay loads one ore, checks a rejected recipe change during a batch, pauses, inspects the other tabs and collects two crushed copper exactly once. It also checks keyboard and pointer transfers, an invalid drop, Shift-click, a disconnected pipe and saving with a held stack. Repeat with `$env:SOLFALL_MCP_SMALL = "1"` to inspect the layout at 800×500. The longer check lets 64 crushed copper accumulate, verifies that no additional ore is spent while output is blocked, then collects and confirms the machine restarts.
+
+### Wiremill and bender controls
+
+Use the layout 0 `electric.sav` written by the [first powered plate replay](https://github.com/Zilvered/Solfall/blob/e6a4fbf2dc9d194b53584a6acc374786715f762a/tools/mcp/progress/plate.mjs) with a compatible game build. Start just after collecting one plate, with four steel and 13 copper left. A checkpoint from before the turbine was installed is too early.
+
+~~~powershell
+node tools/mcp/mill-bender.mjs "captures/mcp-EXAMPLE/electric.sav"
+~~~
+
+The hidden session loads a private copy. It rejects copper in the wrong input, checks R on both machines, loads one ingot each and verifies power and steam transfer. Pausing must hold production through **2 Inventory**, **3 Routes** and **1 Station**. Resuming and collecting must return one more plate and two copper wire with the same connections. Inspect both running panels in the test directory. Repeat with `$env:SOLFALL_MCP_SMALL = "1"` for 800×500.
 
 ## First Shift progression
 

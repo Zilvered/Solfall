@@ -211,19 +211,21 @@ fn heading(yaw: f32) -> ([&'static str; 3], u32) {
 
 fn action(target: Target, field: &Field, valley: &Valley) -> &'static str {
     match target {
-        Target::Station(_) => "[F] Station panel",
+        Target::Station(_) => "[RMB] Station panel",
         Target::Resource(id) => match valley
             .node(id)
             .filter(|_| valley.remaining(id) > 0)
             .map(|node| field.method(node))
         {
-            Some(Method::Gather) => "[E] Gather",
-            Some(Method::Chip) => "[E] Chip by hand",
-            Some(Method::Mine) => "[E] Mine",
-            Some(Method::NeedsPick) => "[Tab] Craft a stone pick",
+            Some(Method::Gather) => "[LMB] Gather",
+            Some(Method::Chip) => "[LMB] Chip by hand",
+            Some(Method::Mine) => "[LMB] Mine",
+            Some(Method::Needs("axe")) => "[E] Equip an axe",
+            Some(Method::Needs("shovel")) => "[E] Equip a shovel",
+            Some(Method::Needs(_)) => "[E] Equip a pick",
             None => "Target unavailable",
         },
-        Target::River if field.pail_space().is_ok() => "[E] Fill pail",
+        Target::River if field.pail_space().is_ok() => "[LMB] Fill pail",
         Target::River | Target::Air => "On target",
     }
 }
@@ -492,12 +494,15 @@ mod tests {
         let valley = Valley::new(0);
         let ore = Target::Resource(valley.nearest(ResourceKind::Copper, SPAWN).unwrap().id);
         let mut field = Field::default();
-        assert_eq!(action(ore, &field, &valley), "[Tab] Craft a stone pick");
+        assert_eq!(action(ore, &field, &valley), "[E] Equip a pick");
         field.works.factory.inventory.add(Item::Pick, 1);
-        assert_eq!(action(ore, &field, &valley), "[E] Mine");
+        field.pack.layout.reconcile(&field.works.factory.inventory);
+        assert_eq!(action(ore, &field, &valley), "[E] Equip a pick");
+        field.pack.layout.equip(Item::Pick);
+        assert_eq!(action(ore, &field, &valley), "[LMB] Mine");
         assert_eq!(action(Target::River, &field, &valley), "On target");
         field.works.factory.inventory.add(Item::Pail, 1);
-        assert_eq!(action(Target::River, &field, &valley), "[E] Fill pail");
+        assert_eq!(action(Target::River, &field, &valley), "[LMB] Fill pail");
         field.works.factory.inventory.add(Item::Water, 4);
         assert_eq!(action(Target::River, &field, &valley), "On target");
     }
@@ -576,7 +581,7 @@ mod tests {
         app.update();
         check(
             app.world_mut(),
-            [title, "[F] Station panel"],
+            [title, "[RMB] Station panel"],
             Face::Located,
             Vec3::NEG_Y,
         );

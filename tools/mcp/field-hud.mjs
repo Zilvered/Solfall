@@ -23,11 +23,6 @@ await withGame(async game => {
     assert.equal(hud.slots[index].count, count);
     return hud.slots[index];
   }
-  async function bind(key, item) {
-    await step(1, ['Shift', key]);
-    const s = await step(3);
-    assert.equal(s.field.pack.shortcuts[key === '0' ? 9 : Number(key) - 1], item);
-  }
   async function checkpoint(key) {
     let s = await press(key);
     for (let i = 0; i < 120 && s.saves.busy; i++) s = await step(1);
@@ -43,44 +38,40 @@ await withGame(async game => {
   await capture();
   if (start.smooth) await press('F4');
   await aim(1.72, 0.16, -3.3);
-  await take('Wood', 4, 'E');
+  await take('Wood', 4, 'C');
   await aim(-1.16, 0.18, -4.6);
-  await take('Stone', 4, 'E');
+  await take('Stone', 4, 'C');
   await press('R');
   await step(35, ['W']);
   await aim(3.12, 0.42, -6.9);
-  await take('Fiber', 4, 'E');
+  await take('Fiber', 4, 'C');
 
   const open = await press('Tab');
   assert.ok(open.pack && open.field.hud.packVisible && !open.field.hud.visible);
-  await bind('0', 'Wood');
   await take('Stone pick', 1, '1');
-  assert.equal((await press('Q')).field.pack.selected, 'Stone pick'); // Tools
-  await bind('2', 'Stone pick');
+  await press('B');
+  await press('Down');
+  assert.equal((await press('Right')).field.pack.selected, 'Stone pick');
   assert.equal((await press('P')).field.pack.pinned, 'Stone pick');
+  await press('B');
   const ready = await press('Escape');
   assert.equal(ready.field.hud.pinned, 'Stone pick');
-  assert.equal(slot(ready, 1, 'Stone pick', 1).uses, 192);
-  slot(ready, 9, 'Wood', 2);
+  assert.equal(slot(ready, 0, 'Stone pick', 1).uses, 192);
   await capture();
-
-  // From the world, 2 should select the pick without spending the last two wood.
-  const selected = await press('2');
-  assert.ok(selected.pack && !selected.field.hud.visible);
-  assert.equal(selected.field.pack.selected, 'Stone pick');
+  // Select an empty hand, then the pick. Neither should open a menu or craft.
+  const empty = await press('0');
+  assert.ok(!empty.pack && empty.field.hud.visible && empty.field.pack.held === null);
+  const selected = await press('1');
+  assert.ok(!selected.pack && slot(selected, 0, 'Stone pick', 1).active);
   assert.deepEqual(selected.field.items, ready.field.items);
+  await press('E');
   await take('Hammer', 1, '2');
-  const empty = await press('Escape');
-  slot(empty, 9, 'Wood', 0);
-  assert.ok(slot(empty, 1, 'Stone pick', 1).active);
-  const missing = await press('0');
-  assert.ok(!missing.pack && missing.field.hud.visible);
-  assert.match(missing.field.message, /Wood.*None in pack/);
-
+  await press('E');
+  await press('1');
   await trip(...start.copper);
   const mined = await take('Copper ore', 64);
   assert.equal(mined.field.wear, 64);
-  assert.equal(slot(mined, 1, 'Stone pick', 1).uses, 128);
+  assert.equal(slot(mined, 0, 'Stone pick', 1).uses, 128);
   await capture();
   const debug = await press('F3');
   assert.ok(debug.debug && debug.field.hud.visible);
@@ -90,24 +81,22 @@ await withGame(async game => {
 
   // Change the pin and break the only pick before restoring the partially used one.
   assert.equal((await checkpoint('F6')).saves.saved, 1);
-  await press('2');
+  await press('E');
   await press('P');
   assert.equal((await press('Escape')).field.hud.pinned, null);
   await take('Copper ore', 128);
   const broken = await take('Copper ore', 192);
-  const wornOut = slot(broken, 1, 'Stone pick', 0);
-  assert.equal(wornOut.uses, null);
-  assert.ok(!wornOut.active);
+  assert.equal(broken.field.hud.slots[0], null);
+  assert.equal(broken.field.pack.held, null);
   await capture();
   const restored = await checkpoint('F9');
   assert.equal(restored.saves.restores, 1);
   assert.deepEqual(restored.field.items, mined.field.items);
   assert.equal(restored.field.wear, 64);
-  const recovered = slot(restored, 1, 'Stone pick', 1);
+  const recovered = slot(restored, 0, 'Stone pick', 1);
   assert.equal(recovered.uses, 128);
-  assert.ok(!recovered.active);
+  assert.ok(recovered.active);
   assert.equal(restored.field.hud.pinned, 'Stone pick');
-  slot(restored, 9, 'Wood', 0);
 
   const guide = await press('J');
   assert.ok(guide.guide.open && !guide.field.hud.visible);
@@ -119,8 +108,8 @@ await withGame(async game => {
   // Machine selection keeps the number row even with an occupied shortcut.
   await press('R');
   await aim(1.72, 0.16, -3.3);
-  const supplies = await take('Wood', 4, 'E');
-  slot(supplies, 9, 'Wood', 4);
+  const supplies = await take('Wood', 4, 'C');
+  assert.equal(supplies.field.items.Wood, 4);
   await aim(-4, 0, 0);
   await press('B');
   const preview = await press('2');
@@ -128,9 +117,9 @@ await withGame(async game => {
   assert.ok(!preview.pack && preview.field.hud.visible);
   await press('1');
   await press('E');
-  slot(await aim(-4, 0.7, 0), 9, 'Wood', 0);
+  assert.equal((await aim(-4,0.7,0)).field.items.Wood, undefined);
   await capture();
-  const bench = await press('F');
+  const bench = await game.perform({op:'step',frames:2,pointer:[0.5,0.5],right:true});
   assert.ok(bench.console.open && !bench.field.hud.visible && !bench.field.hud.packVisible);
   assert.ok((await press('Escape')).field.hud.visible);
   // Visit the production card with navigation, pin, stock and progress all live.
@@ -142,7 +131,7 @@ await withGame(async game => {
   await aim(-1.16, 0.18, -4.6);
   assert.ok((await press('G')).field.items.Stone >= 8);
   await aim(1.72, 0.16, -3.3);
-  await take('Wood', 4, 'E');
+  await take('Wood', 4, 'C');
   await aim(4, 0, 2);
   await press('B');
   await press('2');
@@ -156,11 +145,11 @@ await withGame(async game => {
     return unit;
   }
   assert.match(hearth(placed).status, /Copper ore/);
-  await press('E');
+  await press('C');
   const working = await step(90);
   assert.ok(hearth(working).running && hearth(working).progress > 0);
   assert.equal(working.field.hud.pinned, 'Stone pick');
-  slot(working, 9, 'Wood', 0);
+  assert.equal(working.field.items.Wood, undefined);
   await capture();
   const pausedHearth = hearth(await press('P'));
   assert.ok(pausedHearth.paused);

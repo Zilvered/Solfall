@@ -286,7 +286,7 @@ pub(super) fn clicks(
 }
 
 fn prompt(field: &Field, valley: &Valley, hint: &mut GatherHint) {
-    let key = key_label(TAKE_KEY);
+    let key = "LMB";
     if let Some(text) = field
         .build
         .instructions()
@@ -317,8 +317,19 @@ fn prompt(field: &Field, valley: &Valley, hint: &mut GatherHint) {
             match field.method(node) {
                 Method::Gather => hint.show(&title, key, "Gather", group("Take batch")),
                 Method::Chip => hint.show(&title, key, "Chip by hand", None),
-                Method::Mine => hint.show(&title, key, "Mine", group("Mine batch")),
-                Method::NeedsPick => hint.blocked(&title, "Stone pick required     [Tab] Craft"),
+                Method::Mine => hint.show(
+                    &title,
+                    key,
+                    match node.kind {
+                        ResourceKind::Wood | ResourceKind::Resin => "Chop",
+                        ResourceKind::Clay | ResourceKind::Sand => "Dig",
+                        _ => "Mine",
+                    },
+                    group("Batch"),
+                ),
+                Method::Needs(tool) => {
+                    hint.blocked(&title, &format!("Equip a {tool}     [E] Craft"))
+                }
             }
         }
     }
@@ -446,7 +457,7 @@ pub(super) fn objective(field: &Field) -> String {
         }
         return "E    Feed the hearth".into();
     }
-    if has(Item::Pick) {
+    if has(Item::Pick) || has(Item::IronPick) {
         return "Copper lies in the green seams".into();
     }
     if bag.is_empty() {

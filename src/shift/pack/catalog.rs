@@ -25,7 +25,7 @@ impl Category {
     pub(super) fn matches(self, item: Item, search: &str) -> bool {
         use Item::*;
         let group = match item {
-            Pick | Hammer | Pail => Self::Tools,
+            Pick | Hammer | Pail | Axe | Shovel | IronPick | IronAxe | IronShovel => Self::Tools,
             Pipe | RedSample | SteelPlate | SteelRod | CopperWire | TinWire | TinCable
             | CopperCable | GlassPane | MagneticRod | Resistor | Board | Circuit | Motor
             | Piston | Hull | Rotor | GreenSample | Belt | DrillHead | Coil => Self::Parts,
@@ -43,8 +43,15 @@ impl Category {
 }
 
 // Catalog order puts ore before crushed copper and hammering before electric pressing.
+pub(super) fn recipes(item: Item) -> impl Iterator<Item = Recipe> {
+    Recipe::ALL
+        .iter()
+        .copied()
+        .filter(move |r| r.output().0 == item)
+}
+
 pub(super) fn recipe(item: Item) -> Option<Recipe> {
-    Recipe::ALL.iter().copied().find(|r| r.output().0 == item)
+    recipes(item).next()
 }
 
 pub(super) fn uses(item: Item) -> impl Iterator<Item = Recipe> {
@@ -52,6 +59,33 @@ pub(super) fn uses(item: Item) -> impl Iterator<Item = Recipe> {
         .iter()
         .copied()
         .filter(move |r| r.inputs().iter().any(|&(input, _)| input == item))
+}
+
+pub(super) fn process(recipe: Recipe) -> String {
+    use StationKind::*;
+    if recipe.by_hand() {
+        return "Craft by hand    /    M   Make    /    Shift + M   Max    /    Space   Repeat"
+            .into();
+    }
+    let mut methods = Vec::new();
+    for station in StationKind::ALL
+        .iter()
+        .filter(|s| s.recipes().contains(&recipe))
+    {
+        let supply = match station {
+            Workbench => "Stand nearby",
+            Crusher | ForgeHammer | Wiremill => "Steam from a boiler",
+            Bender | Assembler => "LV power",
+            Hearth => "Fuel",
+            FirebrickFurnace => "Charcoal",
+            _ => "Check station",
+        };
+        methods.push(format!("{}  ·  {supply}", station.name()));
+    }
+    if let Some(study) = recipe.unlock() {
+        methods.push(study.name().into());
+    }
+    methods.join("    /    ")
 }
 
 pub(super) fn source(item: Item) -> &'static str {

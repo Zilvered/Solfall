@@ -24,7 +24,6 @@ fn zero_hunger_and_retired_goods_migrate_only_on_the_loaded_copy() {
     let (dir, mut app) = rig();
     let mut valley = Valley::new(2);
     let mut field = Field {
-        wear: 7,
         remainder: 0.375,
         ..default()
     };
@@ -60,10 +59,13 @@ fn zero_hunger_and_retired_goods_migrate_only_on_the_loaded_copy() {
     }
     assert!(field.works.factory.stations[&hearth].running);
     field.pack.layout.reconcile(&field.works.factory.inventory);
+    let pick = field.pack.layout.find(Item::Pick).unwrap();
+    field.pack.layout.damage(pick, 7);
     let clean = snapshot(&field, &valley, &site);
     assert!(clean.get("food").is_none() && clean.get("retired_goods").is_none());
     let mut old = clean.clone();
     old.as_object_mut().unwrap().remove("pack");
+    old["wear"] = json!(7);
     old["food"] = json!(0);
     let pack = &mut old["works"]["factory"]["inventory"];
     pack["Berries"] = json!({"count": 8, "marks": []});

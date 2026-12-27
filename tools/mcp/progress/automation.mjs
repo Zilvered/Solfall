@@ -11,7 +11,7 @@ export async function automation(game) {
   assert.deepEqual([red, green], [12, 12]);
 
   await face(game, lab.id);
-  let s = await press('E');
+  let s = await press('C');
   assert.deepEqual(s.field.items, pack);
   const wells = count => count ? { 'Mechanical sample': count, 'Electrical sample': count } : {};
   assert.deepEqual(machine(s, lab.id).input, wells(12));
@@ -38,7 +38,7 @@ export async function automation(game) {
     console.log('Completed', study, s.frame);
   }
 
-  assert.equal((await press('F')).console.id, lab.id);
+  assert.equal((await press('I')).console.id, lab.id);
   assert.equal((await press('4')).console.tab, 'Research');
   await game.capture();
   const order = await press('5');

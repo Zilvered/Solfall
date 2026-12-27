@@ -81,7 +81,7 @@ impl Plugin for ConsolePlugin {
 #[derive(Default, Resource)]
 pub struct ConsoleView {
     screen: Option<Screen>,
-    custom_station: Option<StationKind>,
+    custom_station: Option<fn(StationKind) -> bool>,
     dirty: bool,
 }
 
@@ -132,9 +132,11 @@ fn matches_station(action: Action, station: &solfall_sim::Station) -> bool {
         station::Command,
     };
     match action {
-        Action::Inventory(Transfer::Insert { port, .. } | Transfer::CollectAll(port)) => {
-            port == Port::from(station)
-        }
+        Action::Inventory(
+            Transfer::Insert { port, .. }
+            | Transfer::Withdraw { port, .. }
+            | Transfer::CollectAll(port),
+        ) => port == Port::from(station),
         Action::Station(Command::Pause { id, kind, .. }) => {
             id == station.id && kind == station.kind
         }
@@ -152,13 +154,15 @@ fn matches_station(action: Action, station: &solfall_sim::Station) -> bool {
 }
 
 impl ConsoleView {
-    pub fn use_custom_station(&mut self, kind: StationKind) {
-        self.custom_station = Some(kind);
+    /// Replace only the Station tab for kinds supported by the host.
+    pub fn use_custom_station(&mut self, supports: fn(StationKind) -> bool) {
+        self.custom_station = Some(supports);
     }
 
     pub fn custom_station_id(&self) -> Option<Id> {
         let s = self.screen.as_ref()?;
-        (s.tab == Tab::Station && Some(s.kind) == self.custom_station).then_some(s.id)
+        let supports = self.custom_station?;
+        (s.tab == Tab::Station && supports(s.kind)).then_some(s.id)
     }
 
     pub fn station_input(
@@ -168,15 +172,12 @@ impl ConsoleView {
         check: impl FnMut(RouteKey) -> Result<(), String>,
     ) -> Option<Intent> {
         let id = self.custom_station_id()?;
-        let Some(station) = f
-            .stations
-            .get(&id)
-            .filter(|s| Some(s.kind) == self.custom_station)
-        else {
+        let s = self.screen.as_mut()?;
+        // A replacement can have its own custom controls and reuse this ID.
+        let Some(station) = f.stations.get(&id).filter(|live| live.kind == s.kind) else {
             self.close();
             return Some(Intent::Close);
         };
-        let s = self.screen.as_mut()?;
         s.pointer = Some(match request? {
             StationInput::Close => Control::Close,
             StationInput::Tab(tab) => Control::Tab(tab),
@@ -265,6 +266,7 @@ impl ConsoleView {
     /// Call after committing or rejecting Execute. A successful reading plays
     /// without taking the keyboard away from the operator.
     pub fn feedback(&mut self, f: &Factory, result: Result<(), String>) {
+        let custom = self.custom_station_id().is_some();
         let Some(s) = self.screen.as_mut() else {
             return;
         };
@@ -273,7 +275,7 @@ impl ConsoleView {
         };
         s.notice = match result {
             Err(reason) => reason,
-            Ok(()) if s.tab == Tab::Station && Some(s.kind) == self.custom_station => label,
+            Ok(()) if custom => label,
             Ok(()) => {
                 if matches!(
                     action,
@@ -487,7 +489,7 @@ impl Screen {
     fn key(&self, keys: &ButtonInput<KeyCode>) -> Option<Control> {
         use KeyCode::*;
         let hit = |k| keys.just_pressed(k);
-        if hit(Escape) {
+        if hit(Escape) || hit(KeyE) || hit(Tab) {
             return Some(Control::Close);
         }
         for (i, k) in [Digit1, Digit2, Digit3, Digit4, Digit5]

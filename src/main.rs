@@ -45,6 +45,7 @@ pub struct Session {
     pub debug: bool,
     pub reset: bool,
     pub sensitivity: f32,
+    pub footsteps: f32,
     pub fov: f32,
     pub fps: f32,
     pub position: Vec3,
@@ -63,6 +64,7 @@ impl Default for Session {
             debug: false,
             reset: false,
             sensitivity: 0.12,
+            footsteps: solfall::preferences::Settings::default().footstep_volume,
             fov: 70.,
             fps: 0.,
             position: SPAWN,
@@ -227,21 +229,15 @@ fn controls(
                 .is_some_and(shift::Field::cancel_pack_gesture);
         } else if keys.just_pressed(Escape) && !cancel_tool {
             s.paused = !s.paused;
-        } else if !s.paused && input.field.is_some() && keys.just_pressed(Tab) {
+        } else if !s.paused
+            && input.field.as_ref().is_some_and(|f| {
+                keys.just_pressed(Tab) || (keys.just_pressed(KeyE) && f.inventory_key())
+            })
+        {
             s.pack = !s.pack;
             if let Some(f) = input.field.as_deref_mut() {
                 f.cancel_tool();
             }
-        }
-        if !s.pack
-            && !s.paused
-            && !keys.any_just_pressed([Escape, Tab])
-            && input
-                .field
-                .as_deref_mut()
-                .is_some_and(|f| f.open_shortcut(keys))
-        {
-            s.pack = true;
         }
         if keys.just_pressed(F3) {
             s.debug = !s.debug;
@@ -467,7 +463,7 @@ fn main() -> AppExit {
         app.add_systems(Startup, yard::setup);
     }
     if !tour {
-        app.add_systems(Startup, hud::setup)
+        app.add_systems(Startup, (hud::setup, hud::load_footsteps))
             .add_systems(PostStartup, graphics::menu::setup)
             .add_systems(
                 Update,

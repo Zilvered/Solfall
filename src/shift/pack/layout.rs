@@ -1,21 +1,42 @@
-//! Pack positions reference inventory stacks. They never own stock or its provenance.
+//! Physical stack positions over the factory's single inventory ledger. A gesture
+//! only moves allocations. Production and transfers still spend real stock.
 use serde::{Deserialize, Serialize};
 use solfall_sim::{Inventory, Item, Recipe};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-pub(in crate::shift) const PAGE_SIZE: usize = 10 * 6;
-const ITEMS: usize = Item::ALL.len();
-// Allow a spare page for manual placement, but bound indices from a damaged save.
-const MAX_SLOTS: usize = (ITEMS.div_ceil(PAGE_SIZE) + 1) * PAGE_SIZE;
+pub(in crate::shift) const PAGE_SIZE: usize = 50;
+// Never let a corrupt or modded save allocate billions of slots. Unallocated
+// goods stay in the ledger and become available as space opens up.
+pub(in crate::shift) const BAR: usize = 200 * PAGE_SIZE;
+pub(in crate::shift) const OFF: usize = BAR + 10;
+
+pub(in crate::shift) fn durability(item: Item) -> u32 {
+    item.durability()
+}
+
+pub(in crate::shift) fn limit(item: Item) -> u32 {
+    if durability(item) > 0 || item == Item::Hammer {
+        1
+    } else {
+        64
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(in crate::shift) struct Layout {
+    // Keep the original slot and shortcut keys readable on older worlds.
     slots: Vec<Option<Item>>,
     locked: BTreeSet<usize>,
     pub(in crate::shift) auto_sort: bool,
     pub(in crate::shift) shortcuts: [Option<Item>; 10],
+    offhand: Option<Item>,
+    pub(in crate::shift) selected: usize,
     pub(in crate::shift) pinned: Option<Recipe>,
+    pub(super) favorites: BTreeSet<Item>,
+    pub(super) manual_refill: bool,
+    counts: BTreeMap<usize, u32>,
+    wear: BTreeMap<usize, u32>,
 }
 
 impl Layout {
@@ -23,9 +44,40 @@ impl Layout {
         self.slots.len().div_ceil(PAGE_SIZE).max(1)
     }
 
-    /// A locked slot keeps its reference even when the inventory count is zero.
+    pub(in crate::shift) fn hand(&self) -> usize {
+        BAR + self.selected
+    }
+
+    pub(in crate::shift) fn held(&self) -> Option<Item> {
+        self.stock(self.hand())
+    }
+
     pub(in crate::shift) fn item(&self, slot: usize) -> Option<Item> {
-        self.slots.get(slot).copied().flatten()
+        match slot {
+            OFF => self.offhand,
+            BAR..OFF => self.shortcuts[slot - BAR],
+            _ => self.slots.get(slot).copied().flatten(),
+        }
+    }
+
+    pub(in crate::shift) fn stock(&self, slot: usize) -> Option<Item> {
+        self.item(slot).filter(|_| self.count(slot) > 0)
+    }
+
+    pub(in crate::shift) fn count(&self, slot: usize) -> u32 {
+        self.counts.get(&slot).copied().unwrap_or_default()
+    }
+
+    pub(in crate::shift) fn wear(&self, slot: usize) -> u32 {
+        self.wear.get(&slot).copied().unwrap_or_default()
+    }
+
+    pub(in crate::shift) fn damage(&mut self, slot: usize, value: u32) {
+        if value == 0 {
+            self.wear.remove(&slot);
+        } else {
+            self.wear.insert(slot, value);
+        }
     }
 
     pub(in crate::shift) fn locked(&self, slot: usize) -> bool {
@@ -38,71 +90,228 @@ impl Layout {
         }
     }
 
+    fn put(&mut self, slot: usize, item: Option<Item>, count: u32, wear: u32) {
+        let item = if count == 0 && !self.locked(slot) {
+            None
+        } else {
+            item
+        };
+        match slot {
+            OFF => self.offhand = item,
+            BAR..OFF => self.shortcuts[slot - BAR] = item,
+            _ => {
+                if slot >= self.slots.len() {
+                    self.slots.resize(slot + 1, None);
+                }
+                self.slots[slot] = item;
+            }
+        }
+        if count == 0 {
+            self.counts.remove(&slot);
+        } else {
+            self.counts.insert(slot, count);
+        }
+        self.damage(slot, if count == 0 { 0 } else { wear });
+    }
+
+    pub(in crate::shift) fn remove(&mut self, slot: usize, amount: u32) {
+        self.put(
+            slot,
+            self.item(slot),
+            self.count(slot).saturating_sub(amount),
+            self.wear(slot),
+        );
+        self.trim();
+    }
+
     pub(in crate::shift) fn move_slot(&mut self, from: usize, to: usize) -> bool {
-        if from == to
-            || to >= MAX_SLOTS
-            || self.item(from).is_none()
-            || self.locked(from)
-            || self.locked(to)
-        {
+        if from == to || from > OFF || to > OFF || self.locked(from) || self.locked(to) {
             return false;
         }
-        if to >= self.slots.len() {
-            self.slots.resize(to + 1, None);
+        let a = (self.item(from), self.count(from), self.wear(from));
+        let b = (self.item(to), self.count(to), self.wear(to));
+        if a.0.is_none() && b.0.is_none() {
+            return false;
         }
-        self.slots.swap(from, to);
+        self.put(to, a.0, a.1, a.2);
+        self.put(from, b.0, b.1, b.2);
         self.trim();
         self.auto_sort = false;
         true
     }
 
-    pub(in crate::shift) fn reconcile(&mut self, bag: &Inventory) {
-        let mut pending = [false; ITEMS];
-        for (item, _) in bag.iter() {
-            pending[item as usize] = true;
+    pub(super) fn pour(&mut self, from: usize, to: usize, amount: u32) -> u32 {
+        let Some(item) = self.stock(from) else {
+            return 0;
+        };
+        if from == to
+            || to > OFF
+            || self.locked(from)
+            || self.locked(to)
+            || self.item(to).is_some_and(|i| i != item)
+        {
+            return 0;
         }
-        self.arrange(pending, self.auto_sort);
+        let n = amount
+            .min(self.count(from))
+            .min(limit(item) - self.count(to));
+        if n > 0 {
+            self.put(to, Some(item), self.count(to) + n, self.wear(from));
+            self.remove(from, n);
+            self.auto_sort = false;
+        }
+        n
+    }
+
+    pub(in crate::shift) fn find(&self, item: Item) -> Option<usize> {
+        self.counts
+            .keys()
+            .copied()
+            .find(|&i| self.item(i) == Some(item))
+    }
+
+    pub(in crate::shift) fn equip(&mut self, item: Item) {
+        if let Some(index) = (BAR..OFF).find(|&n| self.stock(n) == Some(item)) {
+            self.selected = index - BAR;
+        } else if let Some(src) = self.find(item)
+            && let Some(dest) = (BAR..OFF).find(|&i| self.item(i).is_none())
+            && self.move_slot(src, dest)
+        {
+            self.selected = dest - BAR;
+        }
+    }
+
+    pub(in crate::shift) fn restore_tool(&mut self, item: Item, wear: u32) -> bool {
+        if let Some(free) = (0..BAR).find(|&i| self.item(i).is_none()) {
+            self.put(free, Some(item), 1, wear);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(in crate::shift) fn replace(&mut self, slot: usize, item: Item) {
+        if self.manual_refill || self.count(slot) > 0 {
+            return;
+        }
+        if let Some(from) =
+            (0..self.slots.len()).find(|&i| !self.locked(i) && self.stock(i) == Some(item))
+        {
+            self.put(slot, Some(item), self.count(from), self.wear(from));
+            self.remove(from, self.count(from));
+        }
+    }
+
+    pub(in crate::shift) fn migrate_references(&mut self) {
+        // Old worlds stored a single reference per material. Duplicate
+        // reservations were invalid then, but legal with split stacks.
+        let mut reserved = BTreeSet::new();
+        self.locked = std::mem::take(&mut self.locked)
+            .into_iter()
+            .filter(|&i| self.item(i).is_some_and(|k| reserved.insert(k)))
+            .collect();
+    }
+
+    pub(in crate::shift) fn reconcile(&mut self, bag: &Inventory) {
+        self.slots.truncate(BAR);
+        self.selected = self.selected.min(9);
+        self.counts.retain(|&i, _| i <= OFF);
+        self.wear.retain(|&i, _| i <= OFF);
+        let mut pending = [0; Item::ALL.len()];
+        for (item, n) in bag.iter() {
+            pending[item as usize] = n;
+        }
+        self.locked = std::mem::take(&mut self.locked)
+            .into_iter()
+            .filter(|&i| i <= OFF && self.item(i).is_some())
+            .collect();
+        let legacy = self.counts.is_empty();
+        // Preserve the equipped and reserved stacks first. Before counted
+        // stacks existed, each shortcut was just a reference into the pack.
+        for slot in (BAR..=OFF)
+            .chain(self.locked.iter().copied().filter(|&i| i < BAR))
+            .chain((0..self.slots.len()).filter(|&i| !self.locked(i)))
+            .collect::<Vec<_>>()
+        {
+            let Some(item) = self.item(slot) else {
+                self.counts.remove(&slot);
+                self.wear.remove(&slot);
+                continue;
+            };
+            let left = &mut pending[item as usize];
+            // An empty lock is a reservation for new stock. Taking from an
+            // existing stack here would move a worn spare and reset its wear.
+            let available = if legacy {
+                limit(item)
+            } else {
+                self.count(slot)
+            };
+            let n = available.min(limit(item)).min(*left);
+            *left -= n;
+            let wear = self.wear(slot).min(durability(item).saturating_sub(1));
+            self.put(slot, Some(item), n, wear);
+        }
+        self.counts.retain(|&i, _| i >= BAR || i < self.slots.len());
+        self.wear.retain(|i, _| self.counts.contains_key(i));
+        let mut added = false;
+        let mut free = 0;
+        for &item in Item::ALL {
+            let mut left = pending[item as usize];
+            if left == 0 {
+                continue;
+            }
+            added = true;
+            for i in (BAR..=OFF).chain(0..self.slots.len()) {
+                if self.item(i) == Some(item) && self.count(i) < limit(item) {
+                    let n = left.min(limit(item) - self.count(i));
+                    self.put(i, Some(item), self.count(i) + n, self.wear(i));
+                    left -= n;
+                    if left == 0 {
+                        break;
+                    }
+                }
+            }
+            while left > 0 && free < BAR {
+                if self.item(free).is_none() {
+                    let n = left.min(limit(item));
+                    self.put(free, Some(item), n, 0);
+                    left -= n;
+                }
+                free += 1;
+            }
+        }
+        self.trim();
+        if added && self.auto_sort {
+            self.sort();
+        }
     }
 
     pub(in crate::shift) fn sort(&mut self) {
-        let mut pending = [false; ITEMS];
-        for &item in self.slots.iter().flatten() {
-            pending[item as usize] = true;
-        }
-        self.arrange(pending, true);
-    }
-
-    fn arrange(&mut self, mut pending: [bool; ITEMS], sort: bool) {
-        // For duplicate references prefer the first locked position, then the first
-        // occupied one. Leave manual gaps available for newly acquired stacks.
-        self.slots.truncate(MAX_SLOTS);
-        let mut reserved = [false; ITEMS];
-        self.locked.retain(|&index| {
-            let Some(&Some(item)) = self.slots.get(index) else {
-                return false;
-            };
-            pending[item as usize] = false;
-            !std::mem::replace(&mut reserved[item as usize], true)
-        });
-        for (index, slot) in self.slots.iter_mut().enumerate() {
-            if let Some(item) = *slot
-                && !self.locked.contains(&index)
-                && (sort || !std::mem::take(&mut pending[item as usize]))
+        let mut stacks = Vec::new();
+        for i in 0..self.slots.len() {
+            if !self.locked(i)
+                && let Some(item) = self.stock(i)
             {
-                *slot = None;
+                stacks.push((item, self.count(i), self.wear(i)));
+                self.put(i, None, 0, 0);
             }
         }
-
-        let mut missing = Item::ALL
-            .iter()
-            .copied()
-            .filter(|&item| pending[item as usize]);
-        for slot in &mut self.slots {
-            if slot.is_none() {
-                *slot = missing.next();
+        stacks.sort_by_key(|s| s.0);
+        let mut dest = 0;
+        for (item, mut n, wear) in stacks {
+            while n > 0 {
+                while self.locked(dest)
+                    || self
+                        .item(dest)
+                        .is_some_and(|a| a != item || self.count(dest) == limit(item))
+                {
+                    dest += 1;
+                }
+                let take = n.min(limit(item) - self.count(dest));
+                self.put(dest, Some(item), self.count(dest) + take, wear);
+                n -= take;
             }
         }
-        self.slots.extend(missing.map(Some));
         self.trim();
     }
 
@@ -132,12 +341,11 @@ mod tests {
         let mut layout = Layout::default();
         assert!(!layout.auto_sort);
         layout.auto_sort = true;
-        layout.shortcuts[0] = Some(Stone);
         layout.reconcile(&bag);
         assert_eq!(layout.slots, [Some(Wood), Some(Stone)]);
         assert!(!layout.move_slot(0, 0));
         assert!(!layout.move_slot(0, usize::MAX));
-        assert!(!layout.move_slot(9, 0));
+        assert!(!layout.move_slot(9, 8));
         assert!(layout.auto_sort);
         assert!(layout.move_slot(0, 1));
         assert!(!layout.auto_sort);
@@ -152,7 +360,7 @@ mod tests {
         layout.sort();
         assert_eq!(layout.slots, [Some(Wood), Some(Stone), Some(Coal)]);
         assert!(!layout.auto_sort);
-        assert_eq!(layout.shortcuts[0], Some(Stone));
+        assert_eq!(layout.shortcuts[0], None);
     }
 
     #[test]
@@ -169,7 +377,6 @@ mod tests {
         layout.sort();
         assert_eq!(layout.item(13), Some(Pick));
         layout.auto_sort = true;
-        layout.shortcuts[9] = Some(Pick);
         layout.pinned = Some(Recipe::Pick);
         let mut restored: Layout =
             serde_json::from_slice(&serde_json::to_vec(&layout).unwrap()).unwrap();
@@ -181,7 +388,7 @@ mod tests {
         assert_eq!(restored.item(0), Some(Wood));
         assert_eq!(restored.item(1), Some(Stone));
         assert_eq!(restored.item(13), Some(Pick));
-        assert_eq!(restored.slots.iter().flatten().count(), 3);
+        assert_eq!(restored.slots.iter().flatten().count(), 6);
         restored.toggle_lock(13);
         restored.reconcile(&bag);
         assert_eq!(restored.item(2), Some(Pick));
@@ -196,9 +403,10 @@ mod tests {
             "locked": [2, 3, 4, usize::MAX],
         }))
         .unwrap();
-        layout.slots.resize(MAX_SLOTS + 1, None);
-        layout.slots[MAX_SLOTS] = Some(Pick);
-        layout.locked.insert(MAX_SLOTS);
+        layout.slots.resize(BAR + 1, None);
+        layout.slots[BAR] = Some(Pick);
+        layout.locked.insert(OFF + 1);
+        layout.migrate_references();
         layout.reconcile(&bag);
         assert_eq!(layout.slots, [Some(Coal), None, None, Some(Wood)]);
         assert_eq!(layout.locked, BTreeSet::from([3]));
@@ -211,16 +419,128 @@ mod tests {
         let mut layout = Layout::default();
         assert_eq!(layout.pages(), 1);
         layout.reconcile(&bag);
-        let end = MAX_SLOTS - 1;
+        let end = BAR - 1;
         assert!(layout.move_slot(0, end));
         layout.toggle_lock(end);
         layout.sort();
         layout.reconcile(&bag);
-        assert_eq!(layout.pages(), MAX_SLOTS / PAGE_SIZE);
+        assert_eq!(layout.pages(), BAR / PAGE_SIZE);
         assert_eq!(layout.item(end), Some(Item::ALL[0]));
         assert_eq!(layout.slots.iter().flatten().count(), Item::ALL.len());
         layout.toggle_lock(end);
         assert!(layout.move_slot(end, Item::ALL.len() - 1));
         assert_eq!(layout.pages(), Item::ALL.len().div_ceil(PAGE_SIZE));
+    }
+
+    #[test]
+    fn empty_reserved_stacks_survive_sort_and_reload_without_minting_stock() {
+        let mut bag = Inventory::default();
+        bag.add(Wood, 95);
+        let mut l = Layout::default();
+        l.reconcile(&bag);
+        assert_eq!((l.count(0), l.count(1)), (64, 31));
+        l.toggle_lock(0);
+        l.toggle_lock(1);
+        bag.take(Wood, 95);
+        l.reconcile(&bag);
+        l.sort();
+        let mut l: Layout = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+        l.reconcile(&bag);
+        assert!(l.locked(0) && l.locked(1));
+        assert_eq!(l.count(0) + l.count(1), 0);
+        bag.add(Wood, 73);
+        l.reconcile(&bag);
+        assert_eq!((l.count(0), l.count(1)), (64, 9));
+    }
+
+    #[test]
+    fn empty_locked_hand_does_not_reset_a_worn_spare_or_recovered_pick() {
+        let mut bag = stock(&[Pick, Pick]);
+        let mut l = Layout::default();
+        l.reconcile(&bag);
+        l.equip(Pick);
+        l.toggle_lock(BAR);
+        l.manual_refill = true;
+        let spare = (0..BAR).find(|&i| l.stock(i) == Some(Pick)).unwrap();
+        l.damage(spare, 59);
+        l.remove(BAR, 1);
+        assert!(bag.take(Pick, 1));
+        l.replace(BAR, Pick);
+        l.reconcile(&bag);
+        assert_eq!(l.held(), None);
+        assert_eq!(l.wear(spare), 59);
+        assert!(l.restore_tool(Pick, 31));
+        bag.add(Pick, 1);
+        l.reconcile(&bag);
+        assert_eq!(l.held(), None);
+        assert_eq!(l.wear(spare), 59);
+        assert!((0..BAR).any(|i| l.stock(i) == Some(Pick) && l.wear(i) == 31));
+    }
+
+    #[test]
+    fn worn_tools_keep_identity_across_sort_swaps_and_optional_replacement() {
+        let mut bag = stock(&[Pick, Pick, Stone]);
+        let mut l = Layout::default();
+        l.reconcile(&bag);
+        l.equip(Pick);
+        l.damage(BAR, 37);
+        l.equip(Pick);
+        assert_eq!(l.stock(BAR + 1), None);
+        assert!(l.move_slot(BAR, OFF));
+        l.sort();
+        let spare = l.find(Pick).unwrap();
+        assert_eq!(l.wear(OFF), 37);
+        assert_eq!(l.wear(spare), 0);
+        l.move_slot(OFF, BAR);
+        l.remove(BAR, 1);
+        bag.take(Pick, 1);
+        l.manual_refill = true;
+        l.replace(BAR, Pick);
+        assert_eq!(l.held(), None);
+        l.manual_refill = false;
+        l.replace(BAR, Pick);
+        l.reconcile(&bag);
+        assert_eq!(l.held(), Some(Pick));
+        assert_eq!(l.wear(BAR), 0);
+        assert_eq!(l.count(spare), 0);
+    }
+
+    #[test]
+    fn repeated_pours_sorts_and_swaps_conserve_each_material() {
+        let mut bag = Inventory::default();
+        for (i, n) in [(Wood, 182), (Stone, 110), (Coal, 18), (Pick, 2)] {
+            bag.add(i, n);
+        }
+        let mut l = Layout::default();
+        l.reconcile(&bag);
+        for n in 0..280 {
+            let position = |i: usize| if i % 11 < 3 { BAR + i % 11 } else { i % 15 };
+            let a = position(n);
+            let b = position(n * 13 + 7);
+            if n % 4 == 0 {
+                l.move_slot(a, b);
+            } else {
+                l.pour(a, b, (n % 35) as u32 + 1);
+            }
+            if n % 19 == 0 {
+                l.sort();
+            }
+            if n % 27 == 0 {
+                l.toggle_lock(b);
+            }
+            for (item, expected) in bag.iter() {
+                let count: u32 = l
+                    .counts
+                    .keys()
+                    .copied()
+                    .filter(|&i| l.stock(i) == Some(item))
+                    .map(|i| l.count(i))
+                    .sum();
+                assert_eq!(count, expected);
+            }
+            let before = l.clone();
+            l.reconcile(&bag);
+            assert_eq!(l, before);
+        }
     }
 }

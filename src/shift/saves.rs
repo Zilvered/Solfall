@@ -82,6 +82,8 @@ struct Snapshot {
     // A one-time load notice. The next save contains only the current inventory.
     #[serde(skip)]
     retired_goods: bool,
+    #[serde(default)]
+    drops: Vec<super::hands::Drop>,
     wear: u32,
     remainder: f64,
     feet: [f32; 3],
@@ -99,7 +101,12 @@ struct Snapshot {
 fn read_layout<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Layout, D::Error> {
     let mut value = serde_json::Value::deserialize(de)?;
     legacy::clear_retired_slots(&mut value);
-    Ok(serde_json::from_value(value).unwrap_or_default())
+    let legacy = value.get("counts").is_none();
+    let mut layout: Layout = serde_json::from_value(value).unwrap_or_default();
+    if legacy {
+        layout.migrate_references();
+    }
+    Ok(layout)
 }
 
 impl Snapshot {
@@ -111,7 +118,8 @@ impl Snapshot {
             pack: field.pack.layout.clone(),
             site: site.clone(),
             retired_goods: false,
-            wear: field.wear,
+            wear: 0,
+            drops: field.drops.clone(),
             remainder: field.remainder,
             feet: player.motion.feet.to_array(),
             velocity: player.motion.velocity.to_array(),
@@ -123,6 +131,9 @@ impl Snapshot {
     }
 
     fn validate(&self) -> Result<(), String> {
+        if self.drops.len() > 512 || self.drops.iter().any(|d| !d.valid()) {
+            return Err("Invalid dropped items".into());
+        }
         if self.wear >= PICK_USES
             || (self.wear != 0 && self.works.factory.inventory.get(Item::Pick) == 0)
             || !(0.0..1.0).contains(&self.remainder)
@@ -142,6 +153,11 @@ impl Snapshot {
             || self.pitch.abs() > 85f32.to_radians()
         {
             return Err("Invalid player position or camera".into());
+        }
+        if !self.drops.is_empty() {
+            self.works
+                .factory
+                .validate_with_drops(self.drops.iter().map(|d| &d.stock))?;
         }
         let mut region = Valley::restore(self.layout, self.harvest.clone())?;
         let pieces = self.site.buildings();
@@ -231,9 +247,14 @@ impl Live<'_> {
         snapshot.works.sync(&mut self.plant);
         let mut layout = snapshot.pack;
         layout.reconcile(&snapshot.works.factory.inventory);
+        if snapshot.wear != 0
+            && let Some(i) = layout.find(Item::Pick)
+        {
+            layout.damage(i, snapshot.wear);
+        }
         *self.field = Field {
             works: snapshot.works,
-            wear: snapshot.wear,
+            drops: snapshot.drops,
             remainder: snapshot.remainder,
             revision: self.field.revision,
             ..default()
@@ -518,7 +539,6 @@ mod tests {
             .unwrap();
         region.harvest(ore.id, 7, 0);
         let mut field = Field {
-            wear: 7,
             remainder: 0.375,
             ..default()
         };
@@ -548,7 +568,10 @@ mod tests {
         field.pack.layout.reconcile(&factory.inventory);
         assert!(field.pack.layout.move_slot(0, 59));
         field.pack.layout.toggle_lock(59);
-        field.pack.layout.shortcuts[9] = Some(Item::Pick);
+        let pick = field.pack.layout.find(Item::Pick).unwrap();
+        let slot = super::super::pack::layout::BAR + 9;
+        assert!(field.pack.layout.move_slot(pick, slot));
+        field.pack.layout.damage(slot, 7);
         field.pack.layout.pinned = Some(solfall_sim::Recipe::Pick);
         let layout = field.pack.layout.clone();
         player.motion.feet = Vec3::new(-8., 0., 4.);
@@ -590,7 +613,7 @@ mod tests {
             "{}",
             f.message
         );
-        assert_eq!((f.wear, f.remainder), (7, 0.375));
+        assert_eq!((f.pack.layout.wear(slot), f.remainder), (7, 0.375));
         assert_eq!(f.message, "Loaded Slot 1   ·   Valley 3");
         assert_eq!(
             (p.motion.feet, p.yaw, p.pitch),

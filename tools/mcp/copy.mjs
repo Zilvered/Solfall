@@ -79,7 +79,7 @@ await withGame(async game => {
   const saved = await checkpoint('F6');
   assert.equal(saved.saves.saved, 1);
   await aim(4, 0.7, 0);
-  assert.equal((await press('Q')).field.items.Stone, 16);
+  assert.equal((await press('K')).field.items.Stone, 16);
   await aim(-4, 0.7, 2);
   assert.equal(shop(await press('T')).copy, source.id);
   const restored = await checkpoint('F9');

@@ -20,7 +20,8 @@ pub(super) fn page(f: &Factory, id: Id) -> Result<Page, String> {
             && button.disabled.is_none()
         {
             insertable += 1;
-            row.hint = Some("Shift-drag across stacks to move as much as fits.".into());
+            row.hint =
+                Some("Shift-drag loads stacks. Right-click or scroll down moves one.".into());
         }
     }
 
@@ -31,7 +32,11 @@ pub(super) fn page(f: &Factory, id: Id) -> Result<Page, String> {
             return 5;
         };
         match button.action {
-            Action::Inventory(Command::AutoFeed(_)) if button.disabled.is_none() => 0,
+            Action::Inventory(Command::AutoFeed(_) | Command::DepositMatching(_))
+                if button.disabled.is_none() =>
+            {
+                0
+            }
             Action::Inventory(Command::Insert { .. }) if button.disabled.is_none() => 1,
             Action::Inventory(Command::CollectAll(_)) => 2,
             Action::Inventory(Command::ReturnInputs { .. }) => 3,
@@ -119,7 +124,16 @@ mod tests {
         f.insert(id, Coil, 6).unwrap();
         let view = page(&f, id).unwrap();
         assert_eq!(view.stats[2].value, "6");
-        let row = &view.panel.rows[0];
+        let row = view
+            .panel
+            .rows
+            .iter()
+            .find(|r| {
+                r.buttons
+                    .first()
+                    .is_some_and(|b| matches!(b.action, Action::Inventory(Command::CollectAll(_))))
+            })
+            .unwrap();
         assert!(row.detail.contains("credit"));
         let collect = row.buttons[0].action;
         assert!(QuickTransfer::default().visit(collect).is_none());

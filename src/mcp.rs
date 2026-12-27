@@ -32,6 +32,8 @@ struct Driver {
     pointer: Option<Vec2>,
     left: bool,
     right: bool,
+    middle: bool,
+    wheel: i8,
     tap: Option<Vec2>,
     shots: u32,
 }
@@ -59,6 +61,10 @@ struct Step {
     left: bool,
     #[serde(default)]
     right: bool,
+    #[serde(default)]
+    middle: bool,
+    #[serde(default)]
+    wheel: i8,
 }
 
 impl Driver {
@@ -74,6 +80,8 @@ impl Driver {
             tap: None,
             left: false,
             right: false,
+            middle: false,
+            wheel: 0,
             shots: 0,
         }
     }
@@ -91,7 +99,7 @@ impl Driver {
             return Err(BrpError::internal("Pointer must be normalized to 0..1"));
         }
         let pointer = step.pointer.map(Vec2::from_array).or(self.pointer);
-        if (step.left || step.right) && pointer.is_none() {
+        if (step.left || step.right || step.middle) && pointer.is_none() {
             return Err(BrpError::internal("Mouse button needs a pointer position"));
         }
         self.keys = step
@@ -104,6 +112,8 @@ impl Driver {
         self.pointer = pointer;
         self.left = step.left;
         self.right = step.right;
+        self.middle = step.middle;
+        self.wheel = step.wheel;
         self.remaining = step.frames;
         Ok(())
     }
@@ -246,6 +256,7 @@ fn key(name: &str) -> BrpResult<KeyCode> {
         "Prev" => BracketLeft,
         "Space" => Space,
         "Shift" => ShiftLeft,
+        "Ctrl" => ControlLeft,
         "Escape" => Escape,
         "F3" => F3,
         "F4" => F4,
@@ -295,6 +306,8 @@ fn request(
             d.pointer = None;
             d.left = false;
             d.right = false;
+            d.middle = false;
+            d.wheel = 0;
             d.tap = Some(p);
             d.remaining = 2;
             busy = true;
@@ -333,7 +346,7 @@ fn request(
         "frame": d.frame, "busy": busy, "shots": d.shots,
         "feet": p.motion.feet.to_array(), "grounded": p.motion.grounded,
         "yaw": p.yaw.to_degrees(), "pitch": p.pitch.to_degrees(), "speed": s.speed,
-        "paused": s.paused, "smooth": s.smooth, "debug": s.debug, "lane": s.lane_seconds
+        "paused": s.paused, "footsteps":s.footsteps, "smooth": s.smooth, "debug": s.debug, "lane": s.lane_seconds
     }))
 }
 
@@ -373,6 +386,7 @@ fn inject(
     mut buttons: ResMut<ButtonInput<MouseButton>>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut mouse: ResMut<AccumulatedMouseMotion>,
+    mut scroll: ResMut<bevy::input::mouse::AccumulatedMouseScroll>,
 ) {
     // Frozen frames still run UI focus. Keep hover stable without replaying clicks.
     if window.visible {
@@ -389,7 +403,11 @@ fn inject(
     if d.remaining == 0 {
         return;
     }
-    for (button, down) in [(MouseButton::Left, d.left), (MouseButton::Right, d.right)] {
+    for (button, down) in [
+        (MouseButton::Left, d.left),
+        (MouseButton::Right, d.right),
+        (MouseButton::Middle, d.middle),
+    ] {
         if down {
             buttons.press(button);
         } else {
@@ -408,6 +426,7 @@ fn inject(
         keys.press(k);
     }
     mouse.delta = d.mouse;
+    scroll.delta.y = f32::from(d.wheel);
 }
 
 // Winit forwards changes to the desktop cursor in Last. Keep the virtual
@@ -421,6 +440,7 @@ fn clear_pointer(d: Res<Driver>, mut window: Single<&mut Window>) {
 }
 
 fn finish(mut d: ResMut<Driver>) {
+    d.wheel = 0;
     d.frame += 1;
     d.remaining -= 1;
 }

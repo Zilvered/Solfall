@@ -3,6 +3,12 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::{image::ImageSampler, prelude::Image};
 
 pub(super) fn icon() -> Image {
+    render(artwork)
+}
+
+pub(super) fn render(draw: fn(&mut Canvas)) -> Image {
+    let mut c = Canvas(vec![[0; 4]; SIDE * SIDE]);
+    draw(&mut c);
     let mut image = Image::new(
         Extent3d {
             width: SIDE as u32,
@@ -10,7 +16,7 @@ pub(super) fn icon() -> Image {
             depth_or_array_layers: 1,
         },
         TextureDimension::D2,
-        artwork(),
+        c.0.into_flattened(),
         TextureFormat::Rgba8UnormSrgb,
         Default::default(),
     );
@@ -20,7 +26,7 @@ pub(super) fn icon() -> Image {
 
 // Draw at twice the panel size for smooth edges under linear filtering.
 const SIDE: usize = 140;
-struct Canvas(Vec<[u8; 4]>);
+pub(super) struct Canvas(Vec<[u8; 4]>);
 
 impl Canvas {
     fn paint(&mut self, rgb: u32, top: i32, bottom: i32, inside: impl Fn(i32, i32) -> bool) {
@@ -35,7 +41,7 @@ impl Canvas {
     }
 
     // Clockwise faces in a 70-unit square, sampled at pixel centres.
-    fn face(&mut self, rgb: u32, [a, b, c, d]: [(i32, i32); 4]) {
+    pub(super) fn face(&mut self, rgb: u32, [a, b, c, d]: [(i32, i32); 4]) {
         let top = a.1.min(b.1).min(c.1).min(d.1);
         let bottom = a.1.max(b.1).max(c.1).max(d.1);
         self.paint(rgb, top, bottom, |x, y| {
@@ -52,13 +58,12 @@ impl Canvas {
         });
     }
 
-    fn disc(&mut self, rgb: u32, x: i32, y: i32, r: i32) {
+    pub(super) fn disc(&mut self, rgb: u32, x: i32, y: i32, r: i32) {
         self.pipe(rgb, (x, y), (x, y), r);
     }
 }
 
-fn artwork() -> Vec<u8> {
-    let mut c = Canvas(vec![[0; 4]; SIDE * SIDE]);
+fn artwork(c: &mut Canvas) {
     // Copper riser and steam.
     for (x, y, r) in [(56, 8, 3), (59, 6, 4), (63, 5, 3)] {
         c.disc(0xb5c6c9, x, y, r);
@@ -139,5 +144,4 @@ fn artwork() -> Vec<u8> {
     c.disc(0xcb782e, 54, 46, 5);
     c.disc(0xffda81, 54, 45, 3);
     c.disc(0x704121, 54, 45, 1);
-    c.0.into_flattened()
 }

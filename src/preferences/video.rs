@@ -146,18 +146,30 @@ pub fn load(root: &Path) -> io::Result<Loaded<Video>> {
 }
 
 pub fn save(root: &Path, video: Video) -> io::Result<()> {
+    update(root, |s| s.graphics = Some(video))
+}
+
+pub fn footsteps(root: &Path) -> io::Result<f32> {
+    Ok(settings(root)?.value.footstep_volume)
+}
+
+pub fn save_footsteps(root: &Path, value: f32) -> io::Result<()> {
+    update(root, |s| s.footstep_volume = value)
+}
+
+fn update(root: &Path, edit: impl FnOnce(&mut Settings)) -> io::Result<()> {
     let mut current = match settings(root) {
         Ok(Loaded { value, backup: 0 }) => value,
         Ok(_) => {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "Recover the settings backup before saving graphics",
+                "Recover the settings backup before saving preferences",
             ));
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Settings::default(),
         Err(e) => return Err(e),
     };
-    current.graphics = Some(video);
+    edit(&mut current);
     storage::save(
         root,
         Slot::Settings,
@@ -185,6 +197,18 @@ mod tests {
                 Err(e) => panic!("{e}"),
             }
         }
+    }
+
+    #[test]
+    fn muted_steps_survive_a_graphics_change_and_keep_the_existing_preset() {
+        let root = temp_dir();
+        let low = Video::preset(Preset::Potato);
+        save(&root, low).unwrap();
+        save_footsteps(&root, 0.).unwrap();
+        assert_eq!(load(&root).unwrap().value, low);
+        save(&root, Video::preset(Preset::High)).unwrap();
+        assert_eq!(footsteps(&root).unwrap(), 0.);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

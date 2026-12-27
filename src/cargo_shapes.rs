@@ -546,19 +546,48 @@ pub fn cargo(item: Item, emit: impl FnMut(P, P, P, u32)) {
                 (14, 0, GRAPHITE),
             ],
         ),
-        Pick | Hammer => {
-            let is_pick = item == Pick;
-            m.rod(X, [-11, 11, 0], 65, 8, WOOD);
-            if is_pick {
-                m.strip(
-                    Y,
-                    [23, 11, 0],
-                    22,
-                    &[[-26, -39, 39], [-12, -35, 35], [6, -11, 11], [10, -1, 1]],
-                    SLATE,
-                )
+        Pick | Hammer | Axe | Shovel | IronPick | IronAxe | IronShovel => {
+            let head = if matches!(item, IronPick | IronAxe | IronShovel) {
+                TIN
             } else {
-                m.block([23, 0, 0], [30, 25, 54], CUT)
+                SLATE
+            };
+            m.rod(X, [-11, 11, 0], 65, 6, WOOD);
+            m.rod(X, [-25, 11, 0], 22, 7, HOST);
+            match item {
+                Pick | IronPick => {
+                    // Sweep a tapered, curved head across the handle.
+                    let rotate = |p: P| [p[1], p[2], p[0]];
+                    Mesh(|a, b, c, finish| (m.0)(rotate(a), rotate(b), rotate(c), finish)).strip(
+                        Z,
+                        [0, 0, 11],
+                        12,
+                        &[
+                            [-43, 6, 8],
+                            [-31, 13, 19],
+                            [-14, 18, 27],
+                            [0, 19, 29],
+                            [14, 18, 27],
+                            [31, 13, 19],
+                            [43, 6, 8],
+                        ],
+                        head,
+                    );
+                    m.block([23, 0, 0], [17, 22, 15], head);
+                    m.rod(X, [11, 11, 0], 6, 8, BAND);
+                    m.rod(X, [31, 11, 0], 4, 6, CUT);
+                }
+                Axe | IronAxe => {
+                    m.block([18, 0, 0], [21, 20, 28], head);
+                    m.block([19, 4, -21], [30, 13, 20], head);
+                    m.block([19, 7, -32], [34, 7, 5], TIN);
+                }
+                Shovel | IronShovel => {
+                    m.block([23, 0, 0], [28, 6, 31], head);
+                    m.block([39, 0, 0], [5, 5, 23], TIN);
+                    m.rod(X, [15, 9, 0], 20, 8, head);
+                }
+                _ => m.block([23, 0, 0], [30, 25, 54], CUT),
             }
         }
         Pail => {

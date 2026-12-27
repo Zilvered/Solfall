@@ -74,7 +74,7 @@ export async function plate(game) {
   // to install the bender and reach both ends of its power cable.
   await north();
   await face(game, hammer);
-  await press('Q');
+  await press('K');
   const turbine = await place(game, 'LV turbine', 4, -4, '9');
   await east();
   assert.equal((await connect(game, boiler, turbine, 'Steam pipe', north)).sections, 1);
@@ -99,7 +99,7 @@ export async function plate(game) {
   await game.capture();
 
   // Remove the machine, then reload the earned plate and the powered workshop.
-  const removed = await press('Q');
+  const removed = await press('K');
   assert.ok(!removed.field.workshop.stations.some(m => m.id === bender), removed.field.message);
   let restored = await press('F9');
   for (let i = 0; i < 120 && restored.saves.busy; i++) restored = await game.step(1);

@@ -6,19 +6,49 @@ import { checkpoint } from './kit.mjs';
 // so neither the hearth nor the boiler blocks the route to the deposits.
 export async function supplies(game) {
   const { press, aim, take } = controls(game);
-  const start = await press('R');
+  let start = await press('R');
   assert.equal(start.saves.layout, 0);
   assert.equal(start.smooth, false);
   const bench = start.field.workshop.stations.find(m => m.kind === 'Research bench');
   assert.equal(bench?.produced, 4, 'Start after Electrical Theory');
   assert.equal(start.field.items['Stone pick'], 1);
 
+  // An older electrical checkpoint can predate the physical hotbar.
+  if (!start.field.pack.shortcuts.includes('Stone pick')) {
+    const p=(await press('E')).field.pack;
+    const [slot]=p.slots.find(([,name])=>name==='Stone pick');
+    for(let i=0;i<slot;i++) await press('Right');
+    await game.step(1,['Shift','1']);
+    await game.step(2);
+    start=await press('E');
+  }
+
   async function walk(x, z) {
     const { feet: [a, , b] } = await aim(x, 1.65, z);
     await game.step(Math.round(7.5 * Math.hypot(x - a, z - b)), ['Shift', 'W']);
   }
 
+  async function equip(name) {
+    let slot=(await game.state()).field.pack.shortcuts.indexOf(name);
+    if (slot<0) {
+      await press('E');
+      await game.step(1,['Ctrl','F']);
+      await game.step(2);
+      for (const key of name.toUpperCase()) await press(key === ' ' ? 'Space' : key);
+      await press('Enter');
+      const made=await press('M');
+      slot=made.field.pack.shortcuts.indexOf(name);
+      assert.ok(slot>=0, made.field.message);
+      await press('Backspace');
+      await press('E');
+    }
+    await press(String((slot+1)%10));
+  }
+
   async function gather(item, count, x, y, z) {
+    if (item==='Wood' || item==='Resin') await equip('Stone axe');
+    else if (item==='Clay' || item==='Sand') await equip('Stone shovel');
+    else if (item!=='Fiber') await equip('Stone pick');
     const s = await aim(x, y, z);
     await take(item, (s.field.items[item] ?? 0) + count);
   }
@@ -57,6 +87,7 @@ export async function supplies(game) {
   await gather('Sand', 64, 10.62, 0, -14.8);
   await walk(9, -20);
   await gather('Resin', 12, 8, 1, -24);
+  await equip('Stone pick');
   const end = await press('R');
   assert.deepEqual(end.feet, [0, 0, 0]);
   assert.equal(end.field.wear, start.field.wear);

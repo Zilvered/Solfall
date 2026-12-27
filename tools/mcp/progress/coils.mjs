@@ -18,7 +18,7 @@ export async function coils(game) {
   assert.equal(start.field.items['Steel plate'], 8);
 
   await face(game, hearth);
-  const cleared = await press('Q');
+  const cleared = await press('K');
   assert.ok(!cleared.field.workshop.stations.some(m => m.id === hearth), cleared.field.message);
   const assembler = await place(game, 'LV assembler', -2, -4, '9', 'Next', 'Next', 'Next');
   const crate = await place(game, 'Storage crate', -4, -4, '9', 'Next', 'Next', 'Next', 'Next', 'Next');
@@ -33,7 +33,7 @@ export async function coils(game) {
   const plates = () => s.field.workshop.instructions.includes('Steel plate in pack');
   for (let i = 0; i < Object.keys(s.field.items).length && !plates(); i++) s = await press('Next');
   assert.ok(plates(), 'Cannot select steel plates');
-  s = await press('E');
+  s = await press('C');
   assert.deepEqual(machine(s, crate).output, { 'Steel plate': 8 }, s.field.message);
 
   assert.equal((await connect(game, mill, assembler, 'Belt')).sections, 2);

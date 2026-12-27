@@ -44,9 +44,9 @@ export async function extraction(game) {
     await game.capture();
 
     await face(game, drill);
-    await press('Q');
+    await press('K');
     await face(game, hearth);
-    const cleared = await press('Q');
+    const cleared = await press('K');
     assert.equal(cleared.field.workshop.stations.length, before.workshop.stations.length);
     assert.equal(cleared.field.workshop.links, before.workshop.links);
     assert.deepEqual(cleared.field.items, { ...before.items, [ore]: (before.items[ore] ?? 0) + 1 });

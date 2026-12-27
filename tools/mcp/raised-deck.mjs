@@ -35,8 +35,8 @@ await withGame(async ({ step, state, capture, cwd, sha256 }) => {
   await press('B', '1');
   assert.equal((await press('E')).field.workshop.stations[0]?.kind, 'Workbench');
   await aim(-4, 0.7, 0);
-  assert.equal((await press('E')).field.items.Plank, 4);
-  const stock = await press('Q');
+  assert.equal((await press('C')).field.items.Plank, 4);
+  const stock = await press('K');
   assert.deepEqual(stock.field.items, { Wood: 11, Stone: 32, Plank: 4 });
   assert.equal(stock.field.workshop.stations.length, 0);
 
@@ -74,7 +74,7 @@ await withGame(async ({ step, state, capture, cwd, sha256 }) => {
   assert.equal((await press('Q')).site.count, 1);
   await press('H');
   await aim(-16, 1.65, 0);
-  assert.equal((await press('Q')).field.workshop.stations.length, 0);
+  assert.equal((await press('K')).field.workshop.stations.length, 0);
   const restored = await checkpoint('F9');
   assert.equal(restored.saves.restores, 1, detail(restored));
   assert.equal(restored.site.count, 2);

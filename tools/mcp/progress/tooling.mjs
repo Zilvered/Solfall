@@ -12,7 +12,7 @@ export async function tooling(game) {
   assert.equal(items.Steel, 8, 'Start from stock.sav');
   const crusher = id('Steam crusher');
   await face(game, crusher);
-  await press('Q');
+  await press('K');
   const hammer = await place(game, 'Steam hammer', 4, 2, '6');
   // The wiremill obscures the boiler from spawn. Step into the east aisle.
   await press('R');
@@ -22,7 +22,7 @@ export async function tooling(game) {
   await feed(game, hammer, 'Forge rods');
   const rods = await collect(game, hammer, 'Steel rod', 2);
   assert.equal(rods.field.items.Steel, 7);
-  await press('Q');
+  await press('K');
 
   // Use the same clear aisle as the original turbine installation.
   await press('R');
@@ -32,7 +32,7 @@ export async function tooling(game) {
   const loaded = await feed(game, bender, 'Press plate');
   assert.equal(machine(loaded, bender).input.Steel, 7);
   await collect(game, bender, 'Steel plate', 7);
-  const dismantled = await press('Q');
+  const dismantled = await press('K');
   assert.ok(!dismantled.field.workshop.stations.some(m => m.id === bender));
   assert.equal(dismantled.field.items['Steel plate'], 11);
   assert.equal(dismantled.field.items.Motor, 2);

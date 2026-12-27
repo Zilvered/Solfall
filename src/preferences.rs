@@ -132,6 +132,7 @@ pub struct Settings {
     pub height: u32,
     pub ui_scale: f32,
     pub master_volume: f32,
+    pub footstep_volume: f32,
     pub music_volume: f32,
     pub machinery_volume: f32,
     pub voice_volume: f32,
@@ -155,6 +156,7 @@ impl Default for Settings {
             height: 720,
             ui_scale: 1.,
             master_volume: 0.5,
+            footstep_volume: 0.2,
             music_volume: 0.,
             machinery_volume: 1.,
             voice_volume: 1.,
@@ -218,6 +220,7 @@ impl Settings {
         self.ui_scale = bounded(self.ui_scale, 0.75, 2., defaults.ui_scale);
         for (value, fallback) in [
             (&mut self.master_volume, defaults.master_volume),
+            (&mut self.footstep_volume, defaults.footstep_volume),
             (&mut self.music_volume, defaults.music_volume),
             (&mut self.machinery_volume, defaults.machinery_volume),
             (&mut self.voice_volume, defaults.voice_volume),

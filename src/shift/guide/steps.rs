@@ -30,12 +30,16 @@ fn pick(field: &Field) -> Entry {
     let f = &field.works.factory;
     let mut costs = bill(f, Recipe::Pick.inputs(), 1);
     costs.sort_by_key(|c| c.item != Item::Wood);
-    let done = f.inventory.get(Item::Pick) > 0;
-    let action = if done {
+    let done = f.inventory.get(Item::Pick) > 0 || f.inventory.get(Item::IronPick) > 0;
+    let layout = &field.pack.layout;
+    let action = if let Some(item @ (Item::Pick | Item::IronPick)) = layout.held() {
         format!(
-            "Stone pick ready · {} uses left",
-            super::super::PICK_USES - field.wear
+            "{} ready · {} uses left",
+            item.name(),
+            item.durability() - layout.wear(layout.hand())
         )
+    } else if done {
+        "Select a pick on your hotbar before mining.".into()
     } else {
         match missing(&costs) {
             Some((Item::Wood, n)) => format!("Gather {n} more wood from fallen branches."),
@@ -59,7 +63,7 @@ fn pick(field: &Field) -> Entry {
         done,
         costs,
         targets,
-        detail: "E gathers · G takes a batch · Tab opens the pack".into(),
+        detail: "Left click gathers · G takes a batch · E opens the pack".into(),
     }
 }
 
@@ -102,7 +106,7 @@ fn build(f: &Factory, kind: StationKind) -> Entry {
     );
     let (detail, shortcut) = match kind {
         Workbench => (
-            "Select recipes with [ ] at the bench. E makes one batch.",
+            "Select recipes with [ ] at the bench. C makes one batch.",
             1,
         ),
         Hearth => (
@@ -119,7 +123,7 @@ fn build(f: &Factory, kind: StationKind) -> Entry {
     let (action, targets) = if existing.is_some() {
         (
             format!(
-                "{} installed. Aim at it and press F to inspect.",
+                "{} installed. Aim at it and press I to inspect.",
                 kind.name()
             ),
             vec![Station(kind)],
@@ -226,7 +230,7 @@ fn smelt(f: &Factory, title: &'static str, r: Recipe, goal: u32) -> Entry {
         done: pack >= goal,
         action: format!("{} supplied.", product.name()),
         detail: format!(
-            "{} · {} s each · [ ] select · E feed · Z collect",
+            "{} · {} s each · [ ] select · C feed · Z collect",
             r.name(),
             r.seconds()
         ),
@@ -268,7 +272,7 @@ fn smelt(f: &Factory, title: &'static str, r: Recipe, goal: u32) -> Entry {
             entry.action = action;
             entry.targets = targets;
         } else if r == Recipe::Bronze {
-            entry.action = "At the workbench, select Blend bronze with [ ] and press E.".into();
+            entry.action = "At the workbench, select Blend bronze with [ ] and press C.".into();
             entry.targets.insert(0, Station(Workbench));
         } else if r == Recipe::SmeltCrushed {
             entry.action = "Collect the crushed pair from the steam crusher with Z.".into();
@@ -289,9 +293,9 @@ fn smelt(f: &Factory, title: &'static str, r: Recipe, goal: u32) -> Entry {
         entry.action =
             "Finish the current batch or return its inputs with U before switching.".into();
     } else if !fueled && !stocked {
-        entry.action = "Gather coal or wood for the hearth, then press E to feed it.".into();
+        entry.action = "Gather coal or wood for the hearth, then press C to feed it.".into();
         entry.targets = vec![Resource(Item::Coal), Resource(Item::Wood), Unit(s.id)];
-        if f.inventory.get(Item::Pick) == 0 {
+        if f.inventory.get(Item::Pick) == 0 && f.inventory.get(Item::IronPick) == 0 {
             entry.targets.swap(0, 1)
         }
     } else if s.input.get(item) > 0 && fueled {
@@ -301,9 +305,9 @@ fn smelt(f: &Factory, title: &'static str, r: Recipe, goal: u32) -> Entry {
             (s.fraction() * 100.) as u32
         );
     } else if s.recipe != Some(r) {
-        entry.action = format!("[ ] Select {} at the hearth, then press E.", r.name());
+        entry.action = format!("[ ] Select {} at the hearth, then press C.", r.name());
     } else {
-        entry.action = "E feeds the hearth. Use F then 2 to load exact amounts.".into();
+        entry.action = "C feeds the hearth. Use I then 2 to load exact amounts.".into();
     }
     if needs_pick(item) && !entry.targets.contains(&Resource(item)) {
         entry.targets.push(Resource(item));
@@ -380,7 +384,7 @@ impl<'a> Steam<'a> {
         let mut e = Entry {
             title: Boiler.name(),
             action: status,
-            detail: "E loads water and fuel. Build the crusher while the boiler heats.".into(),
+            detail: "C loads water and fuel. Build the crusher while the boiler heats.".into(),
             costs: vec![],
             targets: vec![Unit(s.id)],
             done: matches!(
@@ -405,16 +409,19 @@ impl<'a> Steam<'a> {
                 });
                 if f.inventory.get(item) == 0 {
                     e.targets.insert(0, Resource(item));
-                    if !water && f.inventory.get(Item::Pick) == 0 {
+                    if !water
+                        && f.inventory.get(Item::Pick) == 0
+                        && f.inventory.get(Item::IronPick) == 0
+                    {
                         e.targets.insert(0, Resource(Item::Wood));
                         e.costs.clear();
                     }
                 }
             }
             e.detail = if water {
-                "Fill the pail at the river with E. Aim at the boiler and press E to pour."
+                "Fill the pail at the river with C. Aim at the boiler and press C to pour."
             } else {
-                "E loads coal, charcoal or wood. Keep enough fuel for the cold start."
+                "C loads coal, charcoal or wood. Keep enough fuel for the cold start."
             }
             .into();
         }
@@ -427,7 +434,7 @@ impl<'a> Steam<'a> {
             title: "Steam pipe",
             action: "Place the boiler and crusher close together before routing steam.".into(),
             detail: format!(
-                "Workbench · [ ] Bronze pipe · E makes {} sections.",
+                "Workbench · [ ] Bronze pipe · C makes {} sections.",
                 Recipe::Pipe.output().1
             ),
             costs: bill(f, Recipe::Pipe.inputs(), batches),
@@ -438,7 +445,7 @@ impl<'a> Steam<'a> {
             return e;
         };
         if e.done {
-            e.action = "Steam connected. Aim at the crusher and press F to inspect.".into();
+            e.action = "Steam connected. Aim at the crusher and press I to inspect.".into();
             e.targets = vec![Unit(c.id), Unit(b.id)];
         } else {
             let n = f.inventory.get(Item::Pipe);
@@ -501,15 +508,15 @@ impl<'a> Steam<'a> {
                 e.detail = if f.progress.order_active {
                     f.progress.order_hint()
                 } else if f.progress.studies.is_empty() {
-                    "F at the research bench · Open Research with 4 to see the samples."
+                    "I at the research bench · Open Research with 4 to see the samples."
                 } else {
-                    "F at the bench   ·   Research and orders"
+                    "I at the bench   ·   Research and orders"
                 }
                 .into();
             } else {
                 e.action =
                     "Both ingots collected from one ore. Build a research bench next.".into();
-                e.detail = "B then 5 · Place the bench and open its research panel with F.".into();
+                e.detail = "B then 5 · Place the bench and open its research panel with I.".into();
             }
             return e;
         }
@@ -559,9 +566,9 @@ impl<'a> Steam<'a> {
                 e.targets.swap(0, 1);
             }
         } else if s.recipe != Some(r) {
-            e.action = "[ ] Select Crush copper at the crusher, then feed it with E.".into();
+            e.action = "[ ] Select Crush copper at the crusher, then feed it with C.".into();
         } else if input == 0 {
-            e.action = "E · Feed copper ore into the crusher. Z collects both halves.".into();
+            e.action = "C · Feed copper ore into the crusher. Z collects both halves.".into();
         } else {
             e.action = f.status(s.id);
             if let Some(b) = self.boiler
@@ -585,8 +592,8 @@ fn pail(f: &Factory, steam: &Steam) -> Entry {
     let (iron, n) = cost[0];
     let mut e = Entry {
         title: "Water pail",
-        action: "At the workbench select Water pail with [ ] and press E.".into(),
-        detail: "Aim at fresh river water. E fills a pail, E at the boiler pours it.".into(),
+        action: "At the workbench select Water pail with [ ] and press C.".into(),
+        detail: "Aim at fresh river water. C fills a pail, C at the boiler pours it.".into(),
         costs: bill(f, cost, 1),
         targets: vec![Station(Workbench), Resource(Item::Water)],
         done: filled,
@@ -595,7 +602,7 @@ fn pail(f: &Factory, steam: &Steam) -> Entry {
         e.action = if filled {
             "Water ready for the boiler."
         } else {
-            "Aim at the river and press E to fill your pail."
+            "Aim at the river and press C to fill your pail."
         }
         .into();
         e.costs.clear();
@@ -657,7 +664,7 @@ pub(super) fn entries(field: &Field) -> Vec<Entry> {
     let tin = smelt(f, "Smelt tin", Recipe::Tin, goal(Item::Tin));
     let mut mix = Entry {
         title: "Bronze blend",
-        action: format!("At the bench select Blend bronze with [ ] · E makes {qty}."),
+        action: format!("At the bench select Blend bronze with [ ] · C makes {qty}."),
         detail: format!(
             "Make {} blend for the line. Cast it at a hearth to make bronze.",
             batches * qty

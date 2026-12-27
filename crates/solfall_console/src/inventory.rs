@@ -24,6 +24,7 @@ impl From<&Station> for Port {
 pub enum Quantity {
     One,
     Half,
+    Stack(u32),
     Max,
 }
 
@@ -35,7 +36,12 @@ pub enum Command {
         quantity: Quantity,
     },
     AutoFeed(Port),
+    DepositMatching(Port),
     CollectAll(Port),
+    Withdraw {
+        port: Port,
+        item: Item,
+    },
     ReturnInputs {
         port: Port,
         steps_running: u64,
@@ -77,11 +83,11 @@ impl Sweep {
 }
 
 fn room(s: &Station, item: Item) -> Result<u32, String> {
-    // Match the field's Store action. Crates cannot preserve pick wear or
+    // Match the field's Store action. Crates cannot preserve tool wear or
     // carry the link between a pail and its water.
     if s.kind == StationKind::Crate {
         match item {
-            Item::Pick => return Err("Keep the stone pick in your pack".into()),
+            tool if tool.durability() > 0 => return Err("Keep hand tools in your pack".into()),
             Item::Pail => return Err("Keep the water pail in your pack".into()),
             Item::Water => return Err("Use the pail to fill a boiler".into()),
             _ => {}
@@ -164,8 +170,20 @@ fn can_return(s: &Station) -> Result<(), String> {
 }
 
 pub fn apply(factory: &mut Factory, command: Command) -> Result<(), String> {
+    apply_available(factory, command, |_| u32::MAX)
+}
+
+/// The game can reserve locked slots without duplicating the station's
+/// acceptance, capacity and stale-port rules in the UI.
+pub fn apply_available(
+    factory: &mut Factory,
+    command: Command,
+    unlocked: impl Fn(Item) -> u32,
+) -> Result<(), String> {
     let port = match command {
         Command::Insert { port, .. }
+        | Command::Withdraw { port, .. }
+        | Command::DepositMatching(port)
         | Command::AutoFeed(port)
         | Command::CollectAll(port)
         | Command::ReturnInputs { port, .. } => port,
@@ -176,7 +194,7 @@ pub fn apply(factory: &mut Factory, command: Command) -> Result<(), String> {
     }
     match command {
         Command::Insert { item, quantity, .. } => {
-            let carried = factory.inventory.get(item);
+            let carried = factory.inventory.get(item).min(unlocked(item));
             if carried == 0 {
                 return Err(format!("No {} in pack", item.name()));
             }
@@ -184,15 +202,44 @@ pub fn apply(factory: &mut Factory, command: Command) -> Result<(), String> {
                 Quantity::One => 1,
                 Quantity::Half => carried.div_ceil(2),
                 Quantity::Max => carried,
+                Quantity::Stack(amount) => carried.min(amount),
             };
             let n = requested.min(room(s, item)?);
             factory.insert(port.id, item, n)
+        }
+        Command::DepositMatching(_) => {
+            if s.kind != StationKind::Crate {
+                return Err("Choose a storage crate".into());
+            }
+            let stock: Vec<_> = s
+                .output
+                .iter()
+                .filter_map(|(item, _)| {
+                    let n = factory
+                        .inventory
+                        .get(item)
+                        .min(unlocked(item))
+                        .min(room(s, item).ok()?);
+                    (n > 0).then_some((item, n))
+                })
+                .collect();
+            if stock.is_empty() {
+                return Err("No unlocked matches with free space".into());
+            }
+            for (item, n) in stock {
+                let n = n.min(factory.stations[&port.id].space(item));
+                if n > 0 {
+                    factory.insert(port.id, item, n)?;
+                }
+            }
+            Ok(())
         }
         Command::AutoFeed(_) => {
             can_feed(factory, s)?;
             factory.auto_feed(port.id)
         }
         Command::CollectAll(_) => factory.collect(port.id),
+        Command::Withdraw { item, .. } => factory.withdraw_one(port.id, item),
         Command::ReturnInputs { steps_running, .. } => {
             // Boiler activity advances during warm-up. Returning spare fuel
             // there cannot cancel a recipe or drain the hot tank.
@@ -210,6 +257,15 @@ pub fn panel(factory: &Factory, target: Option<Id>) -> Result<Panel, String> {
     let mut panel = Panel::new("Inventory", station.map_or("Pack", |s| s.kind.name()));
     if let Some(s) = station {
         let port = Port::from(s);
+        if s.kind == StationKind::Crate && !s.output.is_empty() {
+            panel.rows.push(
+                Row::new("Quick deposit", "Only items already stored").button(Button::new(
+                    "Matching",
+                    Command::DepositMatching(port),
+                    Ok(()),
+                )),
+            );
+        }
         if s.kind == StationKind::Boiler || s.recipe.is_some() {
             let detail = s.recipe.map_or_else(
                 || format!("Water  {:.2} / 4 L", s.water_litres()),
@@ -226,9 +282,15 @@ pub fn panel(factory: &Factory, target: Option<Id>) -> Result<Panel, String> {
             );
         }
         for (item, n) in s.input.iter() {
-            panel
-                .rows
-                .push(Row::new(item.name(), format!("Input  {n}")).item(item));
+            let mut row = Row::new(item.name(), format!("Input  {n}")).item(item);
+            if s.kind != StationKind::ResearchBench {
+                row = row.button(Button::new(
+                    "Take one",
+                    Command::Withdraw { port, item },
+                    Ok(()),
+                ));
+            }
+            panel.rows.push(row);
         }
         if !s.input.is_empty() && s.kind != StationKind::ResearchBench {
             let detail = if s.recipe.is_some() && s.fraction() > 0. {
@@ -253,9 +315,16 @@ pub fn panel(factory: &Factory, target: Option<Id>) -> Result<Panel, String> {
             "Output"
         };
         for (item, n) in s.output.iter() {
-            panel
-                .rows
-                .push(Row::new(item.name(), format!("{label}  {n}")).item(item));
+            panel.rows.push(
+                Row::new(item.name(), format!("{label}  {n}"))
+                    .item(item)
+                    .button(Button::new(
+                        "Take one",
+                        Command::Withdraw { port, item },
+                        Ok(()),
+                    ))
+                    .hint("Manual pickup can void delivery credit."),
+            );
         }
         if !s.output.is_empty() {
             // Proofs are private to the simulation. A mixed crate may also
@@ -382,14 +451,21 @@ mod tests {
     fn crate_keeps_pick_pail_and_water_in_the_pack() {
         let mut f = Factory::default();
         let port = place(&mut f, Crate);
-        for item in [Pick, Pail, Water, Hammer] {
+        for item in [
+            Pick, Axe, Shovel, IronPick, IronAxe, IronShovel, Pail, Water, Hammer,
+        ] {
             f.inventory.add(item, 1);
         }
         let before = f.clone();
         let view = panel(&f, Some(port.id)).unwrap();
         let mut sweep = Sweep::default();
         for (item, reason) in [
-            (Pick, "stone pick"),
+            (Pick, "hand tools"),
+            (Axe, "hand tools"),
+            (Shovel, "hand tools"),
+            (IronPick, "hand tools"),
+            (IronAxe, "hand tools"),
+            (IronShovel, "hand tools"),
             (Pail, "water pail"),
             (Water, "boiler"),
         ] {
@@ -406,6 +482,23 @@ mod tests {
         assert_eq!(f, before);
         apply(&mut f, insert(port, Hammer, Quantity::One)).unwrap();
         assert_eq!(f.stations[&port.id].output.get(Hammer), 1);
+    }
+
+    #[test]
+    fn matching_deposit_and_single_withdrawal_preserve_unrelated_and_locked_stock() {
+        let mut f = Factory::default();
+        let port = place(&mut f, Crate);
+        f.inventory.add(Wood, 20);
+        f.inventory.add(Stone, 5);
+        f.insert(port.id, Wood, 1).unwrap();
+        apply_available(&mut f, Command::DepositMatching(port), |_| 7).unwrap();
+        assert_eq!(f.inventory.get(Stone), 5);
+        assert_eq!(f.inventory.get(Wood), 12);
+        assert_eq!(f.stations[&port.id].output.get(Wood), 8);
+        apply(&mut f, Command::Withdraw { port, item: Wood }).unwrap();
+        assert_eq!(f.inventory.get(Wood), 13);
+        assert_eq!(f.stations[&port.id].output.get(Wood), 7);
+        f.validate().unwrap();
     }
 
     #[test]

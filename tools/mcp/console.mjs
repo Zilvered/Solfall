@@ -27,13 +27,13 @@ await withGame(async game => {
 
   // Spend exactly the first four wood on construction.
   await aim(1.72, 0.16, -3.3);
-  await take('Wood', 4, 'E');
+  await take('Wood', 4, 'C');
   await aim(-4, 0, 0);
   await press('B');
   const plan = (await press('1')).field.workshop;
   assert.equal(plan.building, 'Workbench');
   assert.match(plan.instructions, /Ready to place/);
-  const built = (await press('E')).field;
+  const built = (await press('C')).field;
   assert.deepEqual(built.items, {});
   const [bench] = built.workshop.stations;
   assert.equal(bench.kind, 'Workbench');
@@ -43,7 +43,7 @@ await withGame(async game => {
   const aimed = await aim(-4, 0.7, 0);
   assert.equal(aimed.field.workshop.target, bench.id);
   assert.notDeepEqual(aimed.feet, start.feet);
-  await panel('F', 0);
+  await panel('I', 0);
   const reset = await panel('R', 0);
   assert.deepEqual(reset.feet, aimed.feet);
   assert.equal(reset.field.workshop.source, null);
@@ -69,10 +69,10 @@ await withGame(async game => {
   const free = await step(10, ['S']);
   assert.ok(free.feet[0] > aimed.feet[0] + 0.2, 'Movement still suppressed after Escape');
   await aim(1.72, 0.16, -3.3);
-  const gathered = await take('Wood', 4, 'E');
+  const gathered = await take('Wood', 4, 'C');
   assert.match(gathered.field.message, /4 in pack/);
   assert.equal((await aim(-4, 0.7, 0)).field.workshop.target, bench.id);
-  assert.equal((await panel('F', 0)).console.notice, '');
+  assert.equal((await panel('I', 0)).console.notice, '');
   await panel('Down', 1);
   await panel('Down', 2);
   const made = await panel('Enter', 2);
@@ -83,7 +83,7 @@ await withGame(async game => {
   assert.equal(done.field.message, '', 'Stale gathering count after crafting');
   await capture();
 
-  const removed = await press('Q');
+  const removed = await press('K');
   assert.deepEqual(removed.field.workshop.stations, []);
   assert.deepEqual(removed.field.items, { Wood: 7, Plank: 4 });
   console.log('Console checks passed', { frames: removed.frame, goods: removed.field.items });

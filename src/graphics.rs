@@ -125,7 +125,7 @@ pub(crate) struct Panel {
     pub draft: Video,
     saved: Video,
     launch_override: bool,
-    root: Option<PathBuf>,
+    pub(crate) root: Option<PathBuf>,
     notice: &'static str,
     message: &'static str,
 }

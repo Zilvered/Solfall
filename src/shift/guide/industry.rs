@@ -110,10 +110,10 @@ fn research(f: &Factory, study: Study, bench: Option<&Machine>) -> Entry {
         entry.targets.swap(0, 1);
         entry.targets.push(Station(machine));
     } else if study.cost().iter().any(|&(k, n)| bench.input.get(k) < n) {
-        entry.action = "Load samples at the research bench with E, then open F and press 4.".into();
+        entry.action = "Load samples at the research bench with C, then open I and press 4.".into();
     } else {
         entry.action = format!(
-            "At the research bench press F then 4. Start {}.",
+            "At the research bench press I then 4. Start {}.",
             study.name()
         );
     }
@@ -169,7 +169,7 @@ fn plate(f: &Factory) -> Entry {
                 press.fraction() * 100.
             )
         } else if press.input.get(Item::Steel) == 0 {
-            "Feed steel into the bender with E.".into()
+            "Feed steel into the bender with C.".into()
         } else if !f
             .links
             .iter()

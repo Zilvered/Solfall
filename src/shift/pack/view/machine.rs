@@ -1,10 +1,12 @@
 //! The station controls use the same focus, drag targets and art as the pack.
 use super::*;
-use solfall_sim::StationState;
+use solfall_sim::{StationKind, StationState};
 
 #[derive(Component)]
 pub(super) enum Section {
     Station,
+    Icon(StationKind),
+    RecipeChoice(bool),
     PackOnly,
     Progress,
     Wear(Place),
@@ -12,11 +14,12 @@ pub(super) enum Section {
 
 #[derive(Clone, Copy)]
 pub(super) enum Readout {
+    Title,
     Recipe,
     Input,
     Output,
     Status,
-    Boiler,
+    Supply,
     Rate,
     Pause,
     Collect,
@@ -26,6 +29,8 @@ impl Readout {
     pub(super) fn text(self, m: &Snapshot) -> (String, Color) {
         use Readout::*;
         match self {
+            Title => (m.kind.name().into(), CREAM),
+            Recipe if !m.can_change_recipe() => (m.recipe.name().into(), CREAM),
             Recipe => (format!("R    {}    >", m.recipe.name()), GOLD),
             Input => (format!("{} × {}", m.input.name(), m.input_count), CREAM),
             Output => (format!("{} × {}", m.output.name(), m.output_count), CREAM),
@@ -42,12 +47,13 @@ impl Readout {
                 StationState::OutputFull => ("Output full   ·   Collect to continue".into(), BAD),
                 _ => (m.status.clone(), BAD),
             },
-            Boiler => match &m.warning {
-                Some(reason) => (reason.clone(), BAD),
-                None => (
-                    format!("Steam   /   Boiler #{}", m.boiler.unwrap_or_default()),
-                    TEAL,
-                ),
+            Supply => match (&m.warning, m.supply) {
+                (Some(reason), _) => (reason.clone(), BAD),
+                (None, Some(id)) if m.kind == StationKind::Bender => {
+                    (format!("LV   /   Turbine #{id}"), TEAL)
+                }
+                (None, Some(id)) => (format!("Steam   /   Boiler #{id}"), TEAL),
+                (None, None) => ("Supply disconnected".into(), BAD),
             },
             Rate => (format!("Rated   {} items / min", m.rated_per_min), MUTED),
             Pause => (
@@ -126,18 +132,27 @@ pub(super) fn setup(
         .with_children(|p| {
             p.spawn(row(7.)).with_children(|p| {
                 if let Some(images) = images {
-                    p.spawn((
-                        ImageNode::new(images.add(crusher_icon::icon())),
-                        Node {
-                            width: Px(70.),
-                            height: Px(70.),
-                            ..default()
-                        },
-                    ));
+                    use StationKind::{Bender, Crusher, Wiremill};
+                    for kind in [Crusher, Wiremill, Bender] {
+                        let image = machine_icon::icon(kind);
+                        p.spawn((
+                            Section::Icon(kind),
+                            ImageNode::new(images.add(image)),
+                            Node {
+                                width: Px(70.),
+                                height: Px(70.),
+                                display: Display::None,
+                                ..default()
+                            },
+                        ));
+                    }
                 }
                 p.spawn(col(1.)).with_children(|p| {
                     p.spawn(fonts.label("1    STATION", 18., true, GOLD));
-                    p.spawn(fonts.label("Steam crusher", 28., true, CREAM));
+                    p.spawn((
+                        Label::Machine(Readout::Title),
+                        fonts.label("", 28., true, CREAM),
+                    ));
                 });
             });
             p.spawn(row(7.)).with_children(|p| {
@@ -154,14 +169,31 @@ pub(super) fn setup(
             ..col(9.)
         })
         .with_children(|p| {
-            control(
-                p,
-                fonts,
-                Action::NextRecipe,
-                "",
-                232.,
-                Some(Label::Machine(Readout::Recipe)),
-            );
+            // A fixed recipe occupies the same row without a button or shortcut.
+            let recipe_row = Node {
+                width: Percent(100.),
+                height: Px(40.),
+                display: Display::None,
+                ..center()
+            };
+            p.spawn((Section::RecipeChoice(true), recipe_row.clone()))
+                .with_children(|p| {
+                    control(
+                        p,
+                        fonts,
+                        Action::NextRecipe,
+                        "",
+                        232.,
+                        Some(Label::Machine(Readout::Recipe)),
+                    );
+                });
+            p.spawn((Section::RecipeChoice(false), recipe_row))
+                .with_children(|p| {
+                    p.spawn((
+                        Label::Machine(Readout::Recipe),
+                        fonts.label("", 20., true, CREAM),
+                    ));
+                });
             p.spawn((Label::Batch, fonts.label("", 19., true, CREAM)));
             p.spawn((
                 Node {
@@ -194,7 +226,7 @@ pub(super) fn setup(
         })
         .with_children(|p| {
             p.spawn((
-                Label::Machine(Readout::Boiler),
+                Label::Machine(Readout::Supply),
                 fonts.label("", 20., true, TEAL),
             ));
             p.spawn((

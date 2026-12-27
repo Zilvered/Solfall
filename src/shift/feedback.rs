@@ -21,6 +21,7 @@ struct Output {
     mix: Sounds,
     slots: [Option<Entity>; MAX_SHOTS],
     steam: Entity,
+    stride_index: usize,
 }
 
 fn load(mut commands: Commands, mut assets: ResMut<Assets<AudioSource>>) {
@@ -46,6 +47,7 @@ fn load(mut commands: Commands, mut assets: ResMut<Assets<AudioSource>>) {
         mix: Sounds::new(true),
         slots: [None; MAX_SHOTS],
         steam,
+        stride_index: 0,
     });
 }
 
@@ -58,10 +60,19 @@ impl Output {
             {
                 player.try_despawn();
             }
+            let speed = if matches!(cue, Cue::StepDirt | Cue::StepMetal) {
+                const VARIANTS: [f32; 6] = [0.92, 1.01, 0.96, 0.89, 0.98, 0.94];
+                self.stride_index = (self.stride_index + 1) % VARIANTS.len();
+                VARIANTS[self.stride_index]
+            } else {
+                1.
+            };
             let entity = commands
                 .spawn((
                     AudioPlayer::new(self.clips[&cue].clone()),
-                    PlaybackSettings::DESPAWN.with_volume(Volume::Linear(shot.gain)),
+                    PlaybackSettings::DESPAWN
+                        .with_speed(speed)
+                        .with_volume(Volume::Linear(shot.gain)),
                 ))
                 .id();
             self.slots[shot.slot] = Some(entity);
@@ -167,7 +178,13 @@ fn listen(
             output.play(&mut commands, Cue::Button, 0.);
         }
         if listener.walked(feet, player.motion.grounded) {
-            output.play(&mut commands, Cue::StepDirt, 0.);
+            output.mix.mix.footstep_volume = session.footsteps;
+            let built = feet.y - crate::valley::height(feet.x, feet.z) > 0.09;
+            output.play(
+                &mut commands,
+                if built { Cue::StepMetal } else { Cue::StepDirt },
+                0.,
+            );
         }
         if let Some((cue, distance)) = listener.machines(&field, feet) {
             output.play(&mut commands, cue, distance);

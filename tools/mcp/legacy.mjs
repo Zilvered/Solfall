@@ -14,7 +14,16 @@ await run(async function legacy(game) {
   assert.deepEqual(field.items, {
     Coal: 56, Fiber: 15, Paper: 2, Plank: 4, Stone: 21, 'Stone pick': 1, Wood: 4,
   });
-  assert.equal(field.wear, 128);
+  // A pre-hotbar save starts with the pick in the pack. Move that actual
+  // worn tool into the first hand slot before resuming mining.
+  const pack=(await press('E')).field.pack;
+  const [slot]=pack.slots.find(([,name])=>name==='Stone pick');
+  for (let i=0; i<slot; ++i) await press('Right');
+  await game.step(1,['Shift','1']);
+  await game.step(2);
+  const equipped=await press('E');
+  assert.equal(equipped.field.pack.held,'Stone pick');
+  assert.equal(equipped.field.wear,128);
   assert.deepEqual(loaded.feet, [0, 0, 0]);
   assert.deepEqual(field.workshop.stations.map(m => [m.kind, m.pose]), [
     ['Workbench', [[-4, 0, 0], 0]], ['Hearth', [[-4, 0, 2], 0]],
