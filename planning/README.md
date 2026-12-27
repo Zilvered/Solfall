@@ -48,6 +48,8 @@ The optional [field guide](../README.md#field-guide) follows live supplies and n
 
 The [First Shift replay](../tools/mcp/README.md#first-shift-progression) now runs from an empty pack through the first solar reading on layout 0. One drill moves between copper and iron. A wiremill and a plate crate feed the assembler by belt. The game restarts at five deliveries, accepts the sixth coil and restores the completed order for a second reading.
 
+Try facing the first boiler the wrong way. Use [Move](../README.md#first-workshop) to turn it before connecting the steam pipe. Try a blocked destination with a working hearth, then move it while paused and confirm that the batch resumes where it left off. Drill claims and connected lines must stay intact.
+
 ### Phase 1 playtest
 
 The [opening route](../README.md#field-guide) now follows missing materials, tool selection, placement and ingot collection. Test the first 30 minutes with a new player. Can they recover from spending the last wood, using the wrong tool, choosing the wrong recipe or pausing the hearth? Check whether they can explain how one ore becomes two ingots after crushing. Keep time to first copper and points of confusion separate from scripted replay results.

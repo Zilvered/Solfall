@@ -68,6 +68,8 @@ Inspect captures for clipped text, overlap and compass visibility. The `guide.vi
 
 Run `node tools/mcp/copy.mjs` to gather one stone batch, rotate a hearth and set it to tin. The test copies the paused machine, checks a blocked attempt, places two paid copies with different orientations and reloads the row while a preview is open. Compare `copy.json` and its two screenshots.
 
+Run `node tools/mcp/move.mjs` to build a workshop from scratch, try moving a live hearth onto the bench, cancel and rotate it in place. It then moves the paused machine across the workshop and reloads during another preview. Check the original station ID, inventory, batch progress and two finished ingots. Repeat with `--small` to check the shortcut labels at 800×500.
+
 Run `node tools/mcp/console.mjs` on low graphics to build a workbench, open its panel, verify that movement and reset are blocked, and recover from a wood shortage. The replay checks the plank yield and dismantling refund. Inspect the three game captures for the missing cost, the completed craft and the return to the world.
 
 Run `node tools/mcp/gather.mjs 0` and repeat with 1 and 2. Each run starts with an empty pack, makes a pick, sprints to the local copper seam and mines 64 units. Check that left-click then mines a single unit and that the screenshots have no hunger bar. Omitting the layout selects 0.

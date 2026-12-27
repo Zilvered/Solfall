@@ -341,17 +341,33 @@ pub(super) fn draw(plant: Res<Plant>, mut state: Local<Scene>, mut brush: Painte
             ));
         }
     }
-    scene.placed.retain(|&id, old| {
-        let keep = plant
+    // An in-place turn would draw two machines on the exact same surfaces.
+    // Show only the ghost for a legal turn. On rejection the real machine
+    // stays visible with the red marker, ready to cancel or aim elsewhere.
+    let overlaps = |p: Preview| {
+        plant
+            .candidate
+            .filter(|g| g.base == p.base && g.kind == p.kind)
+    };
+    let visible = |id| {
+        plant
             .station(id)
-            .is_some_and(|p| p.kind == old.pose.kind && p.turns == old.pose.turns);
+            .filter(|&p| !overlaps(p).is_some_and(|g| g.valid))
+    };
+    scene.placed.retain(|&id, old| {
+        let keep =
+            visible(id).is_some_and(|p| p.kind == old.pose.kind && p.turns == old.pose.turns);
         if !keep {
             old.remove(&mut brush);
         }
         keep
     });
+    let mut candidate = plant.candidate;
     for (&id, s) in &plant.stations {
-        let p = plant.station(id).unwrap();
+        let Some(p) = visible(id) else { continue };
+        if overlaps(p).is_some() {
+            candidate = None;
+        }
         let model = scene
             .placed
             .entry(id)
@@ -359,14 +375,14 @@ pub(super) fn draw(plant: Res<Plant>, mut state: Local<Scene>, mut brush: Painte
         model.update(p, s.activity, &mut brush);
     }
     if let Some(old) = &scene.ghost
-        && plant.candidate.is_none_or(|p| {
+        && candidate.is_none_or(|p| {
             p.kind != old.pose.kind || p.turns != old.pose.turns || p.valid != old.pose.valid
         })
     {
         old.remove(&mut brush);
         scene.ghost = None;
     }
-    if let Some(p) = plant.candidate {
+    if let Some(p) = candidate {
         let ghost = scene
             .ghost
             .get_or_insert_with(|| Placed::new(p, Activity::default(), true, lib, &mut brush));

@@ -81,6 +81,7 @@ Gather at least 4 wood and 8 stone in addition to the pick materials. Mine the g
 | --- | --- |
 | Equipment preview | B to start, 1–9 for shortcuts, [ and ] for all 16 types, F to rotate, right-click or E to place, Shift+E to place and repeat, Escape to cancel |
 | Copy a machine | Aim at an installed machine and middle-click or press T. The preview copies its type, facing and selected recipe. Each placement costs the full bill. |
+| Move a machine | Aim at it and press M. Aim at a new site or keep aiming at the machine and press F to rotate. Right-click or press E to confirm, or Escape to cancel. |
 | Installed equipment | Aim at it and right-click or press I. Production continues while you inspect it. Escape closes the panel. |
 | Installed hearth | C loads compatible supplies, P pauses or resumes, Z collects output and U returns inputs. Copper takes five seconds per ingot. |
 | Workbench | [ and ] select recipes. C makes a batch using the pack. |
@@ -89,6 +90,8 @@ Gather at least 4 wood and 8 stone in addition to the pick materials. Mine the g
 | Connections | X selects or changes the source. Aim at a destination, use [ and ] to change service, then E to connect or Q to recover. Hold Shift with E or Q to keep the source. Escape cancels. |
 | Research bench | C inserts samples. [ and ] select a study. V starts it. Once all studies finish, V starts the coil order and later records a reading without opening the panel. |
 | Pack | E or Tab opens the [field pack](#field-pack). The number row equips a stack while exploring. |
+
+**Moving a machine** costs no materials and keeps its inventory and current batch. Stay within reach of both sites. Disconnect lines first with X at each source and Q at its destination. Drills stay on their seams until dismantled.
 
 To build a row of tin hearths, select the tin recipe on one hearth. Aim at it and press T. Use Shift+E on each clear site and E for the last one. Each machine has its own supply, job progress and connections. Changing machine type drops the copied recipe. To retrofit a hearth, start with B. A retrofit always closes the tool.
 

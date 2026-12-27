@@ -12,6 +12,8 @@ mod lines;
 #[cfg(test)]
 mod tests;
 
+const FACING: [&str; 4] = ["North", "East", "South", "West"];
+
 /// Snapshot only the operator's settings. A new machine has its own stock,
 /// progress, deposit and ports, even when the original keeps working.
 #[derive(Clone, Copy)]
@@ -26,6 +28,8 @@ pub(super) struct Workshop {
     kind: usize,
     turns: u8,
     copied: Option<CopiedSetup>,
+    // Keep the original station installed and operating until confirmation.
+    moving: Option<Id>,
     source: Option<Id>,
     service: Option<LinkKind>,
     meter: solfall_console::routing::RouteMeter,
@@ -99,8 +103,14 @@ fn point(player: &Player, buildings: &crate::building::Buildings) -> Option<Vec3
 }
 
 impl Workshop {
+    pub(super) fn moving(&self) -> bool {
+        self.moving.is_some()
+    }
+
     pub(super) fn objective(&self) -> Option<&'static str> {
-        if self.placing {
+        if self.moving() {
+            Some("Choose a new site or rotate in place")
+        } else if self.placing {
             Some("Check clearance and material costs")
         } else if self.source.is_some() {
             Some("Aim at the receiving station")
@@ -129,6 +139,13 @@ impl Workshop {
     pub(super) fn instructions(&self, works: &Installations, target: Target) -> Option<String> {
         if self.placing {
             let k = self.selected();
+            if let Some(id) = self.moving {
+                return Some(format!(
+                    "Move {} #{id}    ·    Keeps contents and work\n{}\nF Rotate    E Move    Esc Cancel",
+                    k.name(),
+                    self.note
+                ));
+            }
             let title = match self.copied {
                 Some(setup) => {
                     let mut name = format!("Copy #{}    ·    {}", setup.id, k.name());
@@ -160,7 +177,7 @@ impl Workshop {
         };
         let f = &works.factory;
         let s = f.stations.get(&id)?;
-        let name = format!("{}   [I] Panel   [T] Copy", s.kind.name());
+        let name = format!("{}   [I] Panel   [T] Copy   [M] Move", s.kind.name());
         let state = f.status(id);
         let mut output = summary(&s.output);
         if !output.is_empty() {
@@ -274,6 +291,7 @@ impl Workshop {
             .collect::<Vec<_>>();
         json!({"target": if let Target::Station(id)=target {Some(id)} else {None},
             "building":self.placing.then(|| self.selected().name()),"source":self.source,
+            "moving":self.moving,
             "turns":self.turns,"copy":self.copied.map(|s|s.id),
             "previewJob":self.copied.and_then(|s| s.recipe).map(Recipe::name),
             "instructions":self.instructions(works,target),"stations":stations,
@@ -290,6 +308,7 @@ impl Field {
         let w = &mut self.workshop;
         let active = self.build.cancel() || w.placing || w.source.is_some();
         w.placing = false;
+        w.moving = None;
         w.copied = None;
         w.source = None;
         w.service = None;
@@ -351,13 +370,20 @@ impl Field {
             plant.preview_link(None);
         }
         if self.workshop.placing {
-            let point = point(player, buildings).or_else(|| {
-                // The station may be in front of the wall hit by the longer ray.
-                let Target::Station(id) = self.target else {
-                    return None;
-                };
+            let point = if self.workshop.moving()
+                && let Target::Station(id) = self.target
+            {
+                // Rotate in place, and never drop a machine behind another one.
                 self.works.pose(id).map(|(position, _)| position)
-            });
+            } else {
+                point(player, buildings).or_else(|| {
+                    // The station may be in front of the wall hit by the longer ray.
+                    let Target::Station(id) = self.target else {
+                        return None;
+                    };
+                    self.works.pose(id).map(|(position, _)| position)
+                })
+            };
             if let Some(p) = point {
                 self.build_station(keys, p, valley, area, plant);
             } else {
@@ -373,6 +399,13 @@ impl Field {
         let Target::Station(id) = self.target else {
             return false;
         };
+        if keys.just_pressed(KeyM) {
+            match self.works.can_move(area.feet, id) {
+                Ok(()) => self.start_placement(id, None),
+                Err(reason) => self.tell(Err(reason)),
+            }
+            return true;
+        }
         if keys.just_pressed(KeyT) {
             self.copy_station(id);
             return true;
@@ -408,10 +441,18 @@ impl Field {
             self.tell(Err(reason));
             return;
         }
+        self.start_placement(id, Some(CopiedSetup { id, recipe }));
+    }
+
+    // Supplying a snapshot starts a paid copy. Otherwise move the original.
+    fn start_placement(&mut self, id: Id, copy: Option<CopiedSetup>) {
+        let kind = self.works.factory.stations[&id].kind;
         let w = &mut self.workshop;
         w.kind = Kind::ALL.iter().position(|&k| k == kind).unwrap();
         w.turns = self.works.turns[&id];
-        w.copied = Some(CopiedSetup { id, recipe });
+        w.copied = copy;
+        w.moving = copy.is_none().then_some(id);
+        w.note.clear();
         w.placing = true;
         self.message.clear();
         self.revision += 1;
@@ -427,6 +468,27 @@ impl Field {
     ) {
         use KeyCode::*;
         let w = &mut self.workshop;
+        if keys.just_pressed(KeyF) {
+            w.turns = (w.turns + 1) % 4;
+        }
+        if let Some(id) = w.moving {
+            let turns = w.turns;
+            let kind = w.selected();
+            let (ghost, check) = self.works.preview_move(valley, area, id, point, turns);
+            plant.preview(ghost);
+            let hint = check.err().unwrap_or_else(|| "Ready to move".into());
+            self.note(format!("{}    ·    {hint}", FACING[turns as usize]));
+            if keys.just_pressed(KeyE) {
+                let result = self.works.relocate(valley, area, id, point, turns);
+                if result.is_ok() {
+                    self.cancel_tool();
+                    plant.preview(None);
+                    self.works.sync(plant);
+                }
+                self.tell_tool(result.map(|()| format!("{} #{id} moved", kind.name())));
+            }
+            return;
+        }
         let previous_kind = w.kind;
         if let Some(i) = [
             Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9,
@@ -437,9 +499,6 @@ impl Field {
             w.kind = i;
         } else if keys.any_just_pressed([BracketLeft, BracketRight]) {
             w.kind = cycle(w.kind, Kind::ALL.len(), keys.just_pressed(BracketLeft));
-        }
-        if keys.just_pressed(KeyF) {
-            w.turns = (w.turns + 1) % 4;
         }
         if previous_kind != w.kind {
             w.copied = None;
@@ -473,10 +532,7 @@ impl Field {
             plant.preview(Some(ghost));
             check.err().unwrap_or_else(|| "Ready to place".to_owned())
         };
-        self.note(format!(
-            "{}    ·    {hint}",
-            ["North", "East", "South", "West"][turns as usize]
-        ));
+        self.note(format!("{}    ·    {hint}", FACING[turns as usize]));
         if !keys.just_pressed(KeyE) {
             return;
         }
