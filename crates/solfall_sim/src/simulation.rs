@@ -38,6 +38,18 @@ struct Load {
     total: u32,
 }
 
+impl Item {
+    /// Whole hearth operations paid for by one piece of fuel.
+    pub fn smelts(self) -> u32 {
+        match self {
+            Self::Coal => 8,
+            Self::Charcoal => 4,
+            Self::Wood => 2,
+            _ => 0,
+        }
+    }
+}
+
 impl Station {
     fn fuel_item(&self) -> Option<Item> {
         for i in actions::FUELS {
@@ -51,11 +63,7 @@ impl Station {
     fn consume(&mut self) -> Option<u32> {
         let i = self.fuel_item()?;
         assert!(self.input.take(i, 1));
-        Some(match i {
-            Item::Coal => 8,
-            Item::Charcoal => 4,
-            _ => 2,
-        })
+        Some(i.smelts())
     }
     fn burn(&mut self, units: u32) -> bool {
         if units > self.fuel {

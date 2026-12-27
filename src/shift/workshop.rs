@@ -1,5 +1,7 @@
 //! Interaction with installed equipment. A preview never consumes materials.
-use super::{Field, Installations, Plant, Player, Target, Valley, ray};
+#[cfg(test)]
+use super::Installations;
+use super::{Field, Plant, Player, Target, Valley, ray};
 use crate::{
     install::{Area, blocks_spawn},
     valley,
@@ -7,6 +9,7 @@ use crate::{
 use bevy::prelude::*;
 use solfall_sim::{Id, Inventory, Item, LinkKind, Recipe, StationKind as Kind, Study};
 
+mod batch;
 mod console;
 mod lines;
 #[cfg(test)]
@@ -126,7 +129,9 @@ impl Workshop {
         })
     }
 
-    pub(super) fn instructions(&self, works: &Installations, target: Target) -> Option<String> {
+    pub(super) fn instructions(&self, field: &Field) -> Option<String> {
+        let works = &field.works;
+        let target = field.target;
         if self.placing {
             let k = self.selected();
             let title = match self.copied {
@@ -171,8 +176,12 @@ impl Workshop {
                 let r = self.bench_job();
                 let (i, n) = r.output();
                 let need = f.can_craft(r, 1).err().unwrap_or_else(|| "Ready".into());
+                let batch = field
+                    .batch_hint(s)
+                    .map(|text| format!("     {text}"))
+                    .unwrap_or_default();
                 format!(
-                    "{name}    /    {n} {}    ·    {need}\n{}\n[  ]   Recipe     C   Make     K   Dismantle",
+                    "{name}    /    {n} {}    ·    {need}\n{}\n[  ]   Recipe     C   Make{batch}     K   Dismantle",
                     i.name(),
                     bill(r.inputs())
                 )
@@ -242,8 +251,10 @@ impl Workshop {
     }
 
     #[cfg(feature = "dev-mcp")]
-    pub(super) fn report(&self, works: &Installations, target: Target) -> serde_json::Value {
+    pub(super) fn report(&self, field: &Field) -> serde_json::Value {
         use serde_json::json;
+        let works = &field.works;
+        let target = field.target;
         let bag = |b: &Inventory| {
             b.iter()
                 .map(|(i, n)| (i.name(), n))
@@ -276,7 +287,8 @@ impl Workshop {
             "building":self.placing.then(|| self.selected().name()),"source":self.source,
             "turns":self.turns,"copy":self.copied.map(|s|s.id),
             "previewJob":self.copied.and_then(|s| s.recipe).map(Recipe::name),
-            "instructions":self.instructions(works,target),"stations":stations,
+            "instructions":self.instructions(field),"stations":stations,
+            "batch":if let Target::Station(id)=target {f.stations.get(&id).and_then(|s|field.batch_hint(s))} else {None},
             "routes":routes,"links":f.links.len()})
     }
 }
@@ -388,7 +400,16 @@ impl Field {
                 self.target = Target::Air;
             }
             self.tell(result.map(|_| "Dismantled    ·    Materials returned".into()));
-        } else if keys.any_just_pressed([KeyC, KeyZ, KeyV, KeyU, KeyP, BracketLeft, BracketRight]) {
+        } else if keys.any_just_pressed([
+            KeyC,
+            super::BATCH_KEY,
+            KeyZ,
+            KeyV,
+            KeyU,
+            KeyP,
+            BracketLeft,
+            BracketRight,
+        ]) {
             let result = self.operate(id, keys);
             self.tell(result);
         } else {
@@ -505,6 +526,9 @@ impl Field {
 
     fn operate(&mut self, id: Id, keys: &ButtonInput<KeyCode>) -> Result<String, String> {
         use KeyCode::*;
+        if keys.just_pressed(super::BATCH_KEY) {
+            return self.load_batch(id);
+        }
         let f = &mut self.works.factory;
         let w = &mut self.workshop;
         let s = &f.stations[&id];

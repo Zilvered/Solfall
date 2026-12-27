@@ -294,7 +294,7 @@ fn prompt(field: &Field, valley: &Valley, hint: &mut GatherHint) {
     if let Some(text) = field
         .build
         .instructions()
-        .or_else(|| field.workshop.instructions(&field.works, field.target))
+        .or_else(|| field.workshop.instructions(field))
     {
         let (title, detail) = text.split_once('\n').unwrap_or((&text, ""));
         hint.describe(title, detail);

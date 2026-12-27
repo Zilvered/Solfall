@@ -56,6 +56,8 @@ The existing `step` request also accepts `pointer: [x, y]` in normalized window 
 
 ## First production and saves
 
+Run `node tools/mcp/first-batch.mjs 0` from an empty valley. Repeat with layout 1 or 2 and optionally `--small`. This mines 13 copper, 4 tin, 3 iron and 6 coal, checks repeated and paused loads, runs parallel hearths, mixes and casts 16 bronze, retrofits a boiler and verifies the Industry chapter after collecting both ingots. Inspect the batch costs and remaining ore in the private frames.
+
 Run `node tools/mcp/guide.mjs` to start with an empty pack, follow the field guide to supplies, craft a pick and place a workbench. The scenario also checks switching between Follow steps and a manual pin, panel focus, depleted nodes, station tracking and restoring a save. Compare the private captures listed in `guide.json` with their recorded costs and targets.
 
 Add `--small` to assert 800×500 PNG dimensions or `--default-graphics` to check the normal rendering preset. The small-window option sets `SOLFALL_MCP_SMALL=1` for the development client only.

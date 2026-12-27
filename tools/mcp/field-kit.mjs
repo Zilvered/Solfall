@@ -40,7 +40,7 @@ export function controls({ step, state }) {
   return { press, aim, trip, take };
 }
 
-async function start(game, layout, batch) {
+async function start(game, layout, batch, spares = batch) {
   const { press, aim, take } = controls(game);
   const s = await game.step(30);
   assert.equal(s.frame, 30, 'Start the field kit in a fresh game');
@@ -61,12 +61,24 @@ async function start(game, layout, batch) {
   }
   await press('Tab');
   await take('Stone pick', 1, '1');
-  if (batch) {
+  if (spares) {
     await take('Hammer', 1, '2');
     await take('Stone pick', 2, '1');
   }
   await press('Escape');
   return s.copper;
+}
+
+// Mine the proposed first steam bill one unit at a time with one stone pick.
+export async function stockOpening(game, layout) {
+  const { press, trip, take } = controls(game);
+  const copper = await start(game, layout, true, false);
+  const seams = { 'Copper ore': copper, ...routes[layout] };
+  for (const [item, count] of [['Copper ore', 13], ['Tin ore', 4], ['Iron ore', 3], ['Coal', 6]]) {
+    await trip(...seams[item]);
+    for (let n = 1; n <= count; n++) await take(item, n, 'C');
+  }
+  return press('R');
 }
 
 // Leaves the live game at the terrace with the pack closed for follow-on tests.

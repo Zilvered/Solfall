@@ -306,7 +306,7 @@ impl Field {
             .map(|(k, v)| (k.name(), v))
             .collect();
         serde_json::json!({"items":items,"pack":self.pack.report(), "hud":interface::hotbar::report(self, layers),"wear":self.pack.layout.wear(self.pack.layout.hand()),"drops":self.drops,"swing":self.swing,"ticks":self.works.factory.ticks,
-            "objective":interface::objective(self), "workshop":self.workshop.report(&self.works,self.target), "message":self.message,"target":match self.target {Target::Resource(id)=>Some(id),_=>None}})
+            "objective":interface::objective(self), "workshop":self.workshop.report(self), "message":self.message,"target":match self.target {Target::Resource(id)=>Some(id),_=>None}})
     }
 }
 

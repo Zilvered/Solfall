@@ -11,6 +11,7 @@ mod scale;
 mod simulation;
 mod transport;
 mod validation;
+pub use actions::FUELS;
 pub use catalog::{Bill, Item, LinkKind, Recipe, StationKind, Study};
 pub use inventory::Inventory;
 pub use simulation::StationState;

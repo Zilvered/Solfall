@@ -77,6 +77,10 @@ Follow the heading and distance, then aim at the object for its controls. The co
 
 Gather at least 4 wood and 8 stone in addition to the pick materials. Mine the green copper seam and the dark coal seam. Press B, choose 1 for a workbench or 2 for a hearth, aim at clear ground and press E. After placement, aim at the actual station to see its controls and any missing materials.
 
+Before you double copper, aim at a hearth and select a recipe with **[ ]**. **G** loads the amount shown for the first steam line. For example, gather 13 copper ore and two coal. The first batch takes 12 ore and leaves one for the crusher. The preview counts stock already loaded in other hearths, finished ingots and remaining heat. It skips locked stacks and uses only as much as your supplies can support. **C** still loads in bulk and may select another recipe if you run out.
+
+Run tin in a second hearth while the copper smelts. Collect with **Z**. At the bench choose **Blend bronze** and press **G** to mix up to four batches for a short line. Select **Cast bronze** on a hearth to smelt the blend. After the boiler and crusher are connected, use **G** on **Crush copper** to load one ore. Collect the pair, choose **Smelt crushed copper** at a hearth, press **G** and collect both ingots.
+
 | Context | Controls |
 | --- | --- |
 | Equipment preview | B to start, 1–9 for shortcuts, [ and ] for all 16 types, F to rotate, right-click or E to place, Shift+E to place and repeat, Escape to cancel |

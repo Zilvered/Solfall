@@ -22,6 +22,10 @@ impl Inventory {
     pub fn get(&self, item: Item) -> u32 {
         self.0.get(&item).map_or(0, |v| v.count)
     }
+    /// Finished copper from the crusher trial, even after a recipe change.
+    pub fn has_trial_ingot(&self) -> bool {
+        matches!(self.mark(Item::Copper), Some(Pair(_)))
+    }
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }

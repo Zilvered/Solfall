@@ -509,21 +509,24 @@ impl Pack {
         Ok(())
     }
 
-    fn spent(&mut self, item: Item, amount: u32) {
-        let Some(from) = self.source.take() else {
-            // Keep locked stacks intact on a bulk load, even when the other
-            // stack is equipped. The ledger has already accepted the transfer.
-            let mut left = amount;
-            for slot in (0..self.layout.pages() * PAGE_SIZE).chain(layout::BAR..=layout::OFF) {
-                if !self.layout.locked(slot) && self.layout.stock(slot) == Some(item) {
-                    let n = self.layout.count(slot).min(left);
-                    self.layout.remove(slot, n);
-                    left -= n;
-                    if left == 0 {
-                        break;
-                    }
+    // Keep locked stacks intact on a bulk load, even when the other
+    // stack is equipped. The ledger has already accepted the transfer.
+    pub(in crate::shift) fn spent_unlocked(&mut self, item: Item, mut left: u32) {
+        for slot in (0..self.layout.pages() * PAGE_SIZE).chain(layout::BAR..=layout::OFF) {
+            if !self.layout.locked(slot) && self.layout.stock(slot) == Some(item) {
+                let n = self.layout.count(slot).min(left);
+                self.layout.remove(slot, n);
+                left -= n;
+                if left == 0 {
+                    break;
                 }
             }
+        }
+    }
+
+    fn spent(&mut self, item: Item, amount: u32) {
+        let Some(from) = self.source.take() else {
+            self.spent_unlocked(item, amount);
             return;
         };
         if self.layout.stock(from) != Some(item) {
