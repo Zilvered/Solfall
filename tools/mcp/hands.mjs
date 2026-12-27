@@ -73,6 +73,7 @@ await withGame(async game => {
   const off = await press('F');
   assert.equal(off.field.pack.offhand,'Stone pick');
   assert.equal(off.field.pack.held,null);
+  await capture();
   assert.equal((await press('G')).field.items['Copper ore'],2);
   await press('F');
   const dropped = await press('Q');
@@ -114,12 +115,14 @@ await withGame(async game => {
   await aim(-5.68,1,-6.8);
   assert.equal((await press('G')).field.items.Resin,undefined);
   await press('2');
+  await capture();
   await take('Resin',12);
   await press('R');
   await step(75,['Shift','D']);
   await aim(12.72,0.12,-4.5);
   assert.equal((await press('G')).field.items.Clay,undefined);
   await press('3');
+  await capture();
   await take('Clay',64);
   console.log('Held mining, switch cancellation, offhand, drop/reload, clicks, axe and shovel passed.');
 }, {layout:0});

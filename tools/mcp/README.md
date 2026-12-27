@@ -48,7 +48,7 @@ For a valley check, run `node tools/mcp/valley.mjs 0` and repeat with 1 and 2. E
 
 Run `node tools/mcp/pack.mjs` to gather and craft, split and distribute stacks, test locks, hover swaps, matching collection, wheel transfers, the offhand, recipe search, favorites, pins and reload. Repeat with `$env:SOLFALL_MCP_SMALL = "1"` in PowerShell to check the minimum window.
 
-Run `node tools/mcp/hands.mjs` at the standard test size. Check first-person grip and contact, equipped tool requirements, middle-click selection without mining, changing slots while mining, drop recovery across reload, closing a panel over a seam and the saved footstep volume. This replay passes only settings to a second private launch. Hidden runs never open a sound device.
+Run `node tools/mcp/hands.mjs` at the standard test size. Inspect the pick in both hands, the forward point at impact and the sleeve on the axe and shovel. Check equipped tool requirements, middle-click selection without mining, changing slots while mining, drop recovery across reload, closing a panel over a seam and the saved footstep volume. This replay passes only settings to a second private launch. Hidden runs never open a sound device.
 
 Run `node tools/mcp/field-hud.mjs` and repeat with `--small` for the workshop HUD. Inspect the private screenshots for equipped stock, wear, recipe shortages, objective and F3 clearance. The replay mines through one pick, restores it with 128 uses, selects an empty hand and checks placement, panel and menu priority. It also switches from a workbench pin to Follow steps, loads a hearth, pauses and resumes smelting and checks the ingot counter after collection. Check the last three images for the rated output, progress, pause state and tracked direction.
 
