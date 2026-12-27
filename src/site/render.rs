@@ -16,22 +16,33 @@ impl Plugin for SitePlugin {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Tint {
+    Clear,
+    Warning,
+    Invalid,
+}
+
 #[derive(Resource, Default)]
 pub struct Ghost {
-    target: Option<(Piece, bool)>,
+    target: Option<(Piece, Tint)>,
     generation: u64,
 }
 
 impl Ghost {
-    pub fn show(&mut self, preview: &SitePreview) {
-        let valid = preview.result.is_ok();
+    pub fn show(&mut self, preview: &SitePreview, warning: bool) {
+        let tint = match (preview.result.is_ok(), warning) {
+            (false, _) => Tint::Invalid,
+            (true, true) => Tint::Warning,
+            (true, false) => Tint::Clear,
+        };
         self.generation = preview.generation;
         if !self
             .target
             .as_ref()
-            .is_some_and(|(p, ok)| *p == preview.piece && *ok == valid)
+            .is_some_and(|(p, old)| *p == preview.piece && *old == tint)
         {
-            self.target = Some((preview.piece.clone(), valid));
+            self.target = Some((preview.piece.clone(), tint));
         }
     }
 
@@ -45,6 +56,7 @@ struct Palette {
     solid: Handle<StandardMaterial>,
     glass: Handle<StandardMaterial>,
     valid: Handle<StandardMaterial>,
+    warning: Handle<StandardMaterial>,
     invalid: Handle<StandardMaterial>,
 }
 
@@ -55,6 +67,10 @@ impl FromWorld for Palette {
             solid: assets.add(solid_material()),
             glass: assets.add(glass_material()),
             valid: assets.add(ghost_material(true)),
+            warning: assets.add(StandardMaterial {
+                base_color: Color::srgba(1., 0.68, 0.12, 0.56),
+                ..ghost_material(true)
+            }),
             invalid: assets.add(ghost_material(false)),
         }
     }
@@ -80,7 +96,7 @@ struct Cache {
     chunks: BTreeMap<Chunk, Vec<Entity>>,
     labels: u64,
     lettering: Option<Entity>,
-    ghost: Option<(Entity, Piece, bool)>,
+    ghost: Option<(Entity, Piece, Tint)>,
 }
 
 #[derive(SystemParam)]
@@ -141,26 +157,26 @@ impl Painter<'_, '_> {
         cache.labels = site.changes.labels;
     }
 
-    fn preview(&mut self, cache: &mut Cache, target: Option<&(Piece, bool)>) {
-        let Some((piece, valid)) = target else {
+    fn preview(&mut self, cache: &mut Cache, target: Option<&(Piece, Tint)>) {
+        let Some((piece, state)) = target else {
             if let Some((entity, ..)) = cache.ghost.take() {
                 self.commands.entity(entity).try_despawn();
             }
             return;
         };
-        let tint = if *valid {
-            &self.palette.valid
-        } else {
-            &self.palette.invalid
+        let tint = match state {
+            Tint::Clear => &self.palette.valid,
+            Tint::Warning => &self.palette.warning,
+            Tint::Invalid => &self.palette.invalid,
         };
-        if let Some((entity, old, old_valid)) = &mut cache.ghost
+        if let Some((entity, old, previous)) = &mut cache.ghost
             && old == piece
         {
-            if *old_valid != *valid {
+            if *previous != *state {
                 self.commands
                     .entity(*entity)
                     .insert(MeshMaterial3d(tint.clone()));
-                *old_valid = *valid;
+                *previous = *state;
             }
             return;
         }
@@ -168,7 +184,7 @@ impl Painter<'_, '_> {
             self.commands.entity(entity).try_despawn();
         }
         let entity = self.spawn(Layer::Preview, piece.ghost(), tint.clone());
-        cache.ghost = Some((entity, piece.clone(), *valid));
+        cache.ghost = Some((entity, piece.clone(), *state));
     }
 }
 

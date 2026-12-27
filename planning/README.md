@@ -54,6 +54,8 @@ The [opening route](../README.md#field-guide) now follows missing materials, too
 
 ## Primitive Industry opening
 
+The [workshop vent check](../tools/mcp/README.md#workshop-vents) covers a low ceiling, a crusher exhaust behind a railing and a reload during a stalled batch. In a playtest, check whether the amber preview and station message help the player find the obstruction, clear it and finish the batch.
+
 [Decision 022](decisions.md) applies from the first gathering trip. The player starts empty, makes tools and builds a workshop without personal upkeep. Water still feeds the boiler. See [controls and older saves](../README.md#saving-a-shift).
 
 - [x] Remove eating, hunger penalties and food items from play. Keep tool wear and finite seams.

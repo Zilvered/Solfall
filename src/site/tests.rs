@@ -253,7 +253,7 @@ fn preview_only_swaps_material_when_validity_changes_and_expires_on_load() {
         .world()
         .resource::<Site>()
         .preview(&factory, p, flat, FEET, |_| true);
-    app.world_mut().resource_mut::<Ghost>().show(&valid);
+    app.world_mut().resource_mut::<Ghost>().show(&valid, false);
     app.update();
     let entity = layer(&mut app, Layer::Preview).unwrap();
     let mesh = app.world().get::<Mesh3d>(entity).unwrap().0.id();
@@ -265,15 +265,21 @@ fn preview_only_swaps_material_when_validity_changes_and_expires_on_load() {
             .id()
     };
     let before = tint(&app);
-    app.world_mut().resource_mut::<Ghost>().show(&invalid);
+    app.world_mut().resource_mut::<Ghost>().show(&valid, true);
     app.update();
+    let warning = tint(&app);
+    assert_ne!(warning, before);
+    assert_eq!(app.world().get::<Mesh3d>(entity).unwrap().0.id(), mesh);
+    app.world_mut().resource_mut::<Ghost>().show(&invalid, true);
+    app.update();
+    assert_ne!(warning, tint(&app));
     assert_eq!(layer(&mut app, Layer::Preview), Some(entity));
     assert_eq!(app.world().get::<Mesh3d>(entity).unwrap().0.id(), mesh);
     assert_ne!(before, tint(&app));
     app.world_mut().resource_mut::<Ghost>().clear();
     app.update();
     assert_eq!(layer(&mut app, Layer::Preview), None);
-    app.world_mut().resource_mut::<Ghost>().show(&valid);
+    app.world_mut().resource_mut::<Ghost>().show(&valid, false);
     app.insert_resource(Site::default());
     app.update();
     assert_eq!(layer(&mut app, Layer::Preview), None);

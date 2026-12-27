@@ -67,6 +67,29 @@ pub fn hitbox(kind: StationKind, base: Vec3, turns: u8) -> crate::motion::Block 
     crate::motion::Block::new(base + Vec3::Y * s.y * 0.5, extent)
 }
 
+/// The opening workshop has upright flues and one low rear exhaust.
+/// Keep these spaces separate from collision so the player can cover
+/// a vent, see the problem, and correct it without losing the batch.
+pub(crate) fn exhaust(kind: StationKind, base: Vec3, turns: u8) -> Option<crate::motion::Block> {
+    use crate::motion::Block;
+    use StationKind::*;
+    match kind {
+        Hearth | Boiler | FirebrickFurnace => Some(Block::new(
+            base + Vec3::Y * (size(kind).y + 0.5),
+            Vec3::new(0.44, 1., 0.44),
+        )),
+        Crusher => {
+            let back = rotation(turns) * Vec3::NEG_Z;
+            let span = Vec3::new(0.56, 0.34, 0.22);
+            Some(Block::new(
+                base + Vec3::Y * 0.94 + back * 1.03,
+                if turns % 2 == 1 { span.zyx() } else { span },
+            ))
+        }
+        _ => None,
+    }
+}
+
 /// Shared by the renderer and placement clearance checks.
 pub fn endpoints(a: Preview, b: Preview, kind: LinkKind) -> (Vec3, Vec3) {
     let dir = (b.base - a.base).with_y(0.).normalize_or_zero();
@@ -208,6 +231,10 @@ impl Plant {
 
     pub fn preview(&mut self, candidate: Option<Preview>) {
         self.candidate = candidate.filter(|p| p.base.is_finite());
+    }
+
+    pub(crate) fn candidate(&self) -> Option<Preview> {
+        self.candidate
     }
 
     /// World-space connection points. For belts the point lies on the deck.

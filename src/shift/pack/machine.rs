@@ -62,7 +62,10 @@ impl Snapshot {
             return None;
         };
         let (output, batch) = recipe.output();
-        let (state, status) = factory.status_detail(id);
+        let (state, mut status) = factory.status_detail(id);
+        if state == StationState::VentBlocked {
+            status = crate::shift::vents::fix(station.kind).into();
+        }
         let progress = station.fraction();
         let seconds = recipe.seconds();
         let input_count = station.input.get(input);

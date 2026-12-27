@@ -34,6 +34,7 @@ pub(super) struct Workshop {
     study: usize,
     stock: usize,
     note: String,
+    pub(super) vent_warning: Option<&'static str>,
 }
 
 fn cycle(i: usize, count: usize, backwards: bool) -> usize {
@@ -273,6 +274,7 @@ impl Workshop {
             })
             .collect::<Vec<_>>();
         json!({"target": if let Target::Station(id)=target {Some(id)} else {None},
+            "ventWarning":self.vent_warning,
             "building":self.placing.then(|| self.selected().name()),"source":self.source,
             "turns":self.turns,"copy":self.copied.map(|s|s.id),
             "previewJob":self.copied.and_then(|s| s.recipe).map(Recipe::name),
@@ -296,6 +298,7 @@ impl Field {
         w.connected = false;
         w.meter = default();
         w.note.clear();
+        w.vent_warning = None;
         if active {
             if self.tool_error {
                 self.message.clear();
@@ -360,9 +363,19 @@ impl Field {
             });
             if let Some(p) = point {
                 self.build_station(keys, p, valley, area, plant);
+                if keys.just_pressed(KeyE) && self.update_vents(buildings) {
+                    self.works.sync(plant);
+                }
             } else {
                 plant.preview(None);
                 self.note("Aim at the ground or a deck".into());
+            }
+            let warning = plant
+                .candidate()
+                .and_then(|p| super::vents::placement(p, buildings));
+            if self.workshop.vent_warning != warning {
+                self.workshop.vent_warning = warning;
+                self.revision += 1;
             }
             return true;
         }

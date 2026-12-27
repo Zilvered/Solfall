@@ -213,7 +213,7 @@ struct Live<'w> {
 impl Live<'_> {
     fn restore(
         &mut self,
-        snapshot: Snapshot,
+        mut snapshot: Snapshot,
         report: &mut Report,
         files: &mut Files,
     ) -> Result<String, String> {
@@ -244,6 +244,7 @@ impl Live<'_> {
         if let Some(view) = self.console.as_mut() {
             view.close();
         }
+        super::vents::refresh(&mut snapshot.works, self.site.buildings());
         snapshot.works.sync(&mut self.plant);
         let mut layout = snapshot.pack;
         layout.reconcile(&snapshot.works.factory.inventory);
