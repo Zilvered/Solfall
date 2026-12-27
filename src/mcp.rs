@@ -346,7 +346,7 @@ fn request(
         "frame": d.frame, "busy": busy, "shots": d.shots,
         "feet": p.motion.feet.to_array(), "grounded": p.motion.grounded,
         "yaw": p.yaw.to_degrees(), "pitch": p.pitch.to_degrees(), "speed": s.speed,
-        "paused": s.paused, "footsteps":s.footsteps, "smooth": s.smooth, "debug": s.debug, "lane": s.lane_seconds
+        "paused": s.paused, "footsteps":s.footsteps, "tutorial":s.tutorial, "smooth": s.smooth, "debug": s.debug, "lane": s.lane_seconds
     }))
 }
 

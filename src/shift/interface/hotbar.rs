@@ -225,6 +225,8 @@ pub(in crate::shift) fn report(
     });
     serde_json::json!({
         "visible": shown(Group::Hud), "packVisible": shown(Group::Pack), "slots": slots,
+        "objectiveVisible": shown(Group::Hud) && shown(Group::Objective),
+        "tipVisible": shown(Group::Hud) && shown(Group::Tip),
         "pinned": field.pack.layout.pinned.map(Recipe::name)
     })
 }

@@ -33,6 +33,7 @@ pub enum Readout {
     Fov,
     Sensitivity,
     Footsteps,
+    Tutorial,
     Telemetry,
 }
 
@@ -41,6 +42,7 @@ pub enum Action {
     Play,
     Restart,
     Quit,
+    Tutorial,
     Fov(f32),
     Sensitivity(f32),
 }
@@ -531,6 +533,20 @@ pub fn setup(
                     "Workshop Yard"
                 };
                 menu(panel, &f, &mut images, site);
+                if valley.is_some() {
+                    panel
+                        .spawn(Action::Tutorial.button(at(38., 733., 508., 39.)))
+                        .with_children(|row| {
+                            row.spawn(at(12., 0., 350., 39.)).with_child(f.label(
+                                "Workshop tutorial",
+                                21.,
+                                false,
+                                IVORY,
+                            ));
+                            row.spawn(centered(420., 0., 88., 39.))
+                                .with_child((Readout::Tutorial, f.label("", 21., true, GOLD)));
+                        });
+                }
             });
         });
     commands.insert_resource(f);
@@ -542,11 +558,12 @@ pub struct FootstepSlider;
 #[derive(Component)]
 pub struct FootstepFill;
 
-pub fn load_footsteps(panel: Res<crate::graphics::Panel>, mut session: ResMut<Session>) {
+pub fn load_pause_settings(panel: Res<crate::graphics::Panel>, mut session: ResMut<Session>) {
     if let Some(path) = &panel.root
-        && let Ok(level) = solfall::preferences::video::footsteps(path)
+        && let Ok(settings) = solfall::preferences::video::pause_settings(path)
     {
-        session.footsteps = level;
+        session.footsteps = settings.footstep_volume;
+        session.tutorial = settings.tutorial;
     }
 }
 
@@ -600,6 +617,15 @@ pub fn buttons(
             Action::Quit => {
                 exit.write(AppExit::Success);
             }
+            Action::Tutorial => {
+                session.tutorial = !session.tutorial;
+                if let Some(path) = panel.as_ref().and_then(|p| p.root.as_ref())
+                    && let Err(error) =
+                        solfall::preferences::video::save_tutorial(path, session.tutorial)
+                {
+                    warn!("Could not save tutorial preference: {error}");
+                }
+            }
             Action::Fov(step) => session.fov = (session.fov + step).clamp(50., 95.),
             Action::Sensitivity(step) => {
                 session.sensitivity = (session.sensitivity + step).clamp(0.03, 0.40);
@@ -610,7 +636,7 @@ pub fn buttons(
 
 #[derive(Default)]
 pub struct HudCache {
-    camera: Option<(f32, f32, f32)>,
+    controls: Option<(f32, f32, f32, bool)>,
     next_sample: Option<f64>,
 }
 
@@ -659,16 +685,22 @@ pub fn refresh(
     } else if sample {
         cache.next_sample = Some(now + 0.1);
     }
-    let camera = (session.fov, session.sensitivity, session.footsteps);
-    let changed = session.paused && cache.camera != Some(camera);
+    let controls = (
+        session.fov,
+        session.sensitivity,
+        session.footsteps,
+        session.tutorial,
+    );
+    let changed = session.paused && cache.controls != Some(controls);
     if !sample && !changed {
         return;
     }
     if changed {
-        cache.camera = Some(camera);
+        cache.controls = Some(controls);
     }
     for (field, mut text) in &mut readouts {
         let value = match field {
+            Readout::Tutorial if changed => if session.tutorial { "On" } else { "Off" }.into(),
             Readout::Footsteps if changed && session.footsteps == 0. => "Muted".into(),
             Readout::Footsteps if changed => format!("{:.0}%", session.footsteps * 100.),
             Readout::Fov if changed => format!("{:.0}°", session.fov),

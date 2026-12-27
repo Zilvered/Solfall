@@ -107,7 +107,8 @@ await withGame(async game => {
   assert.equal(page(await press('Home'), 0).preview.name, 'Fallen branch');
   const follow = screen(await press('T'));
   assert.match(follow.guide.following, /wood/);
-  bearing(follow, 'Fallen branch');
+  assert.ok(!follow.guide.visible && !follow.guide.tracked);
+  assert.equal(follow.guide.route, null);
   page(await press('J'), 0);
 
   // Pin an actual log and approach it. Opening the guide must gate camera, reset,
@@ -151,10 +152,12 @@ await withGame(async game => {
   assert.equal(objective(missing, 0, pick).preview.name, 'Fiber');
   await shot('missing-fiber', missing);
   const guided = screen(await press('T'));
-  const fiber = bearing(guided, 'Fiber').position;
+  assert.equal(guided.guide.route, null);
+  assert.match(guided.guide.following, /fiber/i);
+  const fiber = missing.guide.preview.position;
   await shot('toward-fiber', await game.state());
   await step(35, ['W']);
-  await sight('Fiber', fiber);
+  assert.ok(screen(await aim(...fiber)).field.target !== null);
   const supplied = await take('Fiber', 16);
   assert.equal(supplied.guide.route, null);
   assert.match(supplied.guide.following, /Craft your stone pick/);
