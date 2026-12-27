@@ -2,6 +2,68 @@ use super::*;
 use LinkKind::*;
 use StationKind::*;
 use inventory::Proof;
+use std::cell::OnceCell;
+use std::collections::HashMap;
+
+// A receiver accepts one non-belt utility. Links are public and can change
+// order between ticks, so keep their positions only until this tick ends.
+pub(super) enum Supplies {
+    Scan,
+    Indexed(OnceCell<Inlets>),
+}
+
+pub(super) struct Inlets {
+    slots: Vec<Option<usize>>,
+    sparse: HashMap<Id, usize>,
+}
+
+impl Inlets {
+    fn new(links: &[Link]) -> Self {
+        // Bound allocation by the live network, even after years of removing
+        // and replacing stations. High station IDs use the sparse table.
+        let mut slots = vec![None; links.len() * 2];
+        let mut sparse = HashMap::new();
+        for (i, link) in links.iter().enumerate() {
+            if link.kind != Belt {
+                if let Some(slot) = slots.get_mut(link.to as usize) {
+                    slot.get_or_insert(i);
+                } else {
+                    sparse.entry(link.to).or_insert(i);
+                }
+            }
+        }
+        Self { slots, sparse }
+    }
+
+    fn get(&self, id: Id) -> Option<usize> {
+        match self.slots.get(id as usize) {
+            Some(&slot) => slot,
+            None => self.sparse.get(&id).copied(),
+        }
+    }
+}
+
+impl Supplies {
+    pub(super) fn for_tick(links: &[Link]) -> Self {
+        if links.len() < 160 {
+            Self::Scan
+        } else {
+            // Idle factories may never need a lookup.
+            Self::Indexed(OnceCell::new())
+        }
+    }
+
+    pub(super) fn inlet(&self, links: &[Link], to: Id, kind: LinkKind) -> Option<usize> {
+        match self {
+            Self::Scan => links.iter().position(|l| l.to == to && l.kind == kind),
+            Self::Indexed(inputs) => inputs
+                .get_or_init(|| Inlets::new(links))
+                .get(to)
+                .filter(|&i| links[i].kind == kind),
+        }
+    }
+}
+
 pub(super) const SPACING: u64 = HZ as u64 * 2;
 pub(super) const TRAVEL: u64 = HZ as u64 / 2;
 pub(super) fn next_key(cursor: Id, id: Id) -> (bool, Id) {
@@ -143,17 +205,8 @@ impl Factory {
         }
         load.drain_to(&mut self.inventory, &mut self.progress)
     }
-    pub(super) fn source(&self, id: Id, kind: LinkKind) -> Option<Id> {
-        self.links
-            .iter()
-            .find_map(|e| ((e.to, e.kind) == (id, kind)).then_some(e.from))
-    }
-    pub(super) fn meter(&mut self, to: Id, kind: LinkKind) {
-        let edge = self
-            .links
-            .iter_mut()
-            .find(|e| (e.to, e.kind) == (to, kind))
-            .expect("routed supply");
+    pub(super) fn meter(&mut self, slot: usize) {
+        let edge = &mut self.links[slot];
         edge.transfers += 1;
         edge.last_tick = self.ticks;
     }

@@ -3,7 +3,7 @@ use LinkKind::{Power, Steam, Water};
 use StationKind::*;
 use StationState::*;
 use inventory::Proof;
-use transport::next_key;
+use transport::{Supplies, next_key};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum StationState {
     Removed,
@@ -23,10 +23,18 @@ fn message(state: StationState, text: &str) -> Message {
     (state, text.into())
 }
 
+// Retain the selected link positions through dispatch so only paid
+// routes are metered, with no second search for a turbine or its boiler.
+struct Motor {
+    power: usize,
+    steam: usize,
+}
+
 #[derive(Default)]
 struct Load {
-    motors: Vec<Id>,
-    tools: Vec<(Id, u32)>,
+    intake: Option<usize>,
+    motors: Vec<Motor>,
+    tools: Vec<(usize, u32)>,
     total: u32,
 }
 
@@ -139,6 +147,9 @@ impl Station {
 
 impl Factory {
     pub fn tick(&mut self) {
+        self.tick_with(Supplies::for_tick(&self.links))
+    }
+    pub(super) fn tick_with(&mut self, supplies: Supplies) {
         self.ticks += 1;
         for m in self.stations.values_mut() {
             m.running = false
@@ -153,26 +164,40 @@ impl Factory {
             match m.kind {
                 Hearth | FirebrickFurnace | ResearchBench => local.push(id),
                 Boiler => {
-                    groups.entry(id).or_default();
+                    let intake = if m.water < 4 * LITRE {
+                        supplies.inlet(&self.links, id, Water)
+                    } else {
+                        None
+                    };
+                    // Consumers create their own entry in either station order.
+                    // Hot idle boilers still wake for refills and dry resets.
+                    if intake.is_some() || !m.hot() || m.dry() {
+                        groups.entry(id).or_default().intake = intake;
+                    }
                 }
                 _ if m.steam_rate() > 0 => {
-                    if let Some(b) = self.source(id, Steam) {
-                        let jobs = groups.entry(b).or_default();
+                    if let Some(steam) = supplies.inlet(&self.links, id, Steam) {
+                        let jobs = groups.entry(self.links[steam].from).or_default();
                         let q = m.demand();
                         jobs.total += q;
-                        jobs.tools.push((id, q))
+                        jobs.tools.push((steam, q))
                     }
                 }
                 _ if m.kind.can_receive(Power) => {
-                    let Some(t) = self.source(id, Power) else {
+                    let Some(power) = supplies.inlet(&self.links, id, Power) else {
                         continue;
                     };
+                    let t = self.links[power].from;
                     let turbine = &self.stations[&t];
                     if !turbine.paused
                         && !turbine.blocked_vent
-                        && let Some(b) = self.source(t, Steam)
+                        && let Some(steam) = supplies.inlet(&self.links, t, Steam)
                     {
-                        groups.entry(b).or_default().motors.push(id)
+                        groups
+                            .entry(self.links[steam].from)
+                            .or_default()
+                            .motors
+                            .push(Motor { power, steam })
                     }
                 }
                 _ => {}
@@ -190,14 +215,14 @@ impl Factory {
         if boiler.stop(&self.progress, false).is_some() {
             return;
         }
-        if boiler.water < 4 * LITRE
-            && let Some(src) = self.source(id, Water)
-            && !self.stations[&src].paused
+        if let Some(water) = jobs.intake
+            && !self.stations[&self.links[water].from].paused
         {
+            let src = self.links[water].from;
             let level = (boiler.water + 10).min(LITRE * 4);
             self.stations.get_mut(&id).unwrap().water = level;
             self.stations.get_mut(&src).unwrap().activity();
-            self.meter(id, Water);
+            self.meter(water);
             self.progress.shore_water = true
         }
         let b = self.stations.get_mut(&id).unwrap();
@@ -227,19 +252,23 @@ impl Factory {
             return;
         }
         if t.electric {
-            let job = jobs
+            let route = jobs
                 .motors
                 .into_iter()
-                .min_by_key(|&i| (Some(i) != t.current, next_key(t.last_electric, i)))
+                .min_by_key(|route| {
+                    let id = self.links[route.power].to;
+                    (Some(id) != t.current, next_key(t.last_electric, id))
+                })
                 .unwrap();
-            let generator = self.source(job, Power).unwrap();
+            let job = self.links[route.power].to;
+            let generator = self.links[route.power].from;
             let g = self.stations.get_mut(&generator).unwrap();
             g.steam_used += 10;
             g.activity();
             g.power_used += 32;
             self.stations.get_mut(&job).unwrap().power_used += 32;
-            self.meter(generator, Steam);
-            self.meter(job, Power);
+            self.meter(route.steam);
+            self.meter(route.power);
             self.advance(job, 1);
             t.current = (self.stations[&job].work != 0).then_some(job);
             t.last_electric = job;
@@ -249,14 +278,15 @@ impl Factory {
                 remainder = t.rounding_phase % jobs.total;
                 t.rounding_phase = (10 + remainder) % jobs.total
             }
-            for (job, mut share) in jobs.tools {
+            for (steam, mut share) in jobs.tools {
                 if jobs.total > 10 {
                     remainder += share * 10;
                     share = remainder / jobs.total;
                     remainder %= jobs.total;
                 }
                 if share != 0 {
-                    self.meter(job, Steam);
+                    let job = self.links[steam].to;
+                    self.meter(steam);
                     self.stations.get_mut(&job).unwrap().steam_used += share as u64;
                     self.advance(job, share)
                 }
@@ -375,10 +405,10 @@ impl Factory {
             let Some(service) = [Power, Steam].into_iter().find(|&s| k.can_receive(s)) else {
                 break;
             };
-            let Some(src) = self.source(upstream.id, service) else {
+            let Some(inlet) = Supplies::Scan.inlet(&self.links, upstream.id, service) else {
                 show!(NeedsService, "{} needs {}", k.name(), service.name())
             };
-            upstream = &self.stations[&src];
+            upstream = &self.stations[&self.links[inlet].from];
         }
         match m.kind {
             Workbench => show!(Ready, "Ready for hand crafting"),
