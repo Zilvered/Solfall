@@ -90,7 +90,12 @@ await withGame(async game => {
   assert.equal(closed.field.wear,2);
   await step(2);
   assert.ok((await press('Escape')).paused);
-  await mouse({left:true},[0.154,0.834]);
+  // Standard pause layout in 1600 x 900 design units. Aim inside the left
+  // end of the track so rounding the pointer to a pixel still reaches mute.
+  const volume = x => mouse({left:true},[(40 + 189 + x) / 1600, 0.85]);
+  await volume(269 / 2);
+  assert.ok(Math.abs((await step(3)).footsteps - 0.5) < 0.011);
+  await volume(4);
   assert.equal((await step(3)).footsteps,0);
   settingsFrom=join(game.cwd,'saves','settings.sav');
   await capture();
