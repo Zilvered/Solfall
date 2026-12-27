@@ -2,6 +2,35 @@
 
 **Approved endpoint.** Finish the first paid Early Access build on Earth at automated low voltage (LV), before petroleum and medium voltage (MV). The detailed content below remains a proposal. Working chapter title **The First Shift**. This is a product scope, separate from the long campaign's chapter numbering. All timings, quantities and performance thresholds are playtest targets.
 
+## Weekly release plan
+
+Target **Thursday, January 28, 2027** for the free Steam demo and **Thursday, February 25, 2027** for paid Early Access. These internal targets assume steady development, available testers and prompt Steam review. Use this calendar through February in place of the [original solo planning estimates](solo-scope.md#time-budget-to-test-against-actual-progress). Review the evidence every Friday and carry any unresolved release blocker into the next week.
+
+### January demo
+
+The demo ends at the first electrically pressed steel plate. Aim for 90–150 minutes for a new player. Let players keep building and explain whether their saves will carry over before they start.
+
+| Week | Work | Check before moving on |
+| --- | --- | --- |
+| Dec 28–Jan 3 | Playtest the combined opening changes and integrate the fixes that pass. Recruit two initial testers and line up low-end and reference PCs. Owner confirms [branding](#branding-checkpoint), starts Steamworks onboarding and pays the app fee if still due. | Both testers try the opening without coaching. Record time to steam, the first confusing step and recovery from a wrong recipe or blocked vent. Confirm Steam account status and earliest release date. |
+| Jan 4–10 | Fix opening problems. Polish water, fuel, research, wire and the first powered press. Set up the demo app, separate save locations and the Windows package. Prepare store art, gameplay footage, Early Access answers and the [media plan](media-launch.md). | Complete a fresh run through the plate. Submit the base store page for review by Jan 8. |
+| Jan 11–17 | Finish the demo stopping point, new game and continue flow, settings, readable controls and recovery prompts. Check a clean Windows install and compare the workshop on both PCs. | Both testers reach the plate across sessions and reload their workshops. Submit the demo build and any separate demo page for review by Jan 15. |
+| Jan 18–24 | Publish the approved Coming Soon page, aiming for Jan 20. Address review feedback, fix crashes and confusing steps, and retest the packaged demo through Steam. | Verify download, launch, save, restart, first plate and the wishlist link. Confirm approvals and document known limitations. |
+| Jan 25–31 | Freeze the demo on Jan 25. Repeat the opening and plate checks, then release on **Jan 28** if ready. Monitor feedback and keep the previous working build available. | Triage crashes, lost progress and stalled players first. Recruit five fresh players for the full chapter and schedule follow-up sessions. |
+
+### February Early Access
+
+| Week | Work | Check before moving on |
+| --- | --- | --- |
+| Feb 1–7 | Apply demo feedback. Run copper and iron simultaneously from drills through belts to the assembler and bench. Repeat with shared and separate utility networks across every shipping layout. | Leave the workshop during production. Verify six qualifying coils, reload at five deliveries, read the solar trace and reopen the completed world. Check for missing or duplicated goods. |
+| Feb 8–14 | Have the five testers play the full chapter. Test a two-hour session, interrupted saves, backup recovery and the [hardware checks](#release-gates-and-cut-order). Finalize pricing, minimum specs, store claims and the trailer. | Aim for four of five to reach steam and diagnose a fault, and three to finish unaided. Submit the complete paid build for review by Feb 12. |
+| Feb 15–21 | Resolve tester and Valve feedback. Freeze features. Retest both production lines, the 50-machine stress case, clean installs and upgrades from earlier saves. Rehearse rollback on a private branch. | Check every [release gate](#release-gates-and-cut-order). Confirm approvals, pricing, the Steam release window and a tested recovery build. |
+| Feb 22–28 | Make the launch decision Feb 22. Verify the final Steam download on a clean PC, publish known issues and support instructions, then launch **Feb 25** if ready. | Monitor the first 72 hours. Prioritize startup, save integrity and progression bugs. Retest fixes against existing factories before publishing them. |
+
+**Steam timing.** Check the live dashboard before announcing dates. Valve lists a 21-day wait after paying the fee for initial titles and at least two weeks with a public Coming Soon page. Account verification can take longer. Allow time for review and resubmission. See [onboarding](https://partner.steamgames.com/doc/gettingstarted/onboarding), [demo setup](https://partner.steamgames.com/doc/store/application/demos) and [build review](https://partner.steamgames.com/doc/store/review_process).
+
+**If a date slips**, follow the [cut order](#release-gates-and-cut-order). Keep the demo available while fixing the full chapter. Delay paid launch for unreliable saves, broken automation, failed hardware checks or missing Steam approval. Keep petroleum, higher voltages and additional worlds for later.
+
 ## What the player gets
 
 Start empty in a new low-poly river valley. Build a personal workshop, double your first copper, harness steam, press your first steel plate electrically and leave two lines running while you go outside. Your factory eventually makes the parts for an instrument that records something unusual about the Sun. The same save remains open for building, improving and exploring. This chapter has a conclusion. The escape from Sol stays at the end of the larger campaign.
