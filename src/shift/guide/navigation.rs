@@ -23,7 +23,16 @@ pub(super) fn locate(
         Destination::Resource(item) => {
             // Invert the same raw-item mapping used by hand gathering and drills.
             let kind = valley.nodes().iter().find(|n| n.kind.item() == item)?.kind;
-            let node = valley.nearest(kind, feet)?;
+            // A nearby tree or outcrop can be unusable before the first tool.
+            let node = if matches!(item, Item::Wood | Item::Stone) {
+                valley
+                    .nearest_matching(kind, feet, |n| {
+                        matches!(field.method(n), Method::Gather | Method::Mine)
+                    })
+                    .or_else(|| valley.nearest(kind, feet))?
+            } else {
+                valley.nearest(kind, feet)?
+            };
             let name = match item {
                 Item::Stone if field.method(node) == Method::Gather => "Loose stone",
                 Item::Stone => "Stone outcrop",

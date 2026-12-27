@@ -170,8 +170,15 @@ fn setup(mut commands: Commands, fonts: Res<Fonts>) {
                 panel.spawn((rect([0., 668., WIDTH, 80.]), BackgroundColor(DARK)));
                 cell(
                     panel,
-                    [26., 680., 695., 56.],
+                    [26., 680., 430., 56.],
                     (Label::Pin, fonts.label("", 22., true, PALE)),
+                );
+                button(
+                    panel,
+                    &fonts,
+                    [465., 681., 253., 54.],
+                    Choice::Follow,
+                    "T    Follow steps",
                 );
                 button(
                     panel,
@@ -344,7 +351,8 @@ fn enabled(guide: &Guide, choice: Choice) -> bool {
             .get(guide.selected)
             .is_some_and(|e| e.targets.len() > 1),
         Choice::Track => guide.preview.is_some() && guide.destination().is_some(),
-        Choice::Clear => guide.pin.is_some(),
+        Choice::Follow => !guide.industry_unlocked,
+        Choice::Clear => guide.pin.is_some() || guide.following.is_some(),
         Choice::Chapter(Chapter::Workshop) => true,
         Choice::Chapter(Chapter::Industry) => guide.industry_unlocked,
         Choice::Goal => guide.goal < guide.entries.len(),
@@ -444,6 +452,7 @@ impl Label {
                 ),
                 _ => ("No destination for this step".into(), PALE),
             },
+            Self::Pin if g.following.is_some() => ("Following workshop steps".into(), MINT),
             Self::Pin => match g.pin {
                 Some(pin) => {
                     let name = g
@@ -452,10 +461,7 @@ impl Label {
                         .map_or_else(|| destination_name(pin), |fix| fix.name.clone());
                     (format!("Tracking    {name}"), MINT)
                 }
-                None => (
-                    "Choose a destination to follow on the compass.".into(),
-                    PALE,
-                ),
+                None => ("Choose a compass destination.".into(), PALE),
             },
             Self::Button(choice, name) => {
                 let name = if choice == Choice::Chapter(Chapter::Industry) && !g.industry_unlocked {

@@ -50,7 +50,12 @@ await withGame(async game => {
   assert.match(wrong.field.message,/Equip a pick/);
   await step(2);
   assert.equal((await press('G')).field.items['Copper ore'],undefined);
-  assert.equal((await press('1')).pack,false);
+  const equipped = await mouse({middle:true});
+  assert.equal(equipped.pack,false);
+  assert.equal(equipped.field.pack.held,'Stone pick');
+  assert.equal(equipped.field.wear,0);
+  assert.deepEqual(equipped.field.items,wrong.field.items);
+  await step(2);
   await capture();
   const hit = await mouse({left:true}, undefined, 9);
   assert.equal(hit.field.wear,1);

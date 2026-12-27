@@ -220,9 +220,8 @@ fn action(target: Target, field: &Field, valley: &Valley) -> &'static str {
             Some(Method::Gather) => "[LMB] Gather",
             Some(Method::Chip) => "[LMB] Chip by hand",
             Some(Method::Mine) => "[LMB] Mine",
-            Some(Method::Needs("axe")) => "[E] Equip an axe",
-            Some(Method::Needs("shovel")) => "[E] Equip a shovel",
-            Some(Method::Needs(_)) => "[E] Equip a pick",
+            Some(Method::Needs(tool)) if tool.available(field) => "[T] Equip tool",
+            Some(Method::Needs(_)) => "[E] Craft tool",
             None => "Target unavailable",
         },
         Target::River if field.pail_space().is_ok() => "[LMB] Fill pail",
@@ -494,10 +493,10 @@ mod tests {
         let valley = Valley::new(0);
         let ore = Target::Resource(valley.nearest(ResourceKind::Copper, SPAWN).unwrap().id);
         let mut field = Field::default();
-        assert_eq!(action(ore, &field, &valley), "[E] Equip a pick");
+        assert_eq!(action(ore, &field, &valley), "[E] Craft tool");
         field.works.factory.inventory.add(Item::Pick, 1);
         field.pack.layout.reconcile(&field.works.factory.inventory);
-        assert_eq!(action(ore, &field, &valley), "[E] Equip a pick");
+        assert_eq!(action(ore, &field, &valley), "[T] Equip tool");
         field.pack.layout.equip(Item::Pick);
         assert_eq!(action(ore, &field, &valley), "[LMB] Mine");
         assert_eq!(action(Target::River, &field, &valley), "On target");

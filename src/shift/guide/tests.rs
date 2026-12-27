@@ -27,6 +27,27 @@ fn opening() -> App {
 }
 
 #[test]
+fn following_can_stop_without_a_waypoint_and_does_not_survive_a_reload() {
+    let mut app = opening();
+    let mut field = app.world_mut().resource_mut::<Field>();
+    for (item, n) in [(Item::Wood, 2), (Item::Stone, 3), (Item::Fiber, 1)] {
+        field.works.factory.inventory.add(item, n);
+    }
+    app.world_mut()
+        .resource_mut::<Guide>()
+        .choose(Choice::Follow);
+    app.update();
+    let mut guide = app.world_mut().resource_mut::<Guide>();
+    assert!(guide.pin.is_none() && guide.instruction().unwrap().action.contains("Craft"));
+    guide.choose(Choice::Clear);
+    assert!(guide.instruction().is_none());
+    guide.choose(Choice::Follow);
+    app.world_mut().resource_mut::<Report>().restores = 1;
+    app.update();
+    assert!(app.world().resource::<Guide>().following.is_none());
+}
+
+#[test]
 fn selection_survives_a_live_update_and_tracks_the_chosen_source() {
     let mut app = opening();
     let mut guide = app.world_mut().resource_mut::<Guide>();

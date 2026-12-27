@@ -55,11 +55,15 @@ await withGame(async game => {
   await panel('1', 0);
   await panel('PageDown', 4);
   await panel('PageUp', 0);
-  await panel('Down', 1);
-  await panel('Down', 2);
-  await panel('4', 2); // Research and Order belong to the research bench only.
-  await panel('5', 2);
-  const blocked = await panel('Enter', 2);
+  // Six gathering tools and the hammer come before Saw planks.
+  async function planks() {
+    await panel('PageDown', 4);
+    for (let row = 5; row <= 7; row++) await panel('Down', row);
+  }
+  await planks();
+  await panel('4', 7); // Research and Order belong to the research bench only.
+  await panel('5', 7);
+  const blocked = await panel('Enter', 7);
   assert.equal(blocked.console.notice, 'Need 1 more Wood');
   assert.deepEqual(blocked.field.items, {});
   assert.deepEqual(blocked.field.workshop.stations, [bench]);
@@ -73,9 +77,8 @@ await withGame(async game => {
   assert.match(gathered.field.message, /4 in pack/);
   assert.equal((await aim(-4, 0.7, 0)).field.workshop.target, bench.id);
   assert.equal((await panel('I', 0)).console.notice, '');
-  await panel('Down', 1);
-  await panel('Down', 2);
-  const made = await panel('Enter', 2);
+  await planks();
+  const made = await panel('Enter', 7);
   assert.deepEqual(made.field.items, { Wood: 3, Plank: 4 });
   await capture();
   const done = await close();

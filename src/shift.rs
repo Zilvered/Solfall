@@ -106,7 +106,7 @@ enum Method {
     Gather,
     Chip,
     Mine,
-    Needs(&'static str),
+    Needs(hands::Tool),
 }
 
 #[derive(Resource)]
@@ -238,7 +238,12 @@ impl Field {
         let item = node.kind.item();
         let method = self.method(node);
         if let Method::Needs(tool) = method {
-            return Err(format!("Equip a {tool} on the hotbar   ·   E to craft"));
+            let next = if tool.available(self) {
+                "Middle-click to equip"
+            } else {
+                "E to craft"
+            };
+            return Err(format!("Equip {}   ·   {next}", tool.label()));
         }
         if method == Method::Chip && group {
             return Err("Equip a pick to mine batches".into());
@@ -447,6 +452,18 @@ fn play(
             if mouse.just_pressed(MouseButton::Middle) {
                 keys.to_mut().press(KeyT);
             }
+            if keys.just_pressed(KeyT)
+                && !f.building()
+                && let Target::Resource(id) = target
+                && let Some(node) = valley.node(id)
+            {
+                match f.method(node) {
+                    Method::Needs(tool) => f.select_tool(tool),
+                    Method::Chip => f.select_tool(hands::Tool::Pick),
+                    _ => {}
+                }
+                return;
+            }
         }
 
         console.update_trace(time.delta_secs());
@@ -612,6 +629,34 @@ mod tests {
         assert!(f.take(&mut v, true).is_err());
         assert_eq!(v.remaining(copper), 7008);
         f.works.factory.validate().unwrap();
+    }
+
+    #[test]
+    fn selecting_a_tool_respects_a_full_bar_and_preserves_wear() {
+        use pack::layout::{BAR, OFF};
+        let mut f = Field::default();
+        let bag = &mut f.works.factory.inventory;
+        bag.add(Item::Axe, 10);
+        bag.add(Item::IronShovel, 1);
+        let l = &mut f.pack.layout;
+        l.reconcile(bag);
+        for slot in BAR..OFF {
+            let from = l.find(Item::Axe).unwrap();
+            assert!(l.move_slot(from, slot));
+        }
+        let shovel = l.find(Item::IronShovel).unwrap();
+        l.damage(shovel, 71);
+        let before = l.clone();
+        f.select_tool(hands::Tool::Shovel);
+        assert_eq!(before, f.pack.layout);
+        assert!(f.message.contains("Free a hotbar slot"));
+        let l = &mut f.pack.layout;
+        assert!(l.move_slot(BAR + 3, OFF));
+        f.select_tool(hands::Tool::Shovel);
+        assert_eq!(f.pack.layout.hand(), BAR + 3);
+        assert_eq!(f.pack.layout.held(), Some(Item::IronShovel));
+        assert_eq!(f.pack.layout.wear(BAR + 3), 71);
+        assert_eq!(f.pack.layout.stock(OFF), Some(Item::Axe));
     }
 
     #[test]

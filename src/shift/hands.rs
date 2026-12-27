@@ -36,39 +36,94 @@ impl Drop {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Tool {
+    Pick,
+    Axe,
+    Shovel,
+}
+
+impl Tool {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Pick => "a pick",
+            Self::Axe => "an axe",
+            Self::Shovel => "a shovel",
+        }
+    }
+
+    fn tiers(self) -> [Item; 2] {
+        match self {
+            Self::Pick => [Item::IronPick, Item::Pick],
+            Self::Axe => [Item::IronAxe, Item::Axe],
+            Self::Shovel => [Item::IronShovel, Item::Shovel],
+        }
+    }
+
+    pub(super) fn hotbar(self, field: &Field) -> Option<usize> {
+        let l = &field.pack.layout;
+        (layout::BAR..OFF).find(|&slot| {
+            l.stock(slot)
+                .is_some_and(|item| self.tiers().contains(&item))
+        })
+    }
+
+    pub(super) fn available(self, field: &Field) -> bool {
+        self.tiers()
+            .iter()
+            .any(|&item| field.works.factory.inventory.get(item) > 0)
+    }
+}
+
 impl Field {
     pub(super) fn method(&self, node: &valley::Node) -> Method {
-        use Item::*;
         use ResourceKind as R;
+        let tool = match node.kind {
+            R::Wood if node.height < 1. => return Method::Gather,
+            R::Wood | R::Resin => Tool::Axe,
+            R::Clay | R::Sand => Tool::Shovel,
+            R::Stone if node.height <= 0.5 => return Method::Gather,
+            R::Stone | R::Copper | R::Tin | R::Iron | R::Coal => Tool::Pick,
+            _ => return Method::Gather,
+        };
         let held = self
             .pack
             .layout
             .held()
             .filter(|&item| self.works.factory.inventory.get(item) > 0);
-        match node.kind {
-            R::Wood if node.height < 1. => Method::Gather,
-            R::Wood | R::Resin => {
-                if matches!(held, Some(Axe | IronAxe)) {
-                    Method::Mine
-                } else {
-                    Method::Needs("axe")
-                }
-            }
-            R::Clay | R::Sand => {
-                if matches!(held, Some(Shovel | IronShovel)) {
-                    Method::Mine
-                } else {
-                    Method::Needs("shovel")
-                }
-            }
-            R::Stone if node.height <= 0.5 => Method::Gather,
-            R::Stone | R::Copper | R::Tin | R::Iron | R::Coal => match held {
-                Some(Pick | IronPick) => Method::Mine,
-                None if node.kind == R::Stone => Method::Chip,
-                _ => Method::Needs("pick"),
-            },
-            _ => Method::Gather,
+        if held.is_some_and(|item| tool.tiers().contains(&item)) {
+            Method::Mine
+        } else if held.is_none() && node.kind == R::Stone {
+            Method::Chip
+        } else {
+            Method::Needs(tool)
         }
+    }
+
+    // A deliberate tool selection never spends a use or displaces a stack.
+    pub(super) fn select_tool(&mut self, tool: Tool) {
+        self.next_take = None;
+        self.swing = None;
+        if let Some(slot) = tool.hotbar(self) {
+            self.pack.layout.selected = slot - layout::BAR;
+        } else {
+            for item in tool.tiers() {
+                self.pack.layout.equip(item);
+                if self.pack.layout.held() == Some(item) {
+                    break;
+                }
+            }
+        }
+        let result =
+            if let Some(item) = self.pack.layout.held().filter(|i| tool.tiers().contains(i)) {
+                let left = item.durability() - self.pack.layout.wear(self.pack.layout.hand());
+                Ok(format!("{} equipped · {left} uses left", item.name()))
+            } else if tool.available(self) {
+                Err("Tab · Free a hotbar slot or unlock your tool".into())
+            } else {
+                Err(format!("Tab · Craft {}", tool.label()))
+            };
+        self.tell(result);
     }
 
     pub(super) fn drop_stack(&mut self, slot: usize, all: bool, player: &Player) {

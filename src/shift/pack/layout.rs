@@ -173,7 +173,11 @@ impl Layout {
     pub(in crate::shift) fn equip(&mut self, item: Item) {
         if let Some(index) = (BAR..OFF).find(|&n| self.stock(n) == Some(item)) {
             self.selected = index - BAR;
-        } else if let Some(src) = self.find(item)
+        } else if let Some(src) = self
+            .counts
+            .keys()
+            .copied()
+            .find(|&i| self.item(i) == Some(item) && !self.locked(i))
             && let Some(dest) = (BAR..OFF).find(|&i| self.item(i).is_none())
             && self.move_slot(src, dest)
         {
@@ -451,6 +455,22 @@ mod tests {
         bag.add(Wood, 73);
         l.reconcile(&bag);
         assert_eq!((l.count(0), l.count(1)), (64, 9));
+    }
+
+    #[test]
+    fn equip_skips_a_locked_tool_without_transferring_its_wear() {
+        let mut l = Layout::default();
+        l.reconcile(&stock(&[Pick, Pick]));
+        l.damage(0, 85);
+        l.toggle_lock(0);
+        l.damage(1, 7);
+        l.equip(Pick);
+        assert_eq!(l.held(), Some(Pick));
+        assert_eq!(l.wear(l.hand()), 7);
+        assert!(l.locked(0));
+        assert_eq!(l.stock(0), Some(Pick));
+        assert_eq!(l.wear(0), 85);
+        assert_eq!(l.stock(1), None);
     }
 
     #[test]

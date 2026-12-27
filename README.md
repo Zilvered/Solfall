@@ -38,6 +38,8 @@ The valley plays footsteps, gathering and construction sounds. Listen for a fini
 
 The default is `--valley=0`. Use 1 or 2 for different ore locations on the same 1 km² terrain. Aim at a fallen branch, loose stone or tall grass. **Hold left-click** to gather. **C** also works. Press **G** for a batch of up to 64. Open the pack with **E** and make a stone pick using three stone, two wood and one fiber. A newly crafted gathering tool selects a free hotbar slot when possible. Select it before mining a seam. Sprinting and gathering require no food.
 
+**Wrong tool in hand?** Aim at the resource and middle-click or press **T**. This selects a matching tool already on the hotbar. Otherwise it tries to move an iron tool, then a stone tool, into a free slot. Full hotbars and locked stacks stay intact. Press left-click separately to gather. On a machine, the same shortcut copies the machine for placement.
+
 ### Field pack
 
 **E** or **Tab** opens and closes the pack. **1–0** or the wheel in the world selects the active hand. **F** swaps hands. Select a pick for seams and outcrops, an axe for standing trees and resin, or a shovel for clay and sand. If you run out of loose stone, select an empty slot and chip an outcrop one stone at a time. Stone tools last 192 units. Iron tools last 576 and swing faster.
@@ -61,13 +63,15 @@ Choose a recipe and press **M** to make it by hand or within reach of a workbenc
 
 ### Field guide
 
+Press **J** while exploring, then **T** for **Follow steps**. The objective and compass follow the next unfinished workshop task. When you have enough supplies, the objective gives crafting or placement controls and the compass drops its resource marker. During smelting, the counter shows collected ingots toward the current requirement. Press **Z** at the hearth to collect. If you loaded the wrong inputs, **U** returns them and resets work on that batch. **P** resumes a paused hearth.
+
 Press **J** while exploring to open the field guide. The Workshop chapter starts with a stone pick and leads to two copper ingots from one ore. Check the live supply counts and missing ingredients before leaving the workshop. Machines keep running while you read.
 
 After you double copper, **J** opens the Industry chapter. It follows the seven studies, your first electrically pressed plate, the factory checks and the six-coil order. A plate made by hand or a coil sitting in your pack won’t count. Use **Page Up** for Workshop and **Page Down** for Industry.
 
-Use **↑ / ↓** to select a step and **← / →** to cycle through its destinations. **Home** returns to the suggested step in the latest chapter. Press **Enter** to track the displayed destination and return to the valley. You can also click the rows and controls.
+Use **↑ / ↓** to select a step and **← / →** to cycle through its destinations. **Home** returns to the suggested step in the latest chapter. Press **Enter** to replace automatic guidance with a single tracked destination and return to the valley. You can also click the rows and controls.
 
-Follow the heading and distance, then aim at the object for its controls. The compass points straight toward the target, so walk around obstacles. Open the guide and press **Backspace** to clear tracking. **J** or **Escape** closes the guide. Before opening it, close other panels and press **Escape** to put away any active B, H or X tool. Save shortcuts close the guide. Loading a save clears the tracked destination and restores the saved recipe pin.
+Follow the heading and distance, then aim at the object for its controls. The compass points straight toward the target, so walk around obstacles. Open the guide and press **Backspace** to clear either tracking mode. **J** or **Escape** closes the guide. Before opening it, close other panels and press **Escape** to put away any active B, H or X tool. Save shortcuts close the guide. Loading a save clears the tracked destination and restores the saved recipe pin.
 
 ### First workshop
 
