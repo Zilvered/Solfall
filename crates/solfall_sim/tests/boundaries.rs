@@ -51,6 +51,55 @@ fn wire(f: &mut Factory, a: Id, b: Id) {
 }
 
 #[test]
+fn a_station_accepts_at_most_one_kind_of_utility() {
+    // The routing index keeps a single non-belt inlet per station.
+    for &kind in StationKind::ALL {
+        let utilities = LinkKind::ALL_SERVICES
+            .iter()
+            .filter(|&&line| line != LinkKind::Belt && kind.can_receive(line))
+            .count();
+        assert!(utilities <= 1, "{kind:?} needs separate inlet slots");
+    }
+}
+
+#[test]
+fn sparse_power_routes_survive_reordering_and_reload() {
+    let mut f = lab();
+    let boiler = hot(&mut f);
+    f.inventory.add(Pipe, 4096);
+    for i in 0..158 {
+        let idle = put(&mut f, K::Turbine, i % 16, 2 + i / 16);
+        wire(&mut f, boiler, idle);
+    }
+    // Station IDs keep increasing even when the live workshop stays small.
+    for _ in 0..400 {
+        let tmp = put(&mut f, K::Crate, 2, 0);
+        f.dismantle(tmp).unwrap();
+    }
+    let turbine = put(&mut f, K::Turbine, 1, 0);
+    let press = put(&mut f, K::Bender, 2, 0);
+    f.insert(press, Steel, 1).unwrap();
+    wire(&mut f, boiler, turbine);
+    wire(&mut f, turbine, press);
+    assert_eq!(f.links.len(), 160);
+    f.tick();
+    f.links.reverse();
+    let mut restored = reload(&f);
+    for factory in [&mut f, &mut restored] {
+        factory.tick();
+        assert_eq!(factory.stations[&boiler].steam_used, 20);
+        assert_eq!(factory.stations[&turbine].power_used, 64);
+        assert_eq!(factory.stations[&press].steps_running, 2);
+        for link in &factory.links {
+            let active = link.to == press || link.to == turbine;
+            assert_eq!(link.transfers, if active { 2 } else { 0 });
+            assert_eq!(link.last_tick, if active { factory.ticks } else { 0 });
+        }
+    }
+    assert_eq!(f, restored);
+}
+
+#[test]
 fn invalid_requests_are_atomic() {
     let mut f = Factory::default();
     let initial = f.clone();

@@ -1,228 +1,263 @@
-//! Validate the reconstructed state before the game replaces a working save.
-//! Off the tick path, we can afford a second pass over all routes and receipts.
-use crate::{
-    inventory::Proof,
-    transport::{SPACING, TRAVEL},
-    *,
-};
+use super::*;
 use StationKind::*;
+use inventory::Proof;
+use transport::{SPACING, TRAVEL};
 
 impl Item {
     pub(super) fn mineral(self) -> bool {
+        use Item::*;
         matches!(
             self,
-            Self::RawCopper
-                | Self::RawTin
-                | Self::RawIron
-                | Self::Coal
-                | Self::Stone
-                | Self::Sand
-                | Self::Clay
+            Stone | Clay | Sand | Coal | RawIron | RawTin | RawCopper
         )
     }
 }
 
 impl Progress {
     fn prerequisites(&self, study: Study) -> bool {
-        self.copper_trial
-            && study.requires().iter().all(|&r| self.researched(r))
-            && (study != Study::MaterialHandling || self.electric_plates > 0)
+        if !self.copper_trial || (study == Study::MaterialHandling && self.electric_plates == 0) {
+            return false;
+        }
+        study.requires().iter().all(|s| self.studies.contains(s))
     }
+
     fn valid(&self) -> bool {
-        self.coils <= ORDER_SIZE
-            && self.receipts.len() == self.coils as usize
-            && (self.coils == 0 || self.order_active)
-            && (!self.complete || self.ready_to_read())
-            && self.complete == (self.readings > 0)
-            && (!self.order_active || self.researched(Study::AutomatedAssembly))
-            && (self.electric_plates == 0 || self.researched(Study::ElectricalTheory))
-            && (!(self.automatic_copper || self.automatic_iron)
-                || self.researched(Study::PoweredExtraction))
-            && (!self.shore_water || self.researched(Study::BasicMechanics))
-            && self.studies.iter().all(|&s| self.prerequisites(s))
-            && [self.bronze, self.steel, self.wire, self.electric_plates]
-                .iter()
-                .all(|&n| n <= u64::MAX / 2)
+        use Study::*;
+        if self.coils > ORDER_SIZE
+            || self.coils as usize != self.receipts.len()
+            || self.complete != (self.readings != 0)
+            || self.complete && !self.ready_to_read()
+        {
+            return false;
+        }
+        if self.coils != 0 && !self.order_active {
+            return false;
+        }
+        for (required, study) in [
+            (self.order_active, AutomatedAssembly),
+            (self.shore_water, BasicMechanics),
+            (
+                self.automatic_iron || self.automatic_copper,
+                PoweredExtraction,
+            ),
+            (self.electric_plates != 0, ElectricalTheory),
+        ] {
+            if required && !self.researched(study) {
+                return false;
+            }
+        }
+        self.studies.iter().all(|s| self.prerequisites(*s))
+            && bounded([self.bronze, self.wire, self.steel, self.electric_plates])
     }
+}
+
+fn bounded(values: [u64; 4]) -> bool {
+    values.into_iter().all(|value| value <= u64::MAX / 2)
 }
 
 impl Station {
     fn valid_job(&self, p: &Progress) -> bool {
-        if self.kind.unlock().is_some_and(|s| !p.researched(s)) {
+        let unlocked = |gate: Option<Study>| gate.is_none_or(|study| p.researched(study));
+        let kind = self.kind;
+        if !unlocked(kind.unlock()) || self.work != 0 && self.work >= self.target() {
             return false;
         }
-        if let Some(r) = self.recipe {
-            if self.kind == Workbench
-                || !self.kind.recipes().contains(&r)
-                || r.unlock().is_some_and(|g| !p.researched(g))
-                || (self.work > 0 && !self.input.has(r.inputs(), 1))
-            {
-                return false;
+        let recipes = kind.recipes();
+        let recipe_ok = match self.recipe {
+            None => kind == Workbench || recipes.is_empty(),
+            Some(job) => {
+                kind != Workbench
+                    && recipes.contains(&job)
+                    && unlocked(job.unlock())
+                    && (self.work == 0 || self.input.has(job.inputs(), 1))
             }
-        } else if self.kind != Workbench && !self.kind.recipes().is_empty() {
-            return false;
-        }
-        if let Some(study) = self.study
-            && (self.kind != ResearchBench
-                || p.researched(study)
-                || !p.prerequisites(study)
-                || !self.input.has(study.cost(), 1))
-        {
-            return false;
-        }
-        if let Some((item, _)) = self.deposit
-            && (self.kind != Drill || !item.mineral())
-        {
-            return false;
-        }
-        self.work == 0
-            || (self.work < self.target() && (self.kind != Drill || self.deposit.is_some()))
+        };
+        recipe_ok
+            && self.study.is_none_or(|subject| {
+                kind == ResearchBench
+                    && !p.researched(subject)
+                    && p.prerequisites(subject)
+                    && self.input.has(subject.cost(), 1)
+            })
+            && match self.deposit {
+                None => kind != Drill || self.work == 0,
+                Some((ore, _)) => kind == Drill && ore.mineral(),
+            }
     }
 
     fn valid_meters(&self, f: &Factory) -> bool {
-        self.steps_running <= f.ticks
-            && self.produced <= self.steps_running * 8
-            && self.steam_used <= self.steps_running * 10
-            && self.power_used <= self.steps_running * 32
-            && self.turns.steps_left <= 10 * HZ
-            && self.water <= 4 * LITRE
-            && self.heat <= WARMUP
-            && self.fuel <= COAL
-            && self.hearth_credit <= 8
-            && (self.kind == Boiler || (self.water == 0 && self.heat == 0 && self.fuel == 0))
-            && (self.kind == Hearth || self.hearth_credit == 0)
+        let steps = self.steps_running;
+        if steps > f.ticks || self.turns.steps_left > HZ * 10 {
+            return false;
+        }
+        let (water, heat, fuel) = match self.kind {
+            Boiler => (4 * LITRE, WARMUP, COAL),
+            _ => (0, 0, 0),
+        };
+        let credit = if self.kind == Hearth { 8 } else { 0 };
+        self.hearth_credit <= credit
+            && self.water <= water
+            && self.heat <= heat
+            && self.fuel <= fuel
+            && self.steam_used <= 10 * steps
+            && self.power_used <= 32 * steps
+            && self.produced <= 8 * steps
     }
 
     fn possible_output(&self, item: Item) -> bool {
         match self.kind {
-            Crate => true,
-            Splitter | Merger => item != Item::Water,
-            Drill => self.deposit.is_some_and(|(i, _)| i == item),
             Workbench => false,
-            _ => self.kind.recipes().iter().any(|r| r.output().0 == item),
+            Drill => self.deposit.map(|d| d.0) == Some(item),
+            Merger | Splitter => !matches!(item, Item::Water),
+            Crate => true,
+            machine => machine
+                .recipes()
+                .iter()
+                .any(|recipe| item == recipe.output().0),
         }
     }
 
     fn valid_buffers(&self) -> bool {
-        if !self.input.valid()
-            || !self.output.valid()
-            || self.input.iter().any(|(i, n)| {
-                n > BUFFER || !self.accepts(i) || i == Item::Water || self.kind == Crate
-            })
-            || self.output.iter().any(|(i, n)| {
-                n > if self.kind == Crate {
-                    CRATE_CAPACITY
-                } else {
-                    BUFFER
-                } || !self.possible_output(i)
-            })
-        {
+        if !(self.input.valid() && self.output.valid()) {
             return false;
         }
-        !matches!(self.kind, Splitter | Merger)
-            || self.output.iter().map(|(_, n)| n).sum::<u32>() <= 1
+        let storage = self.kind == Crate;
+        for (item, count) in self.input.iter() {
+            if storage || item == Item::Water || count > BUFFER || !self.accepts(item) {
+                return false;
+            }
+        }
+        let limit = if storage { CRATE_CAPACITY } else { BUFFER };
+        let mut remaining = if matches!(self.kind, Merger | Splitter) {
+            1
+        } else {
+            u32::MAX
+        };
+        for (item, count) in self.output.iter() {
+            if count > limit || count > remaining || !self.possible_output(item) {
+                return false;
+            }
+            remaining -= count;
+        }
+        true
     }
 }
 
 impl Link {
     fn valid_transit(&self, f: &Factory) -> bool {
-        if self.last_tick > f.ticks
-            || self.transfers > f.ticks
-            || (self.transfers == 0) != (self.last_tick == 0)
+        let last = self.last_tick;
+        let sent = self.transfers;
+        if last > f.ticks || sent > f.ticks || (last == 0) != (sent == 0) {
+            return false;
+        }
+        if !matches!(self.kind, LinkKind::Belt) {
+            return self.last_item.is_none() && self.cargo.is_empty();
+        }
+        let duration = u64::from(self.sections) * TRAVEL;
+        let capacity = sent.min(duration.div_ceil(SPACING));
+        if self.cargo.len() as u64 > capacity
+            || self.last_item.is_none() != (sent == 0)
+            || !last.is_multiple_of(SPACING)
+            || last / SPACING < sent
         {
             return false;
         }
-        if self.kind != LinkKind::Belt {
-            return self.cargo.is_empty() && self.last_item.is_none();
-        }
-        let travel = TRAVEL * u64::from(self.sections);
-        let len = self.cargo.len() as u64;
-        if self.transfers > self.last_tick / SPACING
-            || !self.last_tick.is_multiple_of(SPACING)
-            || (self.transfers > 0) != self.last_item.is_some()
-            || len > self.transfers
-            || len > travel.div_ceil(SPACING)
-        {
-            return false;
-        }
-        let mut prev = 0;
-        for c in &self.cargo {
-            if c.dispatched < prev + SPACING
-                || c.dispatched > self.last_tick
-                || !c.dispatched.is_multiple_of(SPACING)
-                || c.arrival != c.dispatched + travel
-                || c.item == Item::Water
-                || !f.stations[&self.from].possible_output(c.item)
+        let mut earliest = SPACING;
+        for load in &self.cargo {
+            let time = load.dispatched;
+            if !(earliest..=last).contains(&time)
+                || !time.is_multiple_of(SPACING)
+                || time + duration != load.arrival
+                || load.item == Item::Water
+                || !f.stations[&self.from].possible_output(load.item)
             {
                 return false;
             }
-            prev = c.dispatched;
+            earliest = time + SPACING;
         }
-        self.cargo
-            .back()
-            .is_none_or(|c| c.dispatched == self.last_tick && Some(c.item) == self.last_item)
+        match self.cargo.back() {
+            None => true,
+            Some(load) => (last, self.last_item) == (load.dispatched, Some(load.item)),
+        }
     }
 }
 
-/// Keep receipt numbers unique across the installed instrument, in-flight
-/// goods and machine buffers. A crushed pair owns at most two physical units.
 #[derive(Default)]
 struct Ledger {
-    serial: u64,
-    extraction: bool,
-    assembly: bool,
-    receipts: BTreeSet<u64>,
-    pairs: BTreeMap<u64, u8>,
     goods: BTreeMap<Item, u64>,
+    pairs: BTreeMap<u64, u8>,
+    receipts: BTreeSet<u64>,
+    assembly: bool,
+    extraction: bool,
+    serial: u64,
 }
 
 impl Ledger {
     fn proof(&mut self, i: Item, mark: Proof) -> Result<(), String> {
-        let valid = match mark {
-            Proof::Pair(n)
-                if matches!(i, Item::Copper | Item::CrushedCopper)
-                    && n > 0
-                    && n <= self.serial
-                    && !self.receipts.contains(&n) =>
-            {
-                let count = self.pairs.entry(n).or_default();
-                *count += 1;
-                *count <= 2
+        use Item::*;
+        use Proof::*;
+        let numbers = 1..=self.serial;
+        let accepted = match (i, mark) {
+            (RawIron | RawCopper, Mined) => self.extraction,
+            (SteelPlate | CopperWire, Conveyed) => true,
+            (Coil, Receipt(id)) => {
+                self.assembly
+                    && numbers.contains(&id)
+                    && !self.pairs.contains_key(&id)
+                    && self.receipts.insert(id)
             }
-            Proof::Receipt(n)
-                if self.assembly
-                    && i == Item::Coil
-                    && n > 0
-                    && n <= self.serial
-                    && !self.pairs.contains_key(&n) =>
+            (CrushedCopper | Copper, Pair(id))
+                if numbers.contains(&id) && !self.receipts.contains(&id) =>
             {
-                self.receipts.insert(n)
+                let units = self.pairs.entry(id).or_insert(0);
+                *units += 1;
+                *units < 3
             }
-            Proof::Mined => self.extraction && matches!(i, Item::RawCopper | Item::RawIron),
-            Proof::Conveyed => matches!(i, Item::CopperWire | Item::SteelPlate),
             _ => false,
         };
-        valid
-            .then_some(())
-            .ok_or_else(|| "Invalid production proof".into())
-    }
-
-    fn inventory(&mut self, inv: &Inventory) -> Result<(), String> {
-        for (i, n) in inv.iter() {
-            self.good(i, n)?;
+        if accepted {
+            Ok(())
+        } else {
+            Err("Invalid production proof".into())
         }
-        for (i, p) in inv.proofs() {
-            self.proof(i, p)?;
-        }
-        Ok(())
     }
 
     fn good(&mut self, i: Item, n: u32) -> Result<(), String> {
-        let total = self.goods.entry(i).or_default();
-        *total += u64::from(n);
-        // Ensure every machine and every route could be dismantled in one go.
-        if *total > u64::from(u32::MAX / 2) {
-            return Err("Impossible inventory count".into());
+        let count = self.goods.entry(i).or_insert(0);
+        *count += n as u64;
+        if *count <= (u32::MAX / 2) as u64 {
+            Ok(())
+        } else {
+            Err("Impossible inventory count".into())
+        }
+    }
+
+    fn inventory(&mut self, inv: &Inventory) -> Result<(), String> {
+        inv.iter()
+            .try_for_each(|(item, count)| self.good(item, count))?;
+        inv.proofs()
+            .try_for_each(|(item, mark)| self.proof(item, mark))
+    }
+
+    fn routes(&mut self, factory: &Factory) -> Result<(), String> {
+        // Replay in order so each cost check sees only previously accepted connections.
+        let mut network = factory.clone();
+        network.links.clear();
+        for route in &factory.links {
+            let (material, length) = network.link_cost(route.from, route.to, route.kind)?;
+            if length != route.sections || !route.valid_transit(factory) {
+                return Err("Invalid route state".into());
+            }
+            self.good(material, length)?;
+            for load in &route.cargo {
+                self.good(load.item, 1)?;
+                match load.proof {
+                    Some(Proof::Conveyed) => return Err("Invalid in-flight evidence".into()),
+                    Some(proof) => self.proof(load.item, proof)?,
+                    None => (),
+                }
+            }
+            network.links.push(route.clone());
         }
         Ok(())
     }
@@ -237,84 +272,66 @@ impl Factory {
         &self,
         drops: impl IntoIterator<Item = &'a Inventory>,
     ) -> Result<(), String> {
-        let p = &self.progress;
-        if !p.valid()
-            || self.ticks > u64::MAX / 100
-            || self.serial > u64::MAX / 2
-            || [self.saved_smelts, self.saved_fuel, self.saved_water]
-                .iter()
-                .any(|&n| n > u64::MAX / 2)
-            || !self.inventory.valid()
-            || self
-                .inventory
+        let progress = &self.progress;
+        let pack = &self.inventory;
+        if self.ticks > u64::MAX / 100
+            || !progress.valid()
+            || !bounded([
+                self.serial,
+                self.saved_water,
+                self.saved_fuel,
+                self.saved_smelts,
+            ])
+            || !pack.valid()
+            || !pack
                 .proofs()
-                .any(|(i, m)| i != Item::CrushedCopper || !matches!(m, Proof::Pair(_)))
+                .all(|entry| matches!(entry, (Item::CrushedCopper, Proof::Pair(_))))
         {
             return Err("Invalid workshop ledger".into());
         }
-        let mut ledger = Ledger {
+        let mut book = Ledger {
+            assembly: progress.researched(Study::AutomatedAssembly),
+            extraction: progress.researched(Study::PoweredExtraction),
             serial: self.serial,
-            extraction: p.researched(Study::PoweredExtraction),
-            assembly: p.researched(Study::AutomatedAssembly),
-            ..Default::default()
+            ..Ledger::default()
         };
-        ledger.inventory(&self.inventory)?;
+        book.inventory(pack)?;
         for drop in drops {
             if !drop.valid_drop() {
                 return Err("Invalid dropped stack".into());
             }
-            ledger.inventory(drop)?;
+            book.inventory(drop)?;
         }
-        for &n in &p.receipts {
-            ledger.proof(Item::Coil, Proof::Receipt(n))?;
+        for number in &progress.receipts {
+            book.proof(Item::Coil, Proof::Receipt(*number))?;
         }
-        for &n in &p.halves {
-            ledger.proof(Item::Copper, Proof::Pair(n))?;
+        for number in &progress.halves {
+            book.proof(Item::Copper, Proof::Pair(*number))?;
         }
-        let mut tiles = std::collections::HashSet::new();
-        let mut bench = false;
-        for (&id, s) in &self.stations {
-            if id == 0
-                || id > self.last_id
-                || id != s.id
-                || !tiles.insert(s.tile)
-                || (s.kind == ResearchBench && std::mem::replace(&mut bench, true))
-                || !s.valid_meters(self)
-                || !s.valid_job(p)
-                || !s.valid_buffers()
-                || s.input
-                    .proofs()
-                    .any(|(_, mark)| mark == Proof::Conveyed && s.kind != Assembler)
-                || s.output.proofs().any(|(_, mark)| mark == Proof::Conveyed)
+        let mut occupied = std::collections::HashSet::new();
+        let mut benches = 0usize;
+        for (id, machine) in &self.stations {
+            benches += usize::from(machine.kind == ResearchBench);
+            let conveyed = |(_, proof)| proof == Proof::Conveyed;
+            if !(1..=self.last_id).contains(id)
+                || machine.id != *id
+                || benches > 1
+                || !occupied.insert(machine.tile)
+                || !machine.valid_meters(self)
+                || !machine.valid_job(progress)
+                || !machine.valid_buffers()
+                || machine.kind != Assembler && machine.input.proofs().any(conveyed)
+                || machine.output.proofs().any(conveyed)
             {
                 return Err(format!("Invalid state in station {id}"));
             }
-            for &(i, n) in s.kind.cost() {
-                ledger.good(i, n)?;
+            for &(part, count) in machine.kind.cost() {
+                book.good(part, count)?;
             }
-            ledger.inventory(&s.input)?;
-            ledger.inventory(&s.output)?;
+            book.inventory(&machine.input)?;
+            book.inventory(&machine.output)?;
         }
-        let mut rebuilt = self.clone();
-        rebuilt.links.clear();
-        for l in &self.links {
-            let (item, cost) = rebuilt.link_cost(l.from, l.to, l.kind)?;
-            if l.sections != cost || !l.valid_transit(self) {
-                return Err("Invalid route state".into());
-            }
-            ledger.good(item, cost)?;
-            for c in &l.cargo {
-                ledger.good(c.item, 1)?;
-                if let Some(mark) = c.proof {
-                    if mark == Proof::Conveyed {
-                        return Err("Invalid in-flight evidence".into());
-                    }
-                    ledger.proof(c.item, mark)?;
-                }
-            }
-            rebuilt.links.push(l.clone());
-        }
-        Ok(())
+        book.routes(self)
     }
 }
 

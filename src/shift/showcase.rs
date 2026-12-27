@@ -42,7 +42,7 @@ pub(crate) fn install(app: &mut App, output: TourOutput) {
     );
 }
 
-fn workshop() -> Result<Installations, String> {
+pub(super) fn workshop() -> Result<Installations, String> {
     use Item::*;
     use StationKind::*;
     let mut valley = Valley::new(0);
@@ -93,7 +93,7 @@ fn workshop() -> Result<Installations, String> {
     Ok(works)
 }
 
-fn view(seconds: f32) -> Transform {
+pub(super) fn view(seconds: f32) -> Transform {
     let t = seconds / LENGTH;
     let x = t * t * (3. - 2. * t) * 2. - 1.;
     Transform::from_xyz(-10. + x * 1.45, 2.55 - x * 0.45, 5.75 + 0.22 * x * x)

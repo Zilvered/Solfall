@@ -2,15 +2,15 @@
 
 **Phase** — First Shift 0.0.2a opens in the valley with playable gathering, [station panels](../README.md#station-panel) and local saves. Local binaries stay out of Git.
 
-## Before development resumes
+## Powered Lines tester pilot
 
-**Phase 0 · Windows setup pending.** The owner paused the [Nanolize trial](../design/10-roadmap.md#nanolize-trial) for hands-on inventory testing. Resume setup after the playtest fixes. Decision 023 covers evaluation only.
+The [offline Windows benchmark](../README.md#powered-lines-benchmark-pilot) and First Shift share the reviewed NanoLize factory simulation. Build `utility-routing-1` uses the integrated Low graphics profile with VSync off. Keep its reports separate from the [original pilot](https://github.com/Zilvered/Solfall/releases/tag/benchmark-v1). Route powered-v1 uses seed 0. Each line has five processors, three warmed boilers, two turbines, one crate, five belts, three steam links and two power cables. Testing uses preloaded materials, direct placement and a 110-tick head start. Expected measured production for 50, 250, 1,000 and 5,000 processors is 30, 250, 1,000 and 3,000 coils respectively.
 
-- [ ] Verify Windows and Codex setup in isolation.
-- [ ] Compare one Rust task with and without Nano Coding. Test a separate Nanolize rewrite on a small copy.
-- [ ] If the pilot passes, [compare both game builds](../design/10-roadmap.md#phase-0-game-comparison) from the same pinned revision. Check gameplay, frame times, build costs and agent usage.
-- [ ] Share the comparison table, reviewed visual evidence and estimated tasks needed to recover the rewrite cost. Document any skipped tests.
-- [ ] Record the tested versions, results, missing evidence and adoption decision for each tool here. Restore the original setup for any tool we defer.
+Phase 0 compared the full rewrite and the simulation-only hybrid against d31038e. In four local pairs with 5,000 powered processors, the hybrid took 21.55 ms per step versus 21.20 ms for the original. Production and end states matched. The earlier speedup on simpler smelters did not carry over. The original whole-game rewrite and the experimental conveyor-only change stay separate from the playable game.
+
+In six pairs of Nano Coding trials across two Rust test tasks, all 12 new tests passed and caught 36 injected faults. The skill used 14% fewer output tokens and 20% more uncached input tokens in total. Weekly usage savings remain unproven. Nano Coding stays optional.
+
+The public prerelease uses manual sharing. The [hardware and simulation checks](../design/09-technology.md#public-factory-benchmark), display timing, configurable benchmark graphics and opt-in submission still need verification before a wider release.
 
 ## Project identity
 
@@ -59,7 +59,7 @@ The [First Shift replay](../tools/mcp/README.md#first-shift-progression) now run
 
 ## Next milestone after the UI and inventory overhaul
 
-Build the [public factory benchmark](../design/09-technology.md#public-factory-benchmark) as the first free Windows release under decision 020. Add frame and simulation measurements, build repeatable factory scenes, then package the standalone run. Use volunteer results to fix bottlenecks and rerun the same scenes before the free playable demo and paid Steam Early Access. Implementation is pending.
+Build the [public factory benchmark](../design/09-technology.md#public-factory-benchmark) as the first free Windows release under decision 020. Add frame and simulation measurements, build repeatable factory scenes, then package the standalone run. Use volunteer results to fix bottlenecks and rerun the same scenes before the free playable demo and paid Steam Early Access. The [Powered Lines pilot](#powered-lines-tester-pilot) covers the first six scenes.
 
 ## First Early Access release
 
@@ -67,7 +67,24 @@ Early Access is approved. Review [The First Shift](early-access.md) for the appr
 
 ## Factory simulation milestone
 
-**In progress.** The [simulation work plan](../design/09-technology.md#factory-simulation-milestone) uses one 20 Hz clock. With at least 160 links, the first utility request each tick indexes incoming water, steam and power links. Smaller layouts keep direct searches. A hot boiler with stored water skips its service pass when no consumer is ready and its tank is full or its intake is disconnected. Demand is checked after belt transfers each tick, including the first tick after a load or edit.
+**In progress.** The [simulation work plan](../design/09-technology.md#factory-simulation-milestone) uses one 20 Hz clock. With at least 160 links, the first utility request each tick indexes incoming water, steam and power links. Smaller layouts keep direct searches. A hot boiler with stored water can skip its service pass when no consumer is ready and its tank is full or its intake is disconnected. Demand is checked after belt transfers each tick, including the first tick after a load or edit.
+
+### Power and steam results
+
+The routing change saved about 20 ms of each 50 ms tick compared with the published pilot on a Ryzen 7 9700X. The game still advances 20 ticks each second. The new lookup records where utility lines end once per busy tick, then charges steam and power on the exact connections that supplied each job. The table stays bounded by live links even when dismantling has left gaps in station IDs.
+
+Four pairs per comparison alternated which build ran first. Both builds loaded the same starting save in each pair. Each stage simulated 30 seconds. All 5,000 processors worked for 600 ticks, all 5,000 belts carried items and the assemblers made 3,000 coils. Timings are the medians of four run means and four 95th percentiles in release builds, excluding setup and file I/O.
+
+| Starting build | Change | Mean ms per tick | p95 ms per tick |
+| --- | --- | ---: | ---: |
+| Published pilot `8fe1c08` | Routing only, `674eee5` | 21.66 → 1.28 | 22.88 → 1.54 |
+| First Shift `626c278`, already indexed | Integrated simulation | 1.60 → 1.34 | 1.95 → 1.69 |
+
+Within each comparison, all 18 normal and 18 interrupted save snapshots matched byte for byte. The interruption run included pauses, steam and power cuts, a reload, reordering and reconnection. Four additional fullscreen pairs at 1920 × 1080 kept the pilot renderer fixed. Median engine updates per second rose from 105.8 to 251.0 and the slowest 1% from 23.9 to 60.7. These local results measure engine cadence. Displayed frame rates and low-end performance still need testing.
+
+Run `cargo test --locked --release --features benchmark --bin solfall shift::benchmark::tests::powered_5000 -- --ignored --exact --nocapture --test-threads=1` for an unpaced check of the same workload. It verifies production, machine activity, turbine loads and transfers. The [tester pilot](#powered-lines-tester-pilot) runs the rendered version.
+
+### Crusher scale tests
 
 Run `cargo test --locked --release -p solfall_sim --lib scale::measure -- --ignored --exact --nocapture --test-threads=1` from the workspace. Set `SOLFALL_SCALE` to an even crusher count from 2 to 50,000 (default 1,000) and `SOLFALL_SCENE` to `busy` (default), `starved`, `blocked`, `restart`, `cut`, `idle`, `wake` or `all`. Substitute `scale::scan` to compare direct searches under the same scheduler.
 
@@ -96,7 +113,7 @@ Local release comparison against `6b5cb85` with the same seven scenes. Times in 
 
 Idle cost fell at both sizes. At 5,000 crushers the busy result changed direction when run alone for eight more runs per build (3.159 → 2.837 ms). Shared-machine timings varied. After collection every crusher resumed on step 41, even though that step took longer in these runs.
 
-At 5,000 crushers the initial indexed p95 exceeded the 10 ms goal. The 25,000 and 50,000 stress runs fell below 20 steps/s. Hold the public benchmark until the UI and [simulation release checks](../design/09-technology.md#simulation-release-checks) pass. Rendered tests on both target PCs remain open.
+At 5,000 crushers the initial indexed p95 exceeded the 10 ms goal. The 25,000 and 50,000 stress runs fell below 20 steps/s. The integrated simulation passed all seven 5,000-crusher scenarios in a later local check, with a busy p95 of 1.92 ms. The [simulation release checks](../design/09-technology.md#simulation-release-checks) and rendered tests on both target PCs remain open.
 
 ## Processing and metallurgy
 

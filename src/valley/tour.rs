@@ -22,7 +22,7 @@ pub(crate) fn install(app: &mut App, output: TourOutput) {
     .add_systems(Update, show);
 }
 
-fn view(shot: usize, t: f32) -> Transform {
+pub(crate) fn view(shot: usize, t: f32) -> Transform {
     let pose = |from: Vec3, to: Vec3, subject: Vec3| {
         Transform::from_translation(from.lerp(to, t)).looking_at(subject, Vec3::Y)
     };
