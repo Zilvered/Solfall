@@ -67,6 +67,8 @@ Build the [public factory benchmark](../design/09-technology.md#public-factory-b
 
 ## First Early Access release
 
+The [weekly release plan](early-access.md#weekly-release-plan) targets a free Windows demo on **January 28, 2027** and paid Steam Early Access on **February 25, 2027**. Keep both dates internal until the builds pass their release checks.
+
 Early Access is approved. Review [The First Shift](early-access.md) for the approved mid-LV endpoint and proposed machines, research, order and release checks. The [solo scope study](solo-scope.md) separates the internal prototype from the public build. Review [utility rules](../design/utilities.md) in the same workshop. Apply complete placement and optional snap-on upgrades to all machines. Keep the expanded campaign available for later decisions.
 
 ## Factory simulation milestone
