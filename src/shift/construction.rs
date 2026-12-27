@@ -16,6 +16,7 @@ enum Prompt {
     #[default]
     Aim,
     Ready,
+    CoversVent(solfall_sim::StationKind, solfall_sim::Id),
     Refused(SiteError),
     Door(bool),
 }
@@ -117,6 +118,13 @@ impl Construction {
         let action = match self.prompt {
             Prompt::Aim => "Aim at ground or a bay within 6 m".to_owned(),
             Prompt::Refused(error) => error.to_string(),
+            Prompt::CoversVent(kind, id) => {
+                format!(
+                    "Blocks {} #{id} vent   ·   E Place   ·   {}",
+                    kind.name(),
+                    materials(&p)
+                )
+            }
             _ => format!("E  Place   ·   {}", materials(&p)),
         };
         let remove = self.under_cursor.map_or("Remove", Shape::name);
@@ -315,7 +323,11 @@ pub(super) fn operate(
     ghost: &mut Ghost,
 ) -> bool {
     let before = field.build;
+    let generation = site.generation();
     let handled = update(keys, player, field, valley, site, ghost);
+    if generation != site.generation() {
+        field.update_vents(site.buildings());
+    }
     if field.build != before {
         field.revision += 1;
     }
@@ -395,10 +407,16 @@ fn update(
     };
     let preview = quote(field, site, valley, target, eye, feet);
     field.build.prompt = match preview.result {
-        Ok(()) => Prompt::Ready,
+        Ok(()) => match super::vents::warning(&field.works, &preview.piece) {
+            Some((kind, id)) => Prompt::CoversVent(kind, id),
+            None => Prompt::Ready,
+        },
         Err(e) => Prompt::Refused(e),
     };
-    ghost.show(&preview);
+    ghost.show(
+        &preview,
+        matches!(field.build.prompt, Prompt::CoversVent(..)),
+    );
     if keys.just_pressed(KeyE) {
         // The quote above checked all installations and routes under this
         // same exclusive Field borrow. Only inventory changes during payment.

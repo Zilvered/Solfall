@@ -180,7 +180,7 @@ fn status(f: &Factory, s: &Station) -> (String, Color) {
         Warming => (text, GOLD),
         Paused => ("Paused   ·   P to resume".into(), GOLD),
         OutputFull => ("Output full   ·   Z to collect".into(), BAD),
-        VentBlocked => ("Clear the space above the vent".into(), BAD),
+        VentBlocked => (crate::shift::vents::fix(s.kind).into(), BAD),
         _ => (text, BAD),
     }
 }

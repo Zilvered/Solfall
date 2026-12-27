@@ -76,7 +76,9 @@ impl Field {
                         self.works.disconnect(area.feet, k.from, k.to, k.kind)
                     }
                     Action::Station(Station::Retrofit { id, target }) => {
-                        self.works.upgrade(valley, area, id, target)
+                        self.works.upgrade(valley, area, id, target).map(|()| {
+                            crate::shift::vents::refresh(&mut self.works, buildings);
+                        })
                     }
                     _ if view
                         .id()

@@ -552,7 +552,9 @@ pub(super) fn refresh(
                 if panel.top != top {
                     panel.top = top;
                 }
-                !state.hidden && !state.pack && !f.message.is_empty()
+                !state.hidden
+                    && !state.pack
+                    && (!f.message.is_empty() || f.workshop.vent_warning.is_some())
             }
         };
         let display = if show { Display::Flex } else { Display::None };
@@ -570,7 +572,7 @@ pub(super) fn refresh(
                 .instruction
                 .as_deref()
                 .map_or_else(|| objective(&f), |s| s.action.clone()),
-            FieldText::Activity => f.message.clone(),
+            FieldText::Activity => f.workshop.vent_warning.unwrap_or(&f.message).to_owned(),
         };
         if text.0 != value {
             text.0 = value;

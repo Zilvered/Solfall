@@ -199,7 +199,7 @@ fn stopped(s: &Machine) -> Option<&'static str> {
     if s.paused {
         Some("P · Resume this machine.")
     } else if s.blocked_vent {
-        Some("Clear the space above the blocked vent.")
+        Some(crate::shift::vents::fix(s.kind))
     } else {
         None
     }

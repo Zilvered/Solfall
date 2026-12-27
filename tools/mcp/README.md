@@ -121,6 +121,12 @@ The copper receipt replay separates the two pieces, drops one under another pile
 
 The short replay loads one ore, checks a rejected recipe change during a batch, pauses, inspects the other tabs and collects two crushed copper exactly once. It also checks keyboard and pointer transfers, an invalid drop, Shift-click, a disconnected pipe and saving with a held stack. Repeat with `$env:SOLFALL_MCP_SMALL = "1"` to inspect the layout at 800×500. The longer check lets 64 crushed copper accumulate, verifies that no additional ore is spent while output is blocked, then collects and confirms the machine restarts.
 
+### Workshop vents
+
+Set `SOLFALL_CRUSHER_SAVE` as in [Crusher controls](#crusher-controls). Keep slots 1 and 3 from the same run of `steam.mjs` together. Run `node tools/mcp/vents.mjs`, then repeat with `--small`.
+
+The first session covers a running hearth, saves, reloads and removes the ceiling. It also checks the placement warning when building a hearth under an existing ceiling. The second uses a rotated crusher, covers its rear exhaust with a railing and checks that the boiler stops supplying it. Verify the amber previews and the restart after each obstruction is removed. Each run uses private copies.
+
 ### Wiremill and bender controls
 
 Use the layout 0 `electric.sav` written by the [first powered plate replay](https://github.com/Zilvered/Solfall/blob/e6a4fbf2dc9d194b53584a6acc374786715f762a/tools/mcp/progress/plate.mjs) with a compatible game build. Start just after collecting one plate, with four steel and 13 copper left. A checkpoint from before the turbine was installed is too early.

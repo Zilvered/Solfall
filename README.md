@@ -128,6 +128,8 @@ At the steam crusher, steam wiremill and LV bender, the **Station** tab keeps yo
 
 ### Build a workshop
 
+Leave **1 m clear above the chimney** on a hearth, boiler or firebrick furnace. Keep the copper grille on the **back of the steam crusher** clear of building pieces. An amber structure preview names the machine it would block. You can still place it. To restore production, aim at the obstruction and use **H** then **Q** to recover it. The machine keeps its current batch. If you paused it yourself, press **P** to resume.
+
 Press H for structures. Use the number row or [ and ] to choose a piece, F to rotate and T to switch between timber and metal. Select 1 for a foundation and use Page Up or Page Down to set its height. The preview shows the materials needed or why the piece cannot fit. E places a piece and keeps the tool active. Q recovers the targeted piece when it no longer supports a machine or another part. H or Escape puts the tool away.
 
 For a first doorway, saw two batches of planks at the workbench. Aim at level ground, choose H then 1 and place the foundation. Use 5 for a roll-up door. Leave construction mode and aim at the shutter to open or close it with right-click or C. Use 8 for stairs. With a sign selected, V cycles through available inscriptions. Machines can stand on bare ground or level decks. A drill still needs an exposed seam.

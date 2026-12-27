@@ -12,6 +12,7 @@ mod markers;
 mod pack;
 pub mod saves;
 pub mod showcase;
+mod vents;
 mod workshop;
 use crate::{
     install::Installations,
