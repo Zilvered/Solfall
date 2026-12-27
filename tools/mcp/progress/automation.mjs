@@ -24,7 +24,7 @@ export async function automation(game) {
     const selected = () => s.field.workshop.instructions.includes(study);
     for (let i = 0; i < 7 && !selected(); i++) s = await press('Next');
     assert.ok(selected(), 'Cannot select ' + study);
-    s = await press('V');
+    s = await press('Enter');
     assert.ok(machine(s, lab.id).status.startsWith(study), s.field.message || machine(s, lab.id).status);
 
     // Each study takes 60 simulated seconds. Stop as soon as the bench finishes.

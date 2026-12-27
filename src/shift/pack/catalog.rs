@@ -64,8 +64,7 @@ pub(super) fn uses(item: Item) -> impl Iterator<Item = Recipe> {
 pub(super) fn process(recipe: Recipe) -> String {
     use StationKind::*;
     if recipe.by_hand() {
-        return "Craft by hand    /    M   Make    /    Shift + M   Max    /    Space   Repeat"
-            .into();
+        return "By hand    /    M   Open recipe in Crafting".into();
     }
     let mut methods = Vec::new();
     for station in StationKind::ALL

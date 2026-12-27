@@ -1,5 +1,6 @@
 //! Physical stack positions over the factory's single inventory ledger. A gesture
 //! only moves allocations. Production and transfers still spend real stock.
+use crate::shift::build_menu::Blueprint;
 use serde::{Deserialize, Serialize};
 use solfall_sim::{Inventory, Item, Recipe};
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,6 +31,7 @@ pub(in crate::shift) struct Layout {
     locked: BTreeSet<usize>,
     pub(in crate::shift) auto_sort: bool,
     pub(in crate::shift) shortcuts: [Option<Item>; 10],
+    pub(in crate::shift) builds: [Option<Blueprint>; 10],
     offhand: Option<Item>,
     pub(in crate::shift) selected: usize,
     pub(in crate::shift) pinned: Option<Recipe>,
@@ -81,7 +83,38 @@ impl Layout {
     }
 
     pub(in crate::shift) fn locked(&self, slot: usize) -> bool {
-        self.locked.contains(&slot)
+        self.locked.contains(&slot) || self.reserved(slot)
+    }
+
+    fn reserved(&self, slot: usize) -> bool {
+        (BAR..OFF).contains(&slot) && self.builds[slot - BAR].is_some()
+    }
+
+    pub(in crate::shift) fn blueprint(&self, index: usize) -> Option<Blueprint> {
+        self.builds.get(index).copied().flatten()
+    }
+
+    /// A construction shortcut is a reservation, never an item in the ledger.
+    /// Move the existing stack intact or reject the whole operation.
+    pub(in crate::shift) fn bind(
+        &mut self,
+        index: usize,
+        build: Option<Blueprint>,
+    ) -> Result<(), &'static str> {
+        let slot = BAR + index;
+        if self.locked.contains(&slot) {
+            return Err("Unlock this stack in the pack first");
+        }
+        if build.is_some() && self.item(slot).is_some() {
+            let free = (0..BAR)
+                .find(|&n| self.item(n).is_none())
+                .ok_or("Free a pack slot first")?;
+            if !self.move_slot(slot, free) {
+                return Err("Cannot move the stack into the pack");
+            }
+        }
+        self.builds[index] = build;
+        Ok(())
     }
 
     pub(in crate::shift) fn toggle_lock(&mut self, slot: usize) {
@@ -178,7 +211,7 @@ impl Layout {
             .keys()
             .copied()
             .find(|&i| self.item(i) == Some(item) && !self.locked(i))
-            && let Some(dest) = (BAR..OFF).find(|&i| self.item(i).is_none())
+            && let Some(dest) = (BAR..OFF).find(|&i| self.item(i).is_none() && !self.locked(i))
             && self.move_slot(src, dest)
         {
             self.selected = dest - BAR;
@@ -195,7 +228,7 @@ impl Layout {
     }
 
     pub(in crate::shift) fn replace(&mut self, slot: usize, item: Item) {
-        if self.manual_refill || self.count(slot) > 0 {
+        if self.manual_refill || self.count(slot) > 0 || self.reserved(slot) {
             return;
         }
         if let Some(from) =
@@ -219,6 +252,12 @@ impl Layout {
     pub(in crate::shift) fn reconcile(&mut self, bag: &Inventory) {
         self.slots.truncate(BAR);
         self.selected = self.selected.min(9);
+        // If a save contains conflicting reservations, real stock wins.
+        for (item, build) in self.shortcuts.iter().zip(&mut self.builds) {
+            if item.is_some() {
+                *build = None;
+            }
+        }
         self.counts.retain(|&i, _| i <= OFF);
         self.wear.retain(|&i, _| i <= OFF);
         let mut pending = [0; Item::ALL.len()];

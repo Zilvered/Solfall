@@ -18,7 +18,17 @@ const LEVELS: u32 = 4;
 
 /// A square, transparent sRGB icon. Cache its handle in the UI.
 pub fn icon(item: Item) -> Image {
-    let mut pixels = reduce(&raster(item), FULL);
+    image(Some(item), std::iter::empty())
+}
+
+/// Project the same colored triangles used in a machine or building mesh.
+/// The caller caches the resulting image, so no camera or draw pass is needed.
+pub fn model_icon(faces: impl IntoIterator<Item = ([Point; 3], u32)>) -> Image {
+    image(None, faces)
+}
+
+fn image(item: Option<Item>, faces: impl IntoIterator<Item = ([Point; 3], u32)>) -> Image {
+    let mut pixels = reduce(&raster(item, faces), FULL);
     let mut image = Image::new(
         Extent3d {
             width: SIDE as u32,
@@ -55,7 +65,7 @@ fn sub(a: Point, b: Point) -> Point {
     std::array::from_fn(|i| a[i] - b[i])
 }
 
-fn surface(item: Item, a: Point, b: Point, c: Point, hex: u32) -> Option<Pixel> {
+fn surface(item: Option<Item>, a: Point, b: Point, c: Point, hex: u32) -> Option<Pixel> {
     let [x, y, z] = sub(b, a);
     let [u, v, w] = sub(c, a);
     let n = [y * w - z * v, z * u - x * w, x * v - y * u];
@@ -68,11 +78,11 @@ fn surface(item: Item, a: Point, b: Point, c: Point, hex: u32) -> Option<Pixel> 
     // Only these faces lose their light planes on the dark 16 px panel.
     // Raise diffuse light on the exposed facets and keep the belt rails matte.
     let lift = match item {
-        Item::Graphite => 0.45,
-        Item::Belt if hex == crate::palette::IRON => 0.40,
-        Item::Coal => 0.33,
-        Item::CoalDust | Item::Charcoal => 0.24,
-        Item::RawIron | Item::Wood => 0.10,
+        Some(Item::Graphite) => 0.45,
+        Some(Item::Belt) if hex == crate::palette::IRON => 0.40,
+        Some(Item::Coal) => 0.33,
+        Some(Item::CoalDust | Item::Charcoal) => 0.24,
+        Some(Item::RawIron | Item::Wood) => 0.10,
         _ => 0.,
     };
     let light = light * (1. + lift * light.min(1.));
@@ -82,7 +92,7 @@ fn surface(item: Item, a: Point, b: Point, c: Point, hex: u32) -> Option<Pixel> 
     Some([r, g, b, 255])
 }
 
-fn raster(item: Item) -> Vec<Pixel> {
+fn raster(item: Option<Item>, model: impl IntoIterator<Item = ([Point; 3], u32)>) -> Vec<Pixel> {
     let mut faces = Vec::new();
     let mut lo = [f32::INFINITY; 2];
     let mut hi = [f32::NEG_INFINITY; 2];
@@ -95,7 +105,20 @@ fn raster(item: Item) -> Vec<Pixel> {
         }
         faces.push((points, color));
     };
-    if item == Item::Water {
+    let mut triangle = |points: [Point; 3], hex| {
+        // A quarter turn exposes the pipe bore and the split ends of charcoal.
+        let p = points.map(|[x, y, z]| {
+            if matches!(item, Some(Item::Pipe | Item::Charcoal)) {
+                project([-z, y, x])
+            } else {
+                project([x, y, z])
+            }
+        });
+        if let Some(color) = surface(item, p[0], p[1], p[2], hex) {
+            add(p, color)
+        }
+    };
+    if item == Some(Item::Water) {
         // Litres have no belt mesh. Use a separate water drop so a pail stays a tool.
         let rim = [
             [0., 1., 0.],
@@ -116,21 +139,12 @@ fn raster(item: Item) -> Vec<Pixel> {
                 [(color >> 16) as u8, (color >> 8) as u8, color as u8, 255],
             );
         }
+    } else if let Some(item) = item {
+        crate::cargo_models::cargo(item, |a, b, c, hex| triangle([a, b, c], hex));
     } else {
-        crate::cargo_models::cargo(item, |a, b, c, hex| {
-            // A quarter turn exposes the pipe bore and the split ends of charcoal.
-            // These two profiles stay distinct from planks and logs in grayscale.
-            let p = [a, b, c].map(|[x, y, z]| {
-                if matches!(item, Item::Pipe | Item::Charcoal) {
-                    project([-z, y, x])
-                } else {
-                    project([x, y, z])
-                }
-            });
-            if let Some(color) = surface(item, p[0], p[1], p[2], hex) {
-                add(p, color)
-            }
-        });
+        for (points, hex) in model {
+            triangle(points, hex);
+        }
     }
 
     let mut pixels = vec![[0; 4]; FULL * FULL];

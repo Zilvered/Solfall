@@ -1,0 +1,250 @@
+//! The build menu only selects a tool. Payment, placement and the final
+//! collision check always stay with the workshop and construction controllers.
+#[cfg(test)]
+mod tests;
+mod view;
+
+use super::{Field, Gameplay, pack};
+use crate::building::{Finish, Piece, Plan, Shape};
+use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
+use solfall_sim::{Item, StationKind};
+pub(super) use view::install;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub(super) enum Blueprint {
+    Station(StationKind),
+    Structure(Shape, Finish),
+}
+
+impl Blueprint {
+    fn at(page: Option<Finish>, i: usize) -> Option<Self> {
+        Some(match page {
+            None => Self::Station(*StationKind::ALL.get(i)?),
+            Some(finish) => Self::Structure(*Shape::ALL.get(i)?, finish),
+        })
+    }
+
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Station(k) => k.name(),
+            Self::Structure(s, _) => s.name(),
+        }
+    }
+
+    pub(super) fn icon(self) -> Image {
+        match self {
+            Self::Station(k) => crate::plant::icon(k),
+            Self::Structure(s, finish) => Piece::icon(Plan::new(s, finish, 0, 0, 0, 2)),
+        }
+    }
+
+    fn cost(self) -> Vec<(Item, u32)> {
+        match self {
+            Self::Station(k) => k.cost().to_vec(),
+            Self::Structure(s, finish) => {
+                crate::site::bill(&Plan::new(s, finish, 0, 0, 0, 0)).collect()
+            }
+        }
+    }
+}
+
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+enum Action {
+    Page(Option<Finish>),
+    Card(usize),
+    Slot(usize),
+    Clear(usize),
+    Confirm,
+    Close,
+}
+
+#[derive(Default, Clone, PartialEq, Eq)]
+pub(super) struct Menu {
+    pub(super) open: bool,
+    // The closing frame belongs to the panel, never the world beneath it.
+    pub(super) consumed: bool,
+    pub(super) from_bar: bool,
+    page: Option<Finish>,
+    selected: usize,
+    binding: Option<usize>,
+    notice: String,
+    click: Option<Action>,
+}
+
+impl Menu {
+    fn selected(&self) -> Blueprint {
+        Blueprint::at(self.page, self.selected).expect("selection on the active build page")
+    }
+
+    fn keyboard(&mut self, keys: &ButtonInput<KeyCode>) -> Option<Action> {
+        use KeyCode::*;
+        if keys.just_pressed(Tab) {
+            return Some(Action::Page(match self.page {
+                None => Some(Finish::Timber),
+                Some(Finish::Timber) => Some(Finish::Metal),
+                Some(Finish::Metal) => None,
+            }));
+        }
+        if let Some(n) = pack::number(keys) {
+            if keys.any_pressed([ShiftLeft, ShiftRight]) {
+                self.binding = Some(n);
+                return Some(Action::Confirm);
+            }
+            return Some(Action::Card(n));
+        }
+        if keys.any_just_pressed([Enter, NumpadEnter]) {
+            return Some(Action::Confirm);
+        }
+        let count = if self.page.is_none() {
+            StationKind::ALL.len()
+        } else {
+            Shape::ALL.len()
+        };
+        if let Some((_, delta)) = [
+            (ArrowLeft, -1),
+            (ArrowRight, 1),
+            (ArrowUp, -4),
+            (ArrowDown, 4),
+            (BracketLeft, -1),
+            (BracketRight, 1),
+        ]
+        .iter()
+        .find(|(key, _)| keys.just_pressed(*key))
+        {
+            self.selected = (self.selected as i32 + delta).rem_euclid(count as i32) as usize;
+            if keys.any_just_pressed([BracketLeft, BracketRight]) {
+                return Some(Action::Confirm);
+            }
+        }
+        None
+    }
+}
+
+impl Field {
+    pub(crate) fn build_menu_open(&self) -> bool {
+        self.build_menu.open
+    }
+
+    pub(crate) fn build_input(&mut self, keys: &ButtonInput<KeyCode>, allowed: bool) -> bool {
+        use KeyCode::*;
+        let interrupted = !allowed || keys.any_just_pressed([F6, F7, F9, F10]);
+        let active = self.build_menu.open;
+        let toggle = keys.just_pressed(KeyB);
+        self.build_menu.consumed = active || (toggle && !interrupted);
+        if !self.build_menu.consumed {
+            return false;
+        }
+        if interrupted || keys.just_pressed(Escape) || (active && toggle) {
+            self.build_menu.open = false;
+            return true;
+        }
+        if !active {
+            self.cancel_tool();
+            self.message.clear();
+            self.build_menu = Menu {
+                open: true,
+                consumed: true,
+                ..default()
+            };
+        }
+        let m = &mut self.build_menu;
+        let click = m.click.take();
+        let action = m.keyboard(keys).or(click);
+        match action {
+            Some(Action::Page(page)) => {
+                m.page = page;
+                m.selected = 0;
+                m.notice.clear();
+            }
+            Some(Action::Close) => m.open = false,
+            Some(Action::Slot(i)) => {
+                m.notice.clear();
+                m.binding = (m.binding != Some(i)).then_some(i);
+            }
+            Some(Action::Clear(i)) => {
+                if self.pack.layout.blueprint(i).is_some() {
+                    self.bind_build(i, None);
+                } else {
+                    m.binding = None;
+                    m.notice = "Only construction shortcuts can be cleared here".into();
+                }
+            }
+            Some(Action::Card(i)) if Blueprint::at(m.page, i).is_none() => {}
+            Some(choice @ (Action::Card(_) | Action::Confirm)) => {
+                if let Action::Card(i) = choice {
+                    m.selected = i;
+                }
+                let blueprint = m.selected();
+                if let Some(i) = m.binding {
+                    self.bind_build(i, Some(blueprint));
+                } else {
+                    m.open = false;
+                    self.start_build(blueprint, false);
+                }
+            }
+            None => {}
+        }
+        true
+    }
+
+    fn bind_build(&mut self, i: usize, choice: Option<Blueprint>) {
+        let layout = &mut self.pack.layout;
+        let m = &mut self.build_menu;
+        m.binding = None;
+        let choice = choice.filter(|&b| layout.blueprint(i) != Some(b));
+        let slot = (i + 1) % 10;
+        let displaced = layout.shortcuts[i];
+        m.notice = match layout.bind(i, choice) {
+            Err(reason) => reason.into(),
+            Ok(()) => {
+                self.revision += 1;
+                match (choice, displaced) {
+                    (Some(b), Some(item)) => {
+                        format!("{} on {slot}   ·   {} moved to pack", b.name(), item.name())
+                    }
+                    (Some(b), None) => format!("{} assigned to {slot}", b.name()),
+                    (None, _) => format!("Shortcut {slot} cleared"),
+                }
+            }
+        };
+    }
+
+    fn start_build(&mut self, blueprint: Blueprint, from_bar: bool) {
+        self.cancel_tool();
+        self.build_menu.from_bar = from_bar;
+        match blueprint {
+            Blueprint::Station(k) => self.workshop.choose(k),
+            Blueprint::Structure(s, finish) => self.build.choose(s, finish),
+        }
+        self.message.clear();
+        self.revision += 1;
+    }
+
+    /// When a shortcut started placement, the bar stays live. Selecting a
+    /// tool puts the blueprint away. Ordinary B and H previews keep their
+    /// existing numbered piece selectors, including copy and move modes.
+    pub(super) fn build_shortcut(&mut self, keys: &ButtonInput<KeyCode>, wheel: f32) -> bool {
+        if self.building() && !self.build_menu.from_bar {
+            return false;
+        }
+        let Some(i) = self.pack.layout.hotbar_input(keys, wheel) else {
+            return false;
+        };
+        let blueprint = self.pack.layout.blueprint(i);
+        if blueprint.is_none() && !self.building() {
+            return false;
+        }
+        self.pack.layout.selected = i;
+        self.next_take = None;
+        self.swing = None;
+        if let Some(choice) = blueprint {
+            self.start_build(choice, true);
+        } else {
+            self.cancel_tool();
+            self.message.clear();
+            self.revision += 1;
+        }
+        true
+    }
+}

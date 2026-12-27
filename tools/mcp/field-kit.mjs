@@ -59,7 +59,7 @@ async function start(game, layout, batch, spares = batch) {
     await aim(x + offset, y, z);
     await take(name, batch ? count : 4, batch ? 'G' : 'C');
   }
-  await press('Tab');
+  await press('V');
   await take('Stone pick', 1, '1');
   if (spares) {
     await take('Hammer', 1, '2');
@@ -118,7 +118,7 @@ async function recover(game) {
   assert.equal(chipped.field.items.Stone, 3);
   assert.equal(chipped.field.wear, 0);
   await game.step(3);
-  await press('Tab');
+  await press('V');
   await take('Stone pick', 1, '1');
   await press('Escape');
   await take('Stone', 1, 'C');

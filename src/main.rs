@@ -198,16 +198,23 @@ fn controls(
     let lost_focus = input.focus.read().any(|e| !e.focused);
     let in_console = input.console.as_ref().is_some_and(|view| view.is_open());
     let unfocused = window.visible && (!window.focused || lost_focus);
+    let can_open = !unfocused
+        && !s.paused
+        && !s.pack
+        && !in_console
+        && input.saves.as_ref().is_none_or(|r| r.recovery == 0);
+    let build_input = input.field.as_deref_mut().is_some_and(|field| {
+        field.build_input(
+            keys,
+            can_open && input.guide.as_ref().is_none_or(|g| !g.open),
+        )
+    });
     let guide_input = input.guide.as_mut().is_some_and(|guide| {
         shift::guide::input(
             guide,
             keys,
             input.field.as_deref(),
-            !unfocused
-                && !s.paused
-                && !s.pack
-                && !in_console
-                && input.saves.as_ref().is_none_or(|r| r.recovery == 0),
+            can_open && !build_input,
         )
     });
     if unfocused {
@@ -216,7 +223,11 @@ fn controls(
         }
         s.pack = false;
         s.paused = true;
-    } else if !in_console && !guide_input && input.graphics.is_none_or(|panel| !panel.open) {
+    } else if !in_console
+        && !guide_input
+        && !build_input
+        && input.graphics.is_none_or(|panel| !panel.open)
+    {
         let cancel_tool = !s.paused
             && !s.pack
             && keys.just_pressed(Escape)
@@ -232,14 +243,20 @@ fn controls(
         } else if keys.just_pressed(Escape) && !cancel_tool {
             s.paused = !s.paused;
         } else if !s.paused
-            && input.field.as_ref().is_some_and(|f| {
-                keys.just_pressed(Tab) || (keys.just_pressed(KeyE) && f.inventory_key())
-            })
+            && keys.just_pressed(KeyV)
+            && let Some(f) = input.field.as_deref_mut()
+            && f.inventory_key()
+            && input.saves.as_ref().is_none_or(|r| r.recovery == 0)
         {
-            s.pack = !s.pack;
-            if let Some(f) = input.field.as_deref_mut() {
-                f.cancel_tool();
-            }
+            s.pack = !f.crafting_open();
+            f.set_crafting(s.pack);
+        } else if !s.paused
+            && let Some(f) = input.field.as_deref_mut()
+            && (keys.just_pressed(Tab) || (keys.just_pressed(KeyE) && f.inventory_key()))
+        {
+            s.pack = !s.pack || f.crafting_open();
+            f.set_crafting(false);
+            f.cancel_tool();
         }
         if keys.just_pressed(F3) {
             s.debug = !s.debug;
@@ -253,6 +270,11 @@ fn controls(
             s.reset = true;
         }
     }
+    if !s.pack
+        && let Some(f) = input.field.as_deref_mut()
+    {
+        f.set_crafting(false);
+    }
     if s.reset {
         *p = if input.valley.is_some() {
             Player::in_valley()
@@ -261,7 +283,14 @@ fn controls(
         };
         s.reset = false;
     }
-    let menu = s.paused || s.pack || in_console || input.guide.as_ref().is_some_and(|g| g.open);
+    let menu = s.paused
+        || s.pack
+        || in_console
+        || input.guide.as_ref().is_some_and(|g| g.open)
+        || input
+            .field
+            .as_deref()
+            .is_some_and(shift::Field::build_menu_open);
     let mode = if menu {
         CursorGrabMode::None
     } else {

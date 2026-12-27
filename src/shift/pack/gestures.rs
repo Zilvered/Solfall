@@ -16,6 +16,10 @@ pub(super) struct Stroke {
 }
 
 impl Action {
+    fn input(self) -> bool {
+        matches!(self, Self::Load | Self::Supply(_))
+    }
+
     pub(super) fn position(self) -> Option<usize> {
         match self {
             Self::Slot(n) => Some(n),
@@ -73,15 +77,23 @@ impl Pack {
     pub(super) fn drop_at(&mut self, target: Option<Action>) {
         if let Some(to) = target.and_then(Action::position) {
             self.place(to, u32::MAX, true);
-        } else if target == Some(Action::Load) {
-            self.load_cursor(false);
+        } else if let Some(port) = target.filter(|a| a.input()) {
+            self.load_cursor(port, false);
         } else {
             self.grab = None;
         }
     }
 
-    fn load_cursor(&mut self, one: bool) {
+    fn load_cursor(&mut self, port: Action, one: bool) {
         if let Some(g) = self.grab {
+            // A large inlet accepts any matching material. A named row
+            // accepts only the item shown, never a different valid input.
+            if port != Action::Load && self.input_item(port) != Some(g.item) {
+                self.request = Some(solfall::console_view::StationInput::Message(
+                    "Drop on the matching material",
+                ));
+                return;
+            }
             self.source = Some(g.slot);
             self.transfer(Op::Load(
                 g.item,
@@ -178,8 +190,8 @@ impl Pack {
         if stroke.quick {
             return;
         }
-        if action == Some(Action::Load) {
-            self.load_cursor(stroke.right);
+        if let Some(port) = action.filter(|a| a.input()) {
+            self.load_cursor(port, stroke.right);
             if stroke.pickup.is_some() {
                 self.grab = None;
             }
@@ -274,8 +286,12 @@ impl Pack {
                     pickup: pickup.then_some(n),
                     targets: Vec::new(),
                 });
-            } else if action == Some(Action::Load) && self.grab.is_some() {
-                self.load_cursor(right);
+            } else if let Some(port) = action.filter(|a| a.input()) {
+                if self.grab.is_some() {
+                    self.load_cursor(port, right);
+                } else {
+                    self.click_input(port, right, shift);
+                }
             } else if let Some(a) = action {
                 self.choose(a, right);
             } else {
@@ -314,18 +330,15 @@ impl Pack {
                     }
                 }
             }
-        } else if hover == Some(Action::Load)
-            && let Some(m) = &self.machine
-        {
-            self.transfer(if wheel > 0. {
-                Op::Withdraw(m.input)
-            } else {
-                Op::Load(m.input, Quantity::One)
-            });
-        } else if hover == Some(Action::Collect)
-            && let Some(m) = &self.machine
-        {
-            self.transfer(Op::Withdraw(m.output));
+        } else if let Some(port) = hover.filter(|a| a.input()) {
+            let stored = matches!(port, Action::Supply(_))
+                && self
+                    .machine
+                    .as_ref()
+                    .is_some_and(|m| m.kind == solfall_sim::StationKind::Crate);
+            self.click_input(port, (wheel > 0.) != stored, false);
+        } else if hover == Some(Action::Collect) {
+            self.choose(Action::Collect, true);
         } else {
             self.page(if wheel > 0. { -1 } else { 1 });
         }

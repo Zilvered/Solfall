@@ -22,7 +22,7 @@ await withGame(async game => {
   assert.ok(!('food' in start.field));
   const raw = await press('F4');
   assert.equal(raw.smooth, false);
-  await press('Tab');
+  await press('V');
   const short = await press('1');
   assert.match(short.field.message, /Need/);
   assert.deepEqual(short.field.items, {});
@@ -51,6 +51,9 @@ await withGame(async game => {
   assert.equal(cursor.pitch, open.pitch);
   assert.equal(cursor.yaw, open.yaw);
   await step(2);
+  const idle = await press('1');
+  assert.deepEqual(idle.field.items, open.field.items, 'Pack numbers never craft');
+  await press('V');
   const tool = await press('1');
   assert.deepEqual(tool.field.items, { Wood: 2, Stone: 1, Fiber: 3, 'Stone pick': 1 });
   assert.equal(tool.field.wear, 0);

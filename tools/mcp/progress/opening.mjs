@@ -115,14 +115,14 @@ export async function opening(game) {
   await collect(crusher, 'Coal dust', 1, 10);
 
   const lab = await place('5', 'Research bench', 0, 4);
-  assert.match((await press('V')).field.message, /Mechanical sample/i);
+  assert.match((await press('Enter')).field.message, /Mechanical sample/i);
   await craft('Mechanical sample', 4);
   await face(game, lab);
   await press('I');
   assert.equal((await press('4')).console.tab, 'Research');
   assert.equal(machine(await press('Enter'), lab).input['Mechanical sample'], 4);
   await press('Escape');
-  await press('V');
+  await press('Enter');
   const active = await step(90);
   assert.match(machine(active, lab).status, /Basic Mechanics/);
   assert.ok(machine(active, lab).progress > 0);
@@ -136,7 +136,7 @@ export async function opening(game) {
   assert.equal(machine(refund, lab).progress, 0);
   await press('Escape');
   await press('C');
-  await press('V');
+  await press('Enter');
   const retry = await step(30);
   const study = machine(retry, lab);
   assert.match(study.status, /Basic Mechanics/);

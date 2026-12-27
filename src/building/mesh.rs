@@ -109,6 +109,30 @@ impl MeshBatch {
 }
 
 impl Piece {
+    /// Use the real construction mesh and finishes for build shortcuts.
+    pub(crate) fn icon(plan: Plan) -> Image {
+        let mut faces = Faces::default();
+        let piers = if plan.shape == Shape::Foundation {
+            [0.8; 4]
+        } else {
+            [0.; 4]
+        };
+        form(
+            &mut faces,
+            &Piece {
+                plan,
+                open: false,
+                piers,
+            },
+        );
+        solfall::pictograms::model_icon(faces.indices.as_chunks::<3>().0.iter().map(|tri| {
+            let points = tri.map(|i| faces.positions[i as usize]);
+            let [r, g, b, _] = faces.colors[tri[0] as usize];
+            let [r, g, b, _] = Srgba::from(LinearRgba::rgb(r, g, b)).to_u8_array();
+            (points, u32::from_be_bytes([0, r, g, b]))
+        }))
+    }
+
     /// Preview geometry contains opaque and glazed surfaces in a single,
     /// neutral vertex tint. Changing validity only needs a material swap.
     pub fn ghost(&self) -> Mesh {

@@ -125,7 +125,7 @@ impl Field {
             } else if tool.available(self) {
                 Err("Tab · Free a hotbar slot or unlock your tool".into())
             } else {
-                Err(format!("Tab · Craft {}", tool.label()))
+                Err(format!("V · Craft {}", tool.label()))
             };
         self.tell(result);
     }
@@ -202,10 +202,8 @@ impl Field {
             let slot = l.hand();
             self.drop_stack(slot, keys.any_pressed([ControlLeft, ControlRight]), player);
             return;
-        } else if let Some(n) = super::pack::number(keys) {
+        } else if let Some(n) = l.hotbar_input(keys, wheel) {
             l.selected = n;
-        } else if wheel != 0. {
-            l.selected = (l.selected as i32 - wheel.signum() as i32).rem_euclid(10) as usize;
         } else {
             return;
         }
@@ -213,6 +211,15 @@ impl Field {
         self.swing = None;
         self.message.clear();
         self.revision += 1;
+    }
+}
+
+impl layout::Layout {
+    pub(super) fn hotbar_input(&self, keys: &ButtonInput<KeyCode>, wheel: f32) -> Option<usize> {
+        super::pack::number(keys).or_else(|| {
+            (wheel != 0.)
+                .then(|| (self.selected as i32 - wheel.signum() as i32).rem_euclid(10) as usize)
+        })
     }
 }
 

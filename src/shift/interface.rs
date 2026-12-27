@@ -1,8 +1,10 @@
 //! Workshop HUD and the field pack share the same inventory and shortcut layout.
+pub(super) mod crafting;
 pub(super) mod hotbar;
 pub(super) mod pin;
 pub(super) mod station;
 
+use super::build_menu::Blueprint;
 use super::*;
 use crate::hud::Fonts;
 use bevy::{
@@ -23,7 +25,6 @@ const CREAM: Color = rgb(0xfff2da);
 const MUTED: Color = rgb(0xb6cbd0);
 const TEAL: Color = rgb(0x6ed9c7);
 const BAD: Color = rgb(0xff9a77);
-const PANEL: Color = Color::srgb_u8(34, 54, 57);
 
 fn at(x: f32, y: f32, w: f32, h: f32) -> Node {
     Node {
@@ -45,34 +46,52 @@ fn centered(x: f32, y: f32, w: f32, h: f32) -> Node {
 }
 
 #[derive(Resource, Default)]
-pub(super) struct HudIcons(HashMap<Item, Handle<Image>>);
+pub(super) struct HudIcons {
+    items: HashMap<Item, Handle<Image>>,
+    builds: HashMap<Blueprint, Handle<Image>>,
+}
 
 impl HudIcons {
     pub(super) fn load(&mut self, images: &mut Assets<Image>, item: Item) -> &Handle<Image> {
-        self.0
+        self.items
             .entry(item)
             .or_insert_with(|| images.add(solfall::pictograms::icon(item)))
     }
 
     fn get(&self, item: Item) -> Handle<Image> {
-        self.0.get(&item).cloned().unwrap_or_default()
+        self.items.get(&item).cloned().unwrap_or_default()
+    }
+
+    pub(super) fn load_build(
+        &mut self,
+        images: &mut Assets<Image>,
+        blueprint: Blueprint,
+    ) -> &Handle<Image> {
+        self.builds
+            .entry(blueprint)
+            .or_insert_with(|| images.add(blueprint.icon()))
     }
 }
+
+type QuickIcons = ([Option<Item>; 10], Option<Recipe>, [Option<Blueprint>; 10]);
 
 // Only rasterize newly referenced icons. Input-only tests have no render assets.
 pub(super) fn icons(
     field: Res<Field>,
     images: Option<ResMut<Assets<Image>>>,
     mut icons: ResMut<HudIcons>,
-    mut last: Local<([Option<Item>; 10], Option<Recipe>)>,
+    mut last: Local<QuickIcons>,
 ) {
     let Some(mut images) = images else { return };
     let layout = &field.pack.layout;
-    let next = (layout.shortcuts, layout.pinned);
+    let next = (layout.shortcuts, layout.pinned, layout.builds);
     if *last == next {
         return;
     }
     *last = next;
+    for blueprint in layout.builds.into_iter().flatten() {
+        icons.load_build(&mut images, blueprint);
+    }
     let bill = layout.pinned.map_or(&[][..], |r| r.inputs());
     for item in layout
         .shortcuts
@@ -85,8 +104,6 @@ pub(super) fn icons(
 }
 
 #[derive(Component)]
-pub(super) struct Craft(pub(super) Recipe);
-#[derive(Component)]
 pub(super) enum FieldText {
     Heading,
     Step,
@@ -98,6 +115,7 @@ pub(crate) enum Group {
     Objective,
     Tip,
     Pack,
+    Craft,
     Toast,
 }
 
@@ -155,7 +173,7 @@ fn dock(parent: &mut ChildSpawnerCommands, fonts: &Fonts) {
             Val::Auto,
             [("Tab", "Field pack"), ("J", "Field guide")],
         ),
-        (Val::Auto, Px(22.), [("B", "Machines"), ("H", "Structures")]),
+        (Val::Auto, Px(22.), [("V", "Crafting"), ("B", "Build menu")]),
     ] {
         parent
             .spawn((
@@ -265,28 +283,8 @@ pub(super) fn setup(
                 fonts.label("", 21., true, GOLD),
             ));
         });
+    crafting::setup(&mut commands, &fonts);
     pack::setup(&mut commands, &fonts, images);
-}
-
-pub(super) fn clicks(
-    session: Res<Session>,
-    mut field: ResMut<Field>,
-    mut buttons: Query<(&Craft, &Interaction, &mut BackgroundColor), Changed<Interaction>>,
-) {
-    if session.paused || !session.pack {
-        return;
-    }
-    for (craft, action, mut tint) in &mut buttons {
-        tint.0 =
-            if *action == Interaction::None || field.works.factory.can_craft(craft.0, 1).is_err() {
-                PANEL
-            } else {
-                Color::srgb_u8(54, 87, 88)
-            };
-        if *action == Interaction::Pressed {
-            field.action = Some(craft.0);
-        }
-    }
 }
 
 fn prompt(field: &Field, valley: &Valley, hint: &mut GatherHint) {
@@ -325,7 +323,7 @@ fn prompt(field: &Field, valley: &Valley, hint: &mut GatherHint) {
                 return;
             }
             let title = format!("{} · {count} left", node.kind.item().name());
-            let group = |label| Some((key_label(BATCH_KEY), label));
+            let group = |label| QUICK_GATHER.then_some((key_label(BATCH_KEY), label));
             match field.method(node) {
                 Method::Gather => hint.show(&title, key, "Gather", group("Take batch")),
                 Method::Chip => hint.show(&title, key, "Chip by hand", None),
@@ -343,7 +341,7 @@ fn prompt(field: &Field, valley: &Valley, hint: &mut GatherHint) {
                     if tool.available(field) {
                         hint.show(&title, "T", &format!("Equip {}", tool.label()), None)
                     } else {
-                        hint.blocked(&title, &format!("[E] Craft {}", tool.label()))
+                        hint.blocked(&title, &format!("[V] Craft {}", tool.label()))
                     }
                 }
             }
@@ -401,7 +399,7 @@ pub(super) fn objective(field: &Field) -> String {
             return hint.into();
         }
         if !f.progress.studies.is_empty() {
-            return "F at the bench   ·   Research and orders".into();
+            return "I at the bench   ·   Research and orders".into();
         }
         return "The research bench takes samples".into();
     }
@@ -411,11 +409,12 @@ pub(super) fn objective(field: &Field) -> String {
     if station(Crusher) {
         return "Crush ore, then smelt both halves".into();
     }
-    if f.stations
-        .values()
-        .any(|s| !matches!(s.kind, Crate | Splitter | Merger) && !s.output.is_empty())
+    if !f.progress.collected_output
+        && f.stations
+            .values()
+            .any(|s| !s.kind.staging() && !s.output.is_empty())
     {
-        return "Z    Collect finished goods".into();
+        return "Right-click the machine and take its output".into();
     }
     if f.progress.bronze > 0 || has(Item::Bronze) {
         return "Steam needs a boiler and a crusher".into();
@@ -474,7 +473,7 @@ pub(super) fn objective(field: &Field) -> String {
         if matches!(blend, Some((Item::Tin, _))) {
             return "Smelt tin at the hearth".into();
         }
-        return "C    Feed the hearth".into();
+        return "Right-click the hearth to load it".into();
     }
     if has(Item::Pick) || has(Item::IronPick) {
         return "Copper lies in the green seams".into();
@@ -483,7 +482,7 @@ pub(super) fn objective(field: &Field) -> String {
         return "Gather fallen wood · J then T for guidance".into();
     }
     match missing(Recipe::Pick.inputs()) {
-        None => "Tab    Craft a stone pick".into(),
+        None => "V    Craft a stone pick".into(),
         Some((Item::Fiber, _)) => "Tall grass yields fiber".into(),
         Some((item, n)) => format!("Gather {n} more {} for a pick", item.name().to_lowercase()),
     }
@@ -520,13 +519,14 @@ pub(super) fn refresh(
         pack: !session.paused
             && !guide.open
             && (session.pack || console.custom_station_id().is_some()),
-        hidden: session.paused || console.is_open() || guide.open,
+        hidden: session.paused || console.is_open() || guide.open || f.build_menu.open,
         recovery: saves.as_ref().is_some_and(|report| report.recovery != 0),
         debug: session.debug,
         tutorial: session.tutorial,
         tracking: guide.show_compass,
         instruction: guide.instruction(),
-        unbound: f.pack.layout.shortcuts.iter().all(Option::is_none),
+        unbound: (0..10)
+            .all(|i| f.pack.layout.shortcuts[i].is_none() && f.pack.layout.blueprint(i).is_none()),
     };
     if last.as_ref() == Some(&state) {
         return;
@@ -549,7 +549,8 @@ pub(super) fn refresh(
                     && !f.building()
                     && hint.is_empty()
             }
-            Group::Pack => state.pack,
+            Group::Pack => state.pack && !f.crafting.open,
+            Group::Craft => state.pack && f.crafting.open,
             Group::Toast => {
                 // Leave machine badges clear unless a tracked destination needs the upper row.
                 let top = if state.tracking {
@@ -632,7 +633,7 @@ mod objective_tests {
         let id = f.place(StationKind::Hearth, Tile::default()).unwrap();
         assert_eq!(objective(&field), "Gather wood or coal for the hearth");
         field.works.factory.inventory.add(Item::Wood, 1);
-        assert!(objective(&field).contains("Feed the hearth"));
+        assert!(objective(&field).contains("hearth to load"));
         let f = &mut field.works.factory;
         f.auto_feed(id).unwrap();
         f.tick();
@@ -650,11 +651,11 @@ mod objective_tests {
         for _ in 0..Recipe::Copper.seconds() * HZ {
             f.tick();
         }
-        assert!(objective(&field).contains("Collect"));
+        assert!(objective(&field).contains("take its output"));
         let f = &mut field.works.factory;
         f.collect(id).unwrap();
         f.inventory.add(Item::RawCopper, 1);
-        assert!(objective(&field).contains("Feed the hearth"));
+        assert!(objective(&field).contains("hearth to load"));
     }
 
     #[test]
@@ -675,7 +676,7 @@ mod objective_tests {
         for _ in 0..Recipe::Copper.seconds() * HZ {
             field.works.factory.tick();
         }
-        assert!(objective(&field).contains("Collect"));
+        assert!(objective(&field).contains("take its output"));
         field.works.factory.progress.copper_trial = true;
         assert!(objective(&field).contains("research bench"));
     }
@@ -697,63 +698,5 @@ mod objective_tests {
         assert_eq!(objective(&field), "Blend bronze at the workbench");
         field.works.factory.craft(Recipe::BronzeBlend, 1).unwrap();
         assert_eq!(objective(&field), "Gather 8 more stone for a hearth");
-    }
-}
-
-#[cfg(test)]
-mod pack_icon_tests {
-    use super::*;
-    use bevy::ui::FocusPolicy;
-
-    #[test]
-    fn tool_images_match_outputs_and_leave_clicks_on_the_buttons() {
-        let mut app = App::new();
-        app.init_resource::<Fonts>()
-            .init_resource::<Assets<Image>>()
-            .init_resource::<Field>()
-            .insert_resource(Session {
-                pack: true,
-                ..default()
-            })
-            .add_systems(PostStartup, setup)
-            .add_systems(Update, clicks);
-        app.update();
-
-        let mut handles = Vec::new();
-        for (recipe, item) in [(Recipe::Pick, Item::Pick), (Recipe::Hammer, Item::Hammer)] {
-            let world = app.world_mut();
-            let button = world
-                .query_filtered::<(Entity, &Craft), With<Button>>()
-                .iter(world)
-                .find(|(_, craft)| craft.0 == recipe)
-                .expect("missing tool button")
-                .0;
-            let mut images = world.query::<(Entity, &ChildOf, &ImageNode)>();
-            let mut icons = images
-                .iter(world)
-                .filter(|(_, parent, _)| parent.parent() == button);
-            let (icon, _, node) = icons.next().expect("missing tool image");
-            assert!(icons.next().is_none());
-            assert_eq!(world.get::<FocusPolicy>(icon), Some(&FocusPolicy::Pass));
-            assert!(world.get::<Interaction>(icon).is_none());
-
-            assert_eq!(recipe.output(), (item, 1));
-            let image = world.resource::<Assets<Image>>().get(&node.image).unwrap();
-            let expected = solfall::pictograms::icon(item);
-            assert!(
-                image.data.is_some() && image.data == expected.data,
-                "wrong image for {item:?}"
-            );
-            handles.push(node.image.id());
-
-            // Simulate the parent's Interaction exactly as the other input tests do.
-            *world.get_mut::<Interaction>(button).unwrap() = Interaction::Pressed;
-            app.update();
-            assert_eq!(
-                app.world_mut().resource_mut::<Field>().action.take(),
-                Some(recipe)
-            );
-        }
-        assert_ne!(handles[0], handles[1]);
     }
 }

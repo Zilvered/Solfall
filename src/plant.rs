@@ -39,6 +39,16 @@ fn rotation(turns: u8) -> Quat {
     Quat::from_rotation_y((2. - f32::from(turns % 4)) * std::f32::consts::FRAC_PI_2)
 }
 
+/// Inventory-sized view of the actual model, with the movable parts at rest.
+pub(crate) fn icon(kind: StationKind) -> Image {
+    solfall::pictograms::model_icon(models::build(kind).into_iter().flat_map(|(_, shape)| {
+        shape
+            .triangles
+            .into_iter()
+            .map(|(points, color)| (points.map(|p| p.to_array()), color))
+    }))
+}
+
 /// Full physical envelope in metres before any rotation.
 pub fn size(kind: StationKind) -> Vec3 {
     use StationKind::*;

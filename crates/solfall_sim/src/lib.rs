@@ -43,6 +43,9 @@ pub struct Factory {
 pub struct Progress {
     pub studies: BTreeSet<Study>,
     pub bronze: u64,
+    /// Teach the output tray once, including after a partial withdrawal.
+    #[serde(default)]
+    pub collected_output: bool,
     pub copper_trial: bool,
     pub steel: u64,
     pub wire: u64,

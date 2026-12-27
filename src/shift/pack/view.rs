@@ -1,10 +1,10 @@
-//! The grid, tool recipes and shortcuts share one set of inventory images.
+//! Inventory, shortcut management and the searchable recipe reference.
 mod crusher_icon;
 mod machine;
 mod machine_icon;
 use super::*;
 use crate::hud::Fonts;
-use crate::shift::interface::{Craft, Group, HudIcons};
+use crate::shift::interface::{Group, HudIcons};
 use bevy::{
     ecs::hierarchy::ChildSpawnerCommands,
     ui::{
@@ -35,6 +35,8 @@ pub(super) enum Place {
     Selected,
     Drag,
     Input,
+    Machine(solfall_sim::StationKind),
+    Supply(usize),
     Output,
     Ingredient(usize),
 }
@@ -58,7 +60,6 @@ enum Label {
     Pin,
     Uses,
     Lock,
-    Craft(Recipe),
 }
 
 #[derive(Component)]
@@ -255,8 +256,9 @@ fn slot(p: &mut ChildSpawnerCommands, fonts: &Fonts, place: Place) {
     });
 }
 
-fn detail(p: &mut ChildSpawnerCommands, fonts: &Fonts, mut images: Option<&mut Assets<Image>>) {
+fn detail(p: &mut ChildSpawnerCommands, fonts: &Fonts) {
     p.spawn((
+        Section::ItemDetail,
         Node {
             width: Px(338.),
             padding: UiRect::all(Px(16.)),
@@ -314,40 +316,6 @@ fn detail(p: &mut ChildSpawnerCommands, fonts: &Fonts, mut images: Option<&mut A
             control(p, fonts, Action::Uses, "", 125., Some(Label::Uses));
         });
         control(p, fonts, Action::Make, "", 302., Some(Label::Make));
-        for (recipe, button) in [
-            (Recipe::Pick, "1    Make stone pick"),
-            (Recipe::Hammer, "2    Make wooden hammer"),
-        ] {
-            p.spawn((
-                Craft(recipe),
-                Section::PackOnly,
-                Button,
-                Node {
-                    height: Px(58.),
-                    padding: UiRect::horizontal(Px(8.)),
-                    ..row(9.)
-                },
-                BackgroundColor(INK),
-            ))
-            .with_children(|p| {
-                if let Some(images) = images.as_deref_mut() {
-                    let h = images.add(solfall::pictograms::icon(recipe.output().0));
-                    p.spawn((
-                        Node {
-                            width: Px(39.),
-                            height: Px(39.),
-                            ..default()
-                        },
-                        ImageNode::new(h),
-                        FocusPolicy::Pass,
-                    ));
-                }
-                p.spawn(col(0.)).with_children(|p| {
-                    p.spawn(fonts.label(button, 20., true, CREAM));
-                    p.spawn((Label::Craft(recipe), fonts.label("", 17., false, MUTED)));
-                });
-            });
-        }
     });
 }
 
@@ -500,7 +468,8 @@ pub(in crate::shift) fn setup(
                             control(p, fonts, Action::Sort, "S   Sort now", 138., None);
                         });
                     });
-                    detail(p, fonts, images.as_deref_mut());
+                    detail(p, fonts);
+                    machine::supplies(p, fonts);
                 });
                 p.spawn((
                     Node {
@@ -551,8 +520,10 @@ impl Pack {
             Place::Slot(i) => self.visible(self.cursor / PAGE_SIZE * PAGE_SIZE + i),
             Place::Shortcut(i) => self.layout.item(layout::BAR + i),
             Place::Selected => self.active(),
-            Place::Input => Some(self.machine.as_ref()?.input),
-            Place::Output => Some(self.machine.as_ref()?.output),
+            Place::Input => self.input_item(Action::Load),
+            Place::Machine(_) => None,
+            Place::Supply(i) => self.input_item(Action::Supply(i)),
+            Place::Output => self.machine.as_ref()?.output,
             Place::Drag => self.grab.filter(|g| g.pointer).map(|g| g.item),
             Place::Ingredient(i) => {
                 let item = self.active()?;
@@ -574,8 +545,8 @@ impl Pack {
             Action::Starred => self.book && self.starred,
             Action::Restock => !self.layout.manual_refill,
             Action::Auto => self.layout.auto_sort,
-            Action::Load => self.machine.as_ref().is_some_and(|m| {
-                Some(m.input) == self.grab.map(|g| g.item).or_else(|| self.active())
+            Action::Load | Action::Supply(_) => self.input_item(action).is_some_and(|item| {
+                Some(item) == self.grab.map(|g| g.item).or_else(|| self.active())
             }),
             Action::Collect => self.machine.as_ref().is_some_and(|m| m.output_total > 0),
             Action::Filter(category) => category == self.filter,
@@ -596,26 +567,14 @@ fn caption(f: &Field, label: Label) -> (String, Color) {
     let recipe = p.recipe();
     let show_uses = recipe.is_none() || p.uses;
     match label {
-        Label::Machine(which) => p
-            .machine
-            .as_ref()
-            .map_or_else(|| (String::new(), MUTED), |m| which.text(m)),
-        Label::Batch => p.machine.as_ref().map_or_else(
-            || (String::new(), MUTED),
-            |m| {
-                (
-                    format!(
-                        "{} {}  →  {} {}",
-                        m.recipe.inputs()[0].1,
-                        m.input.name(),
-                        m.recipe.output().1,
-                        m.output.name()
-                    ),
-                    CREAM,
-                )
-            },
-        ),
+        Label::Machine(which) => which.text(f),
+        Label::Batch => (String::new(), GOLD),
         Label::Count(place) => {
+            if let Place::Shortcut(i) = place
+                && p.layout.blueprint(i).is_some()
+            {
+                return ("Build".into(), TEAL);
+            }
             let Some(k) = p.shown(place) else {
                 return (String::new(), MUTED);
             };
@@ -654,8 +613,8 @@ fn caption(f: &Field, label: Label) -> (String, Color) {
         Label::Make => {
             let action = match (p.machine.as_ref(), recipe) {
                 (Some(_), _) => "M   Fill machine",
-                (None, Some(r)) if r.craftable() => "M   Make   /   Shift   Max",
-                _ => "B   Item catalog",
+                (None, Some(r)) if r.craftable() => "M    Open in Crafting",
+                _ => "V    Crafting",
             };
             (action.into(), TEAL)
         }
@@ -713,13 +672,11 @@ fn caption(f: &Field, label: Label) -> (String, Color) {
             (catalog::process(recipe.unwrap()), TEAL)
         }
         Label::Notice if p.book => (
-            "Click an ingredient to explore   /   R or U again for more   /   Space   Repeat craft"
-                .into(),
+            "Click an ingredient to explore   /   R or U again for more".into(),
             TEAL,
         ),
         Label::Notice if p.machine.is_some() => (
-            "Shift + G  Fill    /    Away from slots    2  Inventory    3  Routes    R  Cycle"
-                .into(),
+            machine::instructions(p.machine.as_ref().unwrap().kind).into(),
             MUTED,
         ),
         Label::Notice if p.layout.pinned.is_some() => {
@@ -732,8 +689,7 @@ fn caption(f: &Field, label: Label) -> (String, Color) {
         }
         Label::Notice => {
             let movement = "Hover   1–0   Hotbar   /   F   Offhand   /   Q   Drop   /   R   Recipe   /   U   Uses";
-            let save = "3   Axe   /   4   Shovel";
-            (format!("{movement}     /     {save}"), MUTED)
+            (format!("{movement}     /     V   Crafting"), MUTED)
         }
         Label::Name => (
             item.map_or_else(
@@ -809,7 +765,7 @@ fn caption(f: &Field, label: Label) -> (String, Color) {
                     }
                 }
                 _ if p.machine.is_some() => "Machine controls".into(),
-                _ => "Handcrafting".into(),
+                _ => "Field notes".into(),
             },
             GOLD,
         ),
@@ -827,10 +783,10 @@ fn caption(f: &Field, label: Label) -> (String, Color) {
                         |r| r.name().into(),
                     )
                 } else if let Some(m) = &p.machine {
-                    let control = if m.can_change_recipe() {
+                    let control = if m.next_recipe.is_some() {
                         "R   Change recipe"
                     } else {
-                        "Z   Collect"
+                        "H   Details"
                     };
                     [
                         "G   Load one",
@@ -841,10 +797,10 @@ fn caption(f: &Field, label: Label) -> (String, Color) {
                         .into()
                 } else {
                     [
-                        "Pick for seams, axe for trees.",
+                        "Use a pick on ore seams.",
                         "Shovel for clay and sand.",
                         "Equip tools on the hotbar.",
-                        "Open Catalog for recipes.",
+                        "V opens Crafting.",
                     ][i]
                         .into()
                 };
@@ -878,15 +834,6 @@ fn caption(f: &Field, label: Label) -> (String, Color) {
         Label::Uses if recipe.is_none() => ("Uses".into(), FRAME),
         Label::Uses if p.uses => ("R   Recipe".into(), CREAM),
         Label::Uses => ("U   Uses".into(), CREAM),
-        Label::Craft(r) => {
-            let text = r
-                .inputs()
-                .iter()
-                .map(|&(k, n)| format!("{n} {}", k.name()))
-                .collect::<Vec<_>>()
-                .join("   ");
-            (text, if bag.has(r.inputs(), 1) { TEAL } else { MUTED })
-        }
     }
 }
 
@@ -921,7 +868,7 @@ pub(in crate::shift) fn refresh(
     mut previous: Local<Option<u64>>,
 ) {
     let id = console.custom_station_id();
-    if (!session.pack && id.is_none()) || session.paused {
+    if (!session.pack && id.is_none()) || field.crafting.open || session.paused {
         if previous.take().is_some() {
             let p = &mut field.pack;
             p.machine = None;
@@ -985,6 +932,12 @@ pub(in crate::shift) fn refresh(
         return;
     }
     *previous = Some(f.revision);
+    let p = &f.pack;
+    let mut batch = p
+        .machine
+        .as_ref()
+        .and_then(|m| f.works.factory.stations.get(&m.id))
+        .and_then(|s| f.batch_button(s));
     for (section, mut node) in &mut ui.sections {
         let show = match section {
             Section::Station => p.machine.is_some(),
@@ -992,7 +945,24 @@ pub(in crate::shift) fn refresh(
             Section::RecipeChoice(multiple) => p
                 .machine
                 .as_ref()
-                .is_some_and(|m| m.can_change_recipe() == *multiple),
+                .is_some_and(|m| m.next_recipe.is_some() == *multiple),
+            Section::Output(output) => p
+                .machine
+                .as_ref()
+                .is_some_and(|m| m.has_output() == *output),
+            Section::ItemDetail => p.machine.is_none() || p.book,
+            Section::Supplies => p.machine.is_some() && !p.book,
+            Section::Row(i) => p.supply(*i).is_some(),
+            Section::Batch => batch.is_some(),
+            Section::Research(yes) => p
+                .machine
+                .as_ref()
+                .is_some_and(|m| (m.kind == solfall_sim::StationKind::ResearchBench) == *yes),
+            Section::Storage(yes) => p
+                .machine
+                .as_ref()
+                .is_some_and(|m| (m.kind == solfall_sim::StationKind::Crate) == *yes),
+            Section::MoreStock => p.stock_pages() > 1,
             Section::PackOnly => p.machine.is_none(),
             Section::Wear(place) => {
                 let width = Percent(
@@ -1023,7 +993,27 @@ pub(in crate::shift) fn refresh(
         }
     }
     for (&place, mut image) in &mut ui.art {
-        let color = if let Some(k) = p.shown(place)
+        if let Place::Machine(kind) = place {
+            if p.machine.as_ref().is_some_and(|m| m.kind == kind)
+                && image.image == Handle::default()
+                && let Some(assets) = images.as_deref_mut()
+            {
+                image.image = cache
+                    .load_build(assets, crate::shift::build_menu::Blueprint::Station(kind))
+                    .clone();
+            }
+            continue;
+        }
+        let color = if let Place::Shortcut(i) = place
+            && let Some(b) = p.layout.blueprint(i)
+            && let Some(assets) = images.as_deref_mut()
+        {
+            let handle = cache.load_build(assets, b);
+            if image.image != *handle {
+                image.image = handle.clone();
+            }
+            Color::WHITE
+        } else if let Some(k) = p.shown(place)
             && let Some(assets) = images.as_deref_mut()
         {
             let handle = cache.load(assets, k);
@@ -1037,7 +1027,10 @@ pub(in crate::shift) fn refresh(
                 0.15
             } else if !p.book
                 && f.works.factory.inventory.get(k) == 0
-                && !matches!(place, Place::Ingredient(_) | Place::Input | Place::Output)
+                && !matches!(
+                    place,
+                    Place::Ingredient(_) | Place::Input | Place::Supply(_) | Place::Output
+                )
             {
                 0.34
             } else {
@@ -1060,12 +1053,13 @@ pub(in crate::shift) fn refresh(
         });
     }
     for (&label, mut text, mut tint) in &mut ui.labels {
-        let (value, color) =
-            if matches!(label, Label::Notice) && id.is_some() && !console.notice().is_empty() {
-                (console.notice().into(), GOLD)
-            } else {
-                caption(f, label)
-            };
+        let (value, color) = if matches!(label, Label::Batch) {
+            (batch.take().unwrap_or_default(), GOLD)
+        } else if matches!(label, Label::Notice) && id.is_some() && !console.notice().is_empty() {
+            (console.notice().into(), GOLD)
+        } else {
+            caption(f, label)
+        };
         if text.0 != value {
             text.0 = value;
         }

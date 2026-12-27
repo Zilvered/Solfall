@@ -88,13 +88,19 @@ impl Factory {
         self.inventory.check(price, 1)
     }
     pub fn can_place(&self, kind: StationKind, tile: Tile) -> Result<(), String> {
-        self.gate(kind.unlock())?;
         if let Some(id) = self.station_at(tile) {
+            self.gate(kind.unlock())?;
             if self.stations[&id].kind != Hearth || kind.upgrade_cost().is_empty() {
                 return Err("Tile occupied".into());
             }
             return self.can_upgrade(id, kind);
         }
+        self.can_build(kind)
+    }
+    /// Quote a new installation before the player chooses a site.
+    /// An existing hearth may instead qualify for the smaller retrofit bill.
+    pub fn can_build(&self, kind: StationKind) -> Result<(), String> {
+        self.gate(kind.unlock())?;
         if kind == ResearchBench && self.stations.values().any(|m| m.kind == kind) {
             return Err("One research bench per workshop".into());
         }
@@ -253,6 +259,7 @@ impl Factory {
             unit.put(item, 1, proof);
             s.output.take(item, 1);
             unit.drain_to(&mut self.inventory, &mut self.progress);
+            self.progress.collected_output |= !s.kind.staging();
         } else {
             if s.kind == ResearchBench || s.input.get(item) == 0 {
                 return Err("No matching stack".into());
@@ -271,11 +278,13 @@ impl Factory {
     }
 
     pub fn collect(&mut self, id: Id) -> Result<(), String> {
-        let bin = &mut self.stations.get_mut(&id).ok_or(GONE)?.output;
+        let station = self.stations.get_mut(&id).ok_or(GONE)?;
+        let bin = &mut station.output;
         if bin.is_empty() {
             return Err("Nothing ready to collect".into());
         }
         bin.drain_to(&mut self.inventory, &mut self.progress);
+        self.progress.collected_output |= !station.kind.staging();
         Ok(())
     }
     pub fn unload(&mut self, id: Id) -> Result<(), String> {
@@ -290,6 +299,14 @@ impl Factory {
         Ok(())
     }
     pub fn auto_feed(&mut self, id: Id) -> Result<(), String> {
+        self.auto_feed_available(id, |_| u32::MAX)
+    }
+    /// Use the same ingredient and fuel order when the pack reserves locked stacks.
+    pub fn auto_feed_available(
+        &mut self,
+        id: Id,
+        unlocked: impl Fn(Item) -> u32,
+    ) -> Result<(), String> {
         let m = self.get(id)?;
         let stocked = |r: Recipe| {
             r.inputs()
@@ -317,6 +334,7 @@ impl Factory {
             .find(|&i| {
                 matches!(m.kind, Hearth | Boiler)
                     && self.inventory.get(i) > 0
+                    && unlocked(i) > 0
                     && !bill.iter().any(|entry| entry.0 == i)
             })
             .map(|i| (i, 8u32.saturating_sub(m.input.get(i))));
@@ -324,6 +342,7 @@ impl Factory {
         for (i, limit) in bill.iter().map(|&(i, _)| (i, BUFFER)).chain(fuel) {
             let n = limit
                 .min(self.stations[&id].space(i))
+                .min(unlocked(i))
                 .min(self.inventory.get(i));
             if n != 0 {
                 self.insert(id, i, n)?;
@@ -381,5 +400,20 @@ impl Factory {
         p.readings = p.readings.saturating_add(1);
         p.complete = true;
         Ok(())
+    }
+}
+
+#[test]
+fn taking_staged_cargo_never_completes_the_machine_output_lesson() {
+    for kind in [Crate, Merger, Splitter] {
+        let mut f = Factory::default();
+        f.install(1, kind, Tile::default());
+        let station = f.stations.get_mut(&1).unwrap();
+        station.output.add(Item::Copper, 1);
+        f.withdraw_one(1, Item::Copper).unwrap();
+        assert!(!f.progress.collected_output);
+        f.stations.get_mut(&1).unwrap().output.add(Item::Copper, 1);
+        f.collect(1).unwrap();
+        assert!(!f.progress.collected_output);
     }
 }

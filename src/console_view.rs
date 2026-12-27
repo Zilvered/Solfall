@@ -59,6 +59,7 @@ const TABS: [Tab; 5] = [
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Intent {
     Execute(Action),
+    WorkshopBatch(Id),
     PickDestination(Id),
     Close,
 }
@@ -89,6 +90,7 @@ struct Screen {
     id: Id,
     kind: StationKind,
     tab: Tab,
+    details: bool,
     target: Option<Id>,
     batches: u32,
     updated: u64,
@@ -121,6 +123,9 @@ enum Control {
 pub enum StationInput {
     Close,
     Tab(Tab),
+    Details,
+    Message(&'static str),
+    WorkshopBatch(solfall_console::inventory::Port),
     Execute(Action, &'static str),
 }
 
@@ -135,6 +140,8 @@ fn matches_station(action: Action, station: &solfall_sim::Station) -> bool {
         Action::Inventory(
             Transfer::Insert { port, .. }
             | Transfer::Withdraw { port, .. }
+            | Transfer::ReturnInputs { port, .. }
+            | Transfer::DepositMatching(port)
             | Transfer::CollectAll(port),
         ) => port == Port::from(station),
         Action::Station(Command::Pause { id, kind, .. }) => {
@@ -162,7 +169,7 @@ impl ConsoleView {
     pub fn custom_station_id(&self) -> Option<Id> {
         let s = self.screen.as_ref()?;
         let supports = self.custom_station?;
-        (s.tab == Tab::Station && supports(s.kind)).then_some(s.id)
+        (s.tab == Tab::Station && !s.details && supports(s.kind)).then_some(s.id)
     }
 
     pub fn station_input(
@@ -178,13 +185,35 @@ impl ConsoleView {
             self.close();
             return Some(Intent::Close);
         };
+        if s.pending.is_some() {
+            return None;
+        }
         s.pointer = Some(match request? {
             StationInput::Close => Control::Close,
             StationInput::Tab(tab) => Control::Tab(tab),
-            StationInput::Execute(action, label) => {
-                if s.pending.is_some() {
+            StationInput::Details => {
+                // Keep retrofits, the full recipe list and live meters one click away.
+                s.details = true;
+                s.focus(0, 0);
+                if s.refresh(f).is_err() {
+                    self.close();
+                    return Some(Intent::Close);
+                }
+                self.dirty = true;
+                return None;
+            }
+            StationInput::Message(message) => {
+                self.inform(message.into());
+                return None;
+            }
+            StationInput::WorkshopBatch(port) => {
+                if port != station.into() {
+                    self.inform("Station or recipe changed".into());
                     return None;
                 }
+                return Some(Intent::WorkshopBatch(id));
+            }
+            StationInput::Execute(action, label) => {
                 if !matches_station(action, station) {
                     s.notice = "Station or recipe changed".into();
                     self.dirty = true;
@@ -216,6 +245,7 @@ impl ConsoleView {
             id,
             kind: f.stations[&id].kind,
             tab,
+            details: false,
             target,
             batches: 1,
             updated: f.ticks,
@@ -249,6 +279,12 @@ impl ConsoleView {
     }
     pub fn notice(&self) -> &str {
         self.screen.as_ref().map_or("", |s| &s.notice)
+    }
+    pub fn inform(&mut self, message: String) {
+        if let Some(s) = &mut self.screen {
+            s.notice = message;
+            self.dirty = true;
+        }
     }
 
     pub fn close(&mut self) {
@@ -318,8 +354,9 @@ impl ConsoleView {
             match c {
                 Control::Close => unreachable!(),
                 Control::Tab(tab) => {
-                    if s.tabs().contains(&tab) && tab != s.tab {
+                    if s.tabs().contains(&tab) && (tab != s.tab || s.details) {
                         s.tab = tab;
+                        s.details = false;
                         s.focus(0, 0);
                         s.trace = None;
                         s.sweep.clear();

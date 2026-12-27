@@ -1,12 +1,20 @@
 //! The station controls use the same focus, drag targets and art as the pack.
 use super::*;
-use solfall_sim::{StationKind, StationState};
+use solfall_sim::{LinkKind, StationKind, StationState};
 
 #[derive(Component)]
 pub(super) enum Section {
     Station,
     Icon(StationKind),
     RecipeChoice(bool),
+    Output(bool),
+    ItemDetail,
+    Supplies,
+    Row(usize),
+    Batch,
+    Research(bool),
+    Storage(bool),
+    MoreStock,
     PackOnly,
     Progress,
     Wear(Place),
@@ -14,28 +22,160 @@ pub(super) enum Section {
 
 #[derive(Clone, Copy)]
 pub(super) enum Readout {
+    Number,
     Title,
     Recipe,
-    Input,
-    Output,
+    Bill,
+    Port(Action),
+    PortAction(Action),
     Status,
     Supply,
     Rate,
     Pause,
-    Collect,
+    Heading,
+    Instructions,
+    Material(usize),
+    Counts(usize),
+    Page,
+    Return,
+    Details,
+}
+
+pub(super) fn instructions(kind: StationKind) -> &'static str {
+    match kind {
+        StationKind::Boiler => {
+            "Add water by the litre   /   Click a fuel to add one   /   Right-click to take back spare fuel"
+        }
+        StationKind::Crate => {
+            "Drag a stack here to store it   /   Click a stored item to take one   /   Store matching fills existing stacks"
+        }
+        StationKind::ResearchBench => {
+            "Load samples, then open Research to choose a study or return samples"
+        }
+        _ => {
+            "Click an input to add one   /   Shift-click to fill   /   Right-click output for one or click to collect all"
+        }
+    }
 }
 
 impl Readout {
-    pub(super) fn text(self, m: &Snapshot) -> (String, Color) {
+    pub(super) fn text(self, f: &Field) -> (String, Color) {
         use Readout::*;
+        use StationKind::*;
+        let p = &f.pack;
+        let Some(m) = &p.machine else {
+            return (String::new(), MUTED);
+        };
+        let s = &f.works.factory.stations[&m.id];
+        let bag = &f.works.factory.inventory;
         match self {
+            Number => (format!("1    STATION  #{}", m.id), GOLD),
             Title => (m.kind.name().into(), CREAM),
-            Recipe if !m.can_change_recipe() => (m.recipe.name().into(), CREAM),
-            Recipe => (format!("R    {}    >", m.recipe.name()), GOLD),
-            Input => (format!("{} × {}", m.input.name(), m.input_count), CREAM),
-            Output => (format!("{} × {}", m.output.name(), m.output_count), CREAM),
+            Recipe => match m.recipe {
+                Some(r) if m.next_recipe.is_some() => (format!("{}    >", r.name()), GOLD),
+                Some(r) => (r.name().into(), CREAM),
+                None => (
+                    match m.kind {
+                        Boiler => "Steam production",
+                        ResearchBench => s.study.map_or("Research", |study| study.name()),
+                        _ => "Stored goods",
+                    }
+                    .into(),
+                    CREAM,
+                ),
+            },
+            Bill => match m.recipe {
+                Some(r) if r.inputs().len() > 2 => {
+                    let (out, n) = r.output();
+                    (
+                        format!("{} ingredients  →  {n} {}", r.inputs().len(), out.name()),
+                        CREAM,
+                    )
+                }
+                Some(r) => {
+                    let mut inputs = r.inputs().iter().map(|(k, n)| format!("{n} {}", k.name()));
+                    let mut line = inputs.next().unwrap_or_default();
+                    for input in inputs {
+                        line.push_str(&format!(" + {input}"));
+                    }
+                    let (out, n) = r.output();
+                    (format!("{line}  →  {n} {}", out.name()), CREAM)
+                }
+                None if m.kind == Boiler => (
+                    format!(
+                        "{:.2} / 4 L    ·    {:.2} steam sent",
+                        s.water_litres(),
+                        s.steam_units()
+                    ),
+                    CREAM,
+                ),
+                None if m.kind == ResearchBench => (
+                    format!(
+                        "{} studies complete",
+                        f.works.factory.progress.studies.len()
+                    ),
+                    CREAM,
+                ),
+                None => (
+                    format!("{} items    ·    {} types", m.output_total, m.slots.len()),
+                    CREAM,
+                ),
+            },
+            Port(Action::Collect) => (
+                m.output.map_or_else(
+                    || "Empty".into(),
+                    |k| format!("{} × {}", k.name(), m.output_count),
+                ),
+                CREAM,
+            ),
+            Port(action) => {
+                let title = match p.input_item(action) {
+                    Some(Item::Water) => format!("Water   {:.2} L", s.water_litres()),
+                    Some(k) if m.kind == Crate => k.name().to_owned(),
+                    Some(k) => format!("{} × {}", k.name(), s.input.get(k)),
+                    None => "From pack".into(),
+                };
+                (title, CREAM)
+            }
+            PortAction(Action::Collect) => (
+                format!("Collect all   ({})", m.output_total),
+                if m.output_total > 0 { GOLD } else { MUTED },
+            ),
+            PortAction(action) => (
+                match (m.kind, action) {
+                    (Crate, _) => "Store item",
+                    (Boiler, Action::Load) => "Add 1 litre",
+                    (Boiler, _) => "Add fuel",
+                    _ => "Add one",
+                }
+                .into(),
+                GOLD,
+            ),
+            Status
+                if m.kind == Crate
+                    && [Item::Coil, Item::RawCopper, Item::RawIron]
+                        .iter()
+                        .any(|&item| s.output.get(item) > 0) =>
+            {
+                ("Manual pickup can void belt delivery credit".into(), GOLD)
+            }
+            Status if m.kind == ResearchBench && s.study.is_none() && !m.paused => {
+                let progress = &f.works.factory.progress;
+                let caption = if progress.complete {
+                    "First Shift complete".into()
+                } else if progress.order_active {
+                    format!(
+                        "Instrument coils   {}/{}",
+                        progress.coils,
+                        solfall_sim::ORDER_SIZE
+                    )
+                } else {
+                    "Choose a study in Research".into()
+                };
+                (caption, TEAL)
+            }
             Status => match m.state {
-                StationState::Running => (
+                StationState::Running if m.recipe.is_some() => (
                     format!(
                         "Running   {:.0}%   ·   {} s at rated speed",
                         m.progress * 100.,
@@ -44,40 +184,108 @@ impl Readout {
                     TEAL,
                 ),
                 StationState::Paused => (format!("Paused    {:.0}%", m.progress * 100.), GOLD),
-                StationState::OutputFull => ("Output full   ·   Collect to continue".into(), BAD),
+                StationState::OutputFull if m.kind != Crate => {
+                    ("Output full   ·   Collect to continue".into(), BAD)
+                }
+                StationState::Ready | StationState::Running => (m.status.clone(), TEAL),
                 _ => (m.status.clone(), BAD),
             },
             Supply => match (&m.warning, m.supply) {
                 (Some(reason), _) => (reason.clone(), BAD),
-                (None, Some(id)) if m.kind == StationKind::Bender => {
+                (None, Some(id)) if m.kind.can_receive(LinkKind::Power) => {
                     (format!("LV   /   Turbine #{id}"), TEAL)
                 }
                 (None, Some(id)) => (format!("Steam   /   Boiler #{id}"), TEAL),
-                (None, None) => ("Supply disconnected".into(), BAD),
+                _ => (
+                    match m.kind {
+                        Boiler => format!("{:.2} coal equivalent", s.fuel_coal()),
+                        Hearth => format!("{} smelts on charge", s.smelts_left()),
+                        ResearchBench => "Sample storage".into(),
+                        Crate => "Belt storage".into(),
+                        _ => "Self-powered".into(),
+                    },
+                    TEAL,
+                ),
             },
+            Rate if m.kind == Boiler => (format!("Heat   {:.0}%", m.progress * 100.), MUTED),
+            Rate if m.kind == Crate => (format!("{} per item", solfall_sim::CRATE_CAPACITY), MUTED),
+            Rate if m.kind == ResearchBench => (format!("{} per type", solfall_sim::BUFFER), MUTED),
             Rate => (format!("Rated   {} items / min", m.rated_per_min), MUTED),
-            Pause => (
-                if m.paused {
-                    "Space    Resume"
-                } else {
-                    "Space    Pause"
+            Pause => (if m.paused { "Resume" } else { "Pause" }.into(), CREAM),
+            Heading => (
+                match m.kind {
+                    ResearchBench => "SAMPLES",
+                    Crate => "IN STORAGE",
+                    _ => "MATERIALS",
                 }
                 .into(),
-                CREAM,
+                GOLD,
             ),
-            Collect => (
-                format!("Z    Collect all   ({})", m.output_total),
-                if m.output_total > 0 { GOLD } else { MUTED },
+            Instructions => (
+                match m.kind {
+                    Crate => "Click to take one   ·   Drag to store",
+                    ResearchBench => "Click to load samples",
+                    Boiler => "Click to add water or fuel",
+                    _ => "Click to add   ·   Right-click to take",
+                }
+                .into(),
+                MUTED,
             ),
+            Material(i) => match p.supply(i) {
+                Some(slot) if slot.fuel => (format!("{}    /    Fuel", slot.item.name()), GOLD),
+                Some(slot) => {
+                    let name = slot.item.name();
+                    match m.recipe.and_then(|r| r.inputs().get(i)) {
+                        Some(&(_, n)) if n > 1 => (format!("{name}   × {n} / cycle"), CREAM),
+                        _ => (name.into(), CREAM),
+                    }
+                }
+                None => (String::new(), MUTED),
+            },
+            Counts(i) => {
+                let Some(slot) = p.supply(i) else {
+                    return (String::new(), MUTED);
+                };
+                let stock = bag.get(slot.item);
+                let stored = if slot.item == Item::Water {
+                    format!("{:.2} L", s.water_litres())
+                } else {
+                    slot.count.to_string()
+                };
+                (
+                    format!("Pack  {stock}     ·     Here  {stored}"),
+                    if stock > 0 || slot.count > 0 {
+                        TEAL
+                    } else {
+                        MUTED
+                    },
+                )
+            }
+            Page => (
+                format!(
+                    "{} / {}   >",
+                    p.stock_page % p.stock_pages() + 1,
+                    p.stock_pages()
+                ),
+                GOLD,
+            ),
+            Return if m.kind == Crate => ("Store matching".into(), GOLD),
+            Return if m.kind == Boiler => ("Return fuel".into(), CREAM),
+            Return if m.paused && m.progress > 0. && m.recipe.is_some() => {
+                ("Cancel batch".into(), BAD)
+            }
+            Return => ("Return inputs".into(), CREAM),
+            Details if m.kind == Hearth => ("Recipes / refit".into(), GOLD),
+            Details => ("H   Details".into(), CREAM),
         }
     }
 }
 
-fn port(p: &mut ChildSpawnerCommands, fonts: &Fonts, input: bool) {
-    let (action, place, label) = if input {
-        (Action::Load, Place::Input, Readout::Input)
-    } else {
-        (Action::Collect, Place::Output, Readout::Output)
+fn port(p: &mut ChildSpawnerCommands, fonts: &Fonts, action: Action) {
+    let place = match action {
+        Action::Load => Place::Input,
+        Action::Supply(i) => Place::Supply(i),
+        _ => Place::Output,
     };
     p.spawn((
         action,
@@ -95,16 +303,15 @@ fn port(p: &mut ChildSpawnerCommands, fonts: &Fonts, input: bool) {
         BackgroundColor(BAY),
     ))
     .with_children(|p| {
-        p.spawn((Label::Machine(label), fonts.label("", 19., true, CREAM)));
-        icon(p, place, Px(75.));
-        if input {
-            p.spawn(fonts.label("G    Load one", 20., true, GOLD));
-        } else {
-            p.spawn((
-                Label::Machine(Readout::Collect),
-                fonts.label("", 20., true, GOLD),
-            ));
-        }
+        p.spawn((
+            Label::Machine(Readout::Port(action)),
+            fonts.label("", 18., true, CREAM),
+        ));
+        icon(p, place, Px(72.));
+        p.spawn((
+            Label::Machine(Readout::PortAction(action)),
+            fonts.label("", 20., true, GOLD),
+        ));
     });
 }
 
@@ -133,11 +340,15 @@ pub(super) fn setup(
             p.spawn(row(7.)).with_children(|p| {
                 if let Some(images) = images {
                     use StationKind::{Bender, Crusher, Wiremill};
-                    for kind in [Crusher, Wiremill, Bender] {
-                        let image = machine_icon::icon(kind);
+                    for &kind in StationKind::ALL.iter().filter(|&&k| Snapshot::supports(k)) {
+                        let image = match kind {
+                            Crusher | Wiremill | Bender => images.add(machine_icon::icon(kind)),
+                            _ => Handle::default(),
+                        };
                         p.spawn((
                             Section::Icon(kind),
-                            ImageNode::new(images.add(image)),
+                            Place::Machine(kind),
+                            ImageNode::new(image),
                             Node {
                                 width: Px(70.),
                                 height: Px(70.),
@@ -148,7 +359,10 @@ pub(super) fn setup(
                     }
                 }
                 p.spawn(col(1.)).with_children(|p| {
-                    p.spawn(fonts.label("1    STATION", 18., true, GOLD));
+                    p.spawn((
+                        Label::Machine(Readout::Number),
+                        fonts.label("", 18., true, GOLD),
+                    ));
                     p.spawn((
                         Label::Machine(Readout::Title),
                         fonts.label("", 28., true, CREAM),
@@ -160,7 +374,7 @@ pub(super) fn setup(
                 control(p, fonts, Action::Routes, "3    Routes", 119., None);
             });
         });
-        port(p, fonts, true);
+        port(p, fonts, Action::Load);
         p.spawn(Node {
             flex_grow: 1.,
             flex_basis: Px(0.),
@@ -183,7 +397,7 @@ pub(super) fn setup(
                         fonts,
                         Action::NextRecipe,
                         "",
-                        232.,
+                        265.,
                         Some(Label::Machine(Readout::Recipe)),
                     );
                 });
@@ -194,7 +408,10 @@ pub(super) fn setup(
                         fonts.label("", 20., true, CREAM),
                     ));
                 });
-            p.spawn((Label::Batch, fonts.label("", 19., true, CREAM)));
+            p.spawn((
+                Label::Machine(Readout::Bill),
+                fonts.label("", 18., true, CREAM),
+            ));
             p.spawn((
                 Node {
                     width: Percent(100.),
@@ -219,7 +436,10 @@ pub(super) fn setup(
                 fonts.label("", 19., true, TEAL),
             ));
         });
-        port(p, fonts, false);
+        for (output, action) in [(true, Action::Collect), (false, Action::Supply(1))] {
+            p.spawn((Section::Output(output), Node::default()))
+                .with_children(|p| port(p, fonts, action));
+        }
         p.spawn(Node {
             width: Px(193.),
             ..col(9.)
@@ -242,5 +462,114 @@ pub(super) fn setup(
                 Some(Label::Machine(Readout::Pause)),
             );
         });
+    });
+}
+
+/// This column replaces recipe browsing only while the player is operating
+/// a machine. Each material row is both a one-unit button and a stack target.
+pub(super) fn supplies(p: &mut ChildSpawnerCommands, fonts: &Fonts) {
+    p.spawn((
+        Section::Supplies,
+        Node {
+            width: Px(338.),
+            padding: UiRect::all(Px(13.)),
+            border: UiRect::all(Px(2.)),
+            ..col(7.)
+        },
+        BackgroundColor(BAY),
+        BorderColor(FRAME),
+    ))
+    .with_children(|p| {
+        p.spawn(Node {
+            justify_content: JustifyContent::SpaceBetween,
+            ..row(5.)
+        })
+        .with_children(|p| {
+            p.spawn((
+                Label::Machine(Readout::Heading),
+                fonts.label("", 23., true, GOLD),
+            ));
+            p.spawn((Section::MoreStock, Node::default()))
+                .with_children(|p| {
+                    control(
+                        p,
+                        fonts,
+                        Action::NextStock,
+                        "",
+                        100.,
+                        Some(Label::Machine(Readout::Page)),
+                    );
+                });
+        });
+        p.spawn((
+            Label::Machine(Readout::Instructions),
+            fonts.label("", 18., false, MUTED),
+        ));
+        for i in 0..super::super::machine::ROWS {
+            p.spawn((
+                Section::Row(i),
+                Action::Supply(i),
+                Button,
+                RelativeCursorPosition::default(),
+                Node {
+                    height: Px(58.),
+                    padding: UiRect::horizontal(Px(8.)),
+                    border: UiRect::all(Px(1.)),
+                    ..row(10.)
+                },
+                BorderColor(FRAME),
+                BackgroundColor(INK),
+            ))
+            .with_children(|p| {
+                icon(p, Place::Supply(i), Px(42.));
+                p.spawn(col(0.)).with_children(|p| {
+                    p.spawn((
+                        Label::Machine(Readout::Material(i)),
+                        fonts.label("", 20., true, CREAM),
+                    ));
+                    p.spawn((
+                        Label::Machine(Readout::Counts(i)),
+                        fonts.label("", 17., false, MUTED),
+                    ));
+                });
+            });
+        }
+        p.spawn(Node {
+            flex_grow: 1.,
+            ..default()
+        });
+        p.spawn((Section::Batch, Node::default()))
+            .with_children(|p| {
+                control(p, fonts, Action::Batch, "", 308., Some(Label::Batch));
+            });
+        p.spawn((Section::Research(false), row(8.)))
+            .with_children(|p| {
+                for (storage, action) in [(true, Action::Deposit), (false, Action::Return)] {
+                    p.spawn((Section::Storage(storage), Node::default()))
+                        .with_children(|p| {
+                            control(
+                                p,
+                                fonts,
+                                action,
+                                "",
+                                151.,
+                                Some(Label::Machine(Readout::Return)),
+                            );
+                        });
+                }
+                control(
+                    p,
+                    fonts,
+                    Action::Details,
+                    "",
+                    147.,
+                    Some(Label::Machine(Readout::Details)),
+                );
+            });
+        p.spawn((Section::Research(true), row(8.)))
+            .with_children(|p| {
+                control(p, fonts, Action::Research, "4    Research", 159., None);
+                control(p, fonts, Action::Order, "5    Order", 139., None);
+            });
     });
 }

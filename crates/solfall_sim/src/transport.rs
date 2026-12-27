@@ -95,7 +95,8 @@ impl StationKind {
             Belt => !matches!(self, Workbench | Intake | Drill | Turbine),
         }
     }
-    fn staging(self) -> bool {
+    /// Cargo is held for transfer here, rather than produced by a recipe.
+    pub fn staging(self) -> bool {
         matches!(self, Crate | Merger | Splitter)
     }
 }

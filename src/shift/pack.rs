@@ -37,9 +37,10 @@ pub(super) struct Pack {
     starred: bool,
     history: Vec<Item>,
     variant: usize,
-    previous: Option<Recipe>,
+    pub(super) previous: Option<Recipe>,
     make: Option<Recipe>,
     machine: Option<Snapshot>,
+    stock_page: usize,
     pub(super) request: Option<StationInput>,
 }
 
@@ -69,11 +70,19 @@ pub(super) enum Action {
     Pin,
     Uses,
     Load,
+    Supply(usize),
+    Return,
+    Batch,
+    Deposit,
+    NextStock,
     Collect,
     Pause,
     NextRecipe,
+    Details,
     Inventory,
     Routes,
+    Research,
+    Order,
     Close,
 }
 
@@ -112,6 +121,11 @@ impl Pack {
     }
 
     pub(super) fn focus_input(&mut self, factory: &solfall_sim::Factory, id: solfall_sim::Id) {
+        self.stock_page = 0;
+        // Enter the machine with real stack targets even if the player last
+        // closed the pack while browsing an unowned catalog item.
+        self.book = false;
+        self.select_first();
         if self.filter == Category::All
             && self.search.is_empty()
             && let Some(recipe) = factory.stations.get(&id).and_then(|s| s.recipe)
@@ -232,8 +246,9 @@ impl Pack {
             Op::Pause => "Machine paused",
             Op::Collect => "All output collected",
             Op::Withdraw(_) => "One returned to pack",
-            Op::NextRecipe if !machine.can_change_recipe() => return,
-            Op::NextRecipe => "Recipe changed",
+            Op::Select(_) => "Recipe changed",
+            Op::Return => "Unspent inputs returned",
+            Op::Deposit => "Matching stacks stored",
         };
         self.request = Some(StationInput::Execute(machine.command(op), label));
     }
@@ -271,15 +286,14 @@ impl Pack {
             }
             Action::Restock => self.layout.manual_refill = !self.layout.manual_refill,
             Action::Make => {
-                if let Some(m) = &self.machine {
-                    self.transfer(Op::Load(
-                        m.input,
-                        Quantity::Stack(self.unlocked_count(m.input)),
-                    ));
-                } else if let Some(recipe) = self.recipe().filter(|r| r.craftable()) {
-                    self.make = Some(recipe);
+                if self.machine.is_some() {
+                    self.click_input(Action::Load, false, true);
                 } else {
-                    self.choose(Action::Book, false);
+                    self.make = Some(
+                        self.recipe()
+                            .filter(|r| r.craftable())
+                            .unwrap_or(Recipe::Pick),
+                    );
                 }
             }
             Action::Filter(category) => {
@@ -295,24 +309,33 @@ impl Pack {
             }
             Action::Inventory => self.request = Some(StationInput::Tab(StationTab::Inventory)),
             Action::Routes => self.request = Some(StationInput::Tab(StationTab::Routes)),
+            Action::Research => self.request = Some(StationInput::Tab(StationTab::Research)),
+            Action::Order => self.request = Some(StationInput::Tab(StationTab::Order)),
+            Action::Details => self.request = Some(StationInput::Details),
             Action::Close => self.request = Some(StationInput::Close),
             Action::Collect if right => {
-                if let Some(m) = &self.machine {
-                    self.transfer(Op::Withdraw(m.output));
+                if let Some(item) = self.machine.as_ref().and_then(|m| m.output) {
+                    self.transfer(Op::Withdraw(item));
                 }
             }
-            Action::Collect => self.transfer(Op::Collect),
-            Action::NextRecipe => self.transfer(Op::NextRecipe),
+            Action::Collect if self.machine.as_ref().is_some_and(Snapshot::has_output) => {
+                self.transfer(Op::Collect)
+            }
+            Action::NextRecipe => {
+                if let Some(r) = self.machine.as_ref().and_then(|m| m.next_recipe) {
+                    self.transfer(Op::Select(r));
+                }
+            }
             Action::Pause => self.transfer(Op::Pause),
-            Action::Load => {
+            Action::Load | Action::Supply(_) => self.click_input(action, right, false),
+            Action::Return => self.transfer(Op::Return),
+            Action::Deposit => self.transfer(Op::Deposit),
+            Action::Batch => {
                 if let Some(m) = &self.machine {
-                    self.transfer(if right {
-                        Op::Withdraw(m.input)
-                    } else {
-                        Op::Load(m.input, Quantity::One)
-                    });
+                    self.request = Some(StationInput::WorkshopBatch(m.port()));
                 }
             }
+            Action::NextStock => self.stock_page = (self.stock_page + 1) % self.stock_pages(),
             Action::Clear => {
                 self.search.clear();
                 self.history.clear();
@@ -373,13 +396,10 @@ impl Pack {
             self.choose(Action::Search, false);
             return None;
         }
-        if let Some(m) = &self.machine {
+        if self.machine.is_some() {
             if shift && keys.just_pressed(KeyG) {
                 self.grab = None;
-                self.transfer(Op::Load(
-                    m.input,
-                    Quantity::Stack(self.unlocked_count(m.input)),
-                ));
+                self.click_input(Action::Load, false, true);
                 return None;
             }
             for (key, action) in [
@@ -387,6 +407,7 @@ impl Pack {
                 (KeyZ, Action::Collect),
                 (Space, Action::Pause),
                 (KeyR, Action::NextRecipe),
+                (KeyH, Action::Details),
             ] {
                 if keys.just_pressed(key) && !(self.book && key == KeyR) {
                     self.choose(action, false);
@@ -400,15 +421,14 @@ impl Pack {
                     self.layout.move_slot(self.cursor, layout::BAR + n);
                     self.grab = None;
                 }
-            } else if self.machine.is_some() && n < 3 {
+            } else if self.machine.is_some() && n < 5 {
                 match n {
                     1 => self.choose(Action::Inventory, false),
                     2 => self.choose(Action::Routes, false),
+                    3 => self.choose(Action::Research, false),
+                    4 => self.choose(Action::Order, false),
                     _ => {}
                 }
-            } else if self.machine.is_none() && n < 4 {
-                self.grab = None;
-                return Some([Recipe::Pick, Recipe::Hammer, Recipe::Axe, Recipe::Shovel][n]);
             }
             return None;
         }
@@ -436,8 +456,6 @@ impl Pack {
             } else {
                 self.begin(false);
             }
-        } else if keys.just_pressed(Space) && self.machine.is_none() {
-            return self.previous;
         } else if keys.just_pressed(Backspace)
             && let Some(item) = self.history.pop()
         {
@@ -463,7 +481,7 @@ impl Pack {
                 }
             }
         }
-        None
+        self.make.take()
     }
 
     fn inspect(&mut self, keys: &ButtonInput<KeyCode>, item: Item) {
@@ -492,17 +510,26 @@ impl Pack {
         command: solfall_console::inventory::Command,
     ) -> Result<(), String> {
         use solfall_console::inventory::{Command, apply_available};
-        let track = matches!(
-            command,
-            Command::Insert { .. } | Command::DepositMatching(_)
-        );
+        // Classic inventory and recipe pages can add goods without visiting
+        // the slot grid. Reconcile before checking what is really unlocked.
+        if self.machine.is_none() {
+            self.layout.reconcile(&f.inventory);
+        }
+        // A direct click or drag can only spend one item type.
+        if let Command::Insert { item, .. } = command {
+            let old = f.inventory.get(item);
+            apply_available(f, command, |i| self.unlocked_count(i))?;
+            self.spent(item, old - f.inventory.get(item));
+            return Ok(());
+        }
+        let track = matches!(command, Command::AutoFeed(_) | Command::DepositMatching(_));
         let before = track.then(|| f.inventory.iter().collect::<Vec<_>>());
         apply_available(f, command, |item| self.unlocked_count(item))?;
         if let Some(before) = before {
             for (item, old) in before {
                 let n = old.saturating_sub(f.inventory.get(item));
                 if n > 0 {
-                    self.spent(item, n);
+                    self.spent_unlocked(item, n);
                 }
             }
         }
@@ -582,7 +609,7 @@ pub(super) fn input(
     let station = console.as_deref().and_then(ConsoleView::custom_station_id);
     let p = &mut f.pack;
     p.request = None;
-    let active = !session.paused && (session.pack || station.is_some());
+    let active = !session.paused && !f.crafting.open && (session.pack || station.is_some());
     if !p.typing || !active {
         events.clear();
     }
@@ -690,7 +717,8 @@ pub(super) fn input(
         return;
     }
     if let Some(recipe) = p.keyboard(&keys).or_else(|| p.make.take()) {
-        f.action = Some(recipe);
+        f.set_crafting(true);
+        f.crafting.select(recipe);
     }
 }
 #[cfg(test)]

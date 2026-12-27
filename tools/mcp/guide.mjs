@@ -162,12 +162,13 @@ await withGame(async game => {
   assert.equal(supplied.guide.route, null);
   assert.match(supplied.guide.following, /Craft your stone pick/);
   const ready = await press('J');
-  assert.match(objective(ready, 0, pick).action, /Tab.*1/);
+  assert.match(objective(ready, 0, pick).action, /V.*1/);
   await shot('pick-ready', ready);
   screen(await press('Escape'));
 
   screen(await press('Tab'), 'pack');
   screen(await press('J'), 'pack');
+  await press('V');
   const crafted = await take('Stone pick', 1, '1');
   assert.deepEqual(crafted.field.items, { Wood: 10, Stone: 29, Fiber: 15, 'Stone pick': 1 });
   screen(await press('Escape'));

@@ -1,5 +1,5 @@
 //! An explicit, bounded alternative to bulk feeding for the first steam line.
-//! Nothing is ordered or reserved until the player presses G.
+//! Nothing is ordered or reserved until the player confirms a batch.
 use super::*;
 use crate::shift::guide::batch_target;
 use solfall_sim::{BUFFER, FUELS, Station};
@@ -13,6 +13,26 @@ struct Batch {
 impl Field {
     pub(in crate::shift) fn batch_hint(&self, s: &Station) -> Option<String> {
         self.batch(s).ok().map(|batch| batch.hint)
+    }
+
+    pub(in crate::shift) fn batch_button(&self, s: &Station) -> Option<String> {
+        if !matches!(s.kind, Kind::Hearth | Kind::Crusher) {
+            return None;
+        }
+        let batch = self.batch(s).ok()?;
+        let [(first, n), rest @ ..] = batch.loads.as_slice() else {
+            return None;
+        };
+        // Up to three fuel types can be mixed. Show their combined count
+        // on the narrow button, including fuel-only top-ups.
+        let fuel = rest.iter().map(|(_, n)| n).sum::<u32>();
+        Some(if fuel == 0 {
+            format!("Load {n} {}", first.name())
+        } else if FUELS.contains(first) {
+            format!("Load {} fuel", fuel + n)
+        } else {
+            format!("Load {n} {} + {fuel} fuel", first.name())
+        })
     }
 
     fn batch(&self, s: &Station) -> Result<Batch, String> {
@@ -70,7 +90,7 @@ impl Field {
         let (product, size) = r.output();
         let room = BUFFER.saturating_sub(s.output.get(product)) / size;
         if room == 0 {
-            return Err("Z · Collect output to make room".into());
+            return Err("The output tray is full".into());
         }
         let mut runs = target
             .min(room)

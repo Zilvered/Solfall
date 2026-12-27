@@ -137,6 +137,39 @@ fn custom_controls_replace_only_the_station_tab_of_registered_machines() {
 }
 
 #[test]
+fn a_workshop_top_up_cannot_cross_a_recipe_change_or_another_station() {
+    use solfall_console::inventory::Port;
+    let mut f = Factory::default();
+    let id = install(&mut f, K::Hearth);
+    let other = install(&mut f, K::Hearth);
+    let mut view = ConsoleView::default();
+    view.use_custom_station(|kind| kind == K::Hearth);
+    view.open(&f, id).unwrap();
+    let old = Port::from(&f.stations[&id]);
+    f.select(id, Recipe::Tin).unwrap();
+    for stale in [old, Port::from(&f.stations[&other])] {
+        assert_eq!(
+            view.station_input(&f, Some(StationInput::WorkshopBatch(stale)), |_| Ok(())),
+            None
+        );
+        assert_eq!(view.notice(), "Station or recipe changed");
+    }
+    let current = Port::from(&f.stations[&id]);
+    assert_eq!(
+        view.station_input(&f, Some(StationInput::WorkshopBatch(current)), |_| Ok(())),
+        Some(Intent::WorkshopBatch(id))
+    );
+    assert_eq!(
+        view.station_input(&f, Some(StationInput::Details), |_| Ok(())),
+        None
+    );
+    assert_eq!(view.custom_station_id(), None);
+    assert_eq!(view.input(&f, &hit(Digit1)), None);
+    assert_eq!(view.custom_station_id(), Some(id));
+    assert_eq!(view.notice(), "");
+}
+
+#[test]
 fn custom_controls_only_dispatch_for_the_open_station_and_current_recipe() {
     use solfall_console::inventory::{Command as Transfer, Port, Quantity};
     let mut f = Factory::default();

@@ -265,7 +265,7 @@ fn studying_assembly_first_still_allows_extraction_before_the_order() {
     let previous = input(KeyCode::BracketLeft);
     field.operate(id, &previous).unwrap();
     field.operate(id, &previous).unwrap();
-    let begin = input(KeyCode::KeyV);
+    let begin = input(KeyCode::Enter);
     field.operate(id, &begin).unwrap();
     let f = &mut field.works.factory;
     assert!(!f.progress.order_active);

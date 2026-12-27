@@ -332,11 +332,16 @@ fn draw(s: &Screen, mut put: impl FnMut(Cell)) {
         false,
     ));
     for (i, &tab) in s.tabs().iter().enumerate() {
+        let back = s.details && tab == Tab::Station;
         put(button(
             [24. + i as f32 * 165., 88., 158., 38.],
-            format!("{}    {tab:?}", i + 1),
+            if back {
+                "1    Back to slots".to_owned()
+            } else {
+                format!("{}    {tab:?}", i + 1)
+            },
             Control::Tab(tab),
-            s.tab == tab,
+            s.tab == tab && !back,
         ));
     }
     if s.tab == Tab::Routes {

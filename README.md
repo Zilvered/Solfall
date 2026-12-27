@@ -26,7 +26,7 @@ Adjust ReleaseDir if CARGO_TARGET_DIR is set. Run the extracted launcher with `-
 
 ## Run the game
 
-On the development PC, open `Current Version/Solfall.exe` from the desktop project. To build from a checkout with Rust and the MSVC build tools installed, run this in the project root.
+On the development PC, use the Solfall playtest shortcut. To build from a checkout with Rust and the MSVC build tools installed, run this in the project root.
 
 ```powershell
 cargo run --locked --profile prototype
@@ -36,7 +36,9 @@ Use WASD to walk, Shift to sprint, Space to jump and the mouse to look around. R
 
 The valley plays footsteps, gathering and construction sounds. Listen for a finished batch or study and the nearest working steam machine. Effects start at 50% master volume. The separate **Footsteps** slider in the Escape menu starts at 20%. Drag to the far left to mute steps. The setting follows the local profile across worlds. Pass `--mute` to launch without opening an audio device. Automated checks and camera tours stay silent.
 
-The default is `--valley=0`. Use 1 or 2 for different ore locations on the same 1 km² terrain. Aim at a fallen branch, loose stone or tall grass. **Hold left-click** to gather. **C** also works. Press **G** for a batch of up to 64. Open the pack with **E** and make a stone pick using three stone, two wood and one fiber. A newly crafted gathering tool selects a free hotbar slot when possible. Select it before mining a seam. Sprinting and gathering require no food.
+The default is `--valley=0`. Use 1 or 2 for different ore locations on the same 1 km² terrain. Aim at a fallen branch, loose stone or tall grass. **Hold left-click** to gather. **C** also works. Press **V**, then **1** on the Hand tools page to make a stone pick using three stone, two wood and one fiber. A newly crafted gathering tool selects a free hotbar slot when possible. Select it before mining a seam. Sprinting and gathering require no food.
+
+For a private test run, `cargo run --locked --profile prototype --features playtest-tools` adds **G** to gather up to 64 at once. Leave this feature off when sharing a playtest. Machine loading and the graphics menu keep their own G controls in all builds.
 
 **Wrong tool in hand?** Aim at the resource and middle-click or press **T**. This selects a matching tool already on the hotbar. Otherwise it tries to move an iron tool, then a stone tool, into a free slot. Full hotbars and locked stacks stay intact. Press left-click separately to gather. On a machine, the same shortcut copies the machine for placement.
 
@@ -55,17 +57,23 @@ The default is `--valley=0`. Use 1 or 2 for different ore locations on the same 
 | Q or Ctrl+Q | Drop one or the stack under the pointer. In the world this uses the active hand. Right-click nearby, away from machines, to recover a pile. Water and pails stay together in the pack. |
 | L, S, O, N | Lock the hovered slot, sort, toggle auto-sort or toggle refill. Manual moves turn auto-sort off. Refill draws an unlocked spare from the pack when a tool breaks. |
 
-The five rows hold 50 stacks per page, with **[ ]** for overflow. Most stacks hold 64. Tools have individual slots and wear bars. The ten hotbar slots and offhand hold real items. The gold outline marks your active slot. [Saving a shift](#saving-a-shift) keeps these positions, locks, favorites, recipe pin, tool wear and dropped piles.
+The five rows hold 50 stacks per page, with **[ ]** for overflow. Most stacks hold 64. Tools have individual slots and wear bars. The ten hotbar slots can hold real items or [building shortcuts](#first-workshop). The offhand holds items. The gold outline marks your active slot. [Saving a shift](#saving-a-shift) keeps these positions, locks, favorites, recipe pin, tool wear and dropped piles.
 
 **B** opens the item catalog inside the pack. **Ctrl+F** searches even for items you have never held. Press Enter to finish typing. Hover and press **R** for production, **U** for uses or **A** to bookmark. Repeat R or U to cycle alternatives. Click an ingredient or product to follow its recipe. Backspace goes back or clears the search. **P** pins a recipe on the HUD. Ingredient counts compare what you carry with the cost of a batch.
 
-Choose a recipe and press **M** to make it by hand or within reach of a workbench. Hold Shift for the maximum or press Space to repeat the last successful craft. Away from slots, press 1 for a stone pick, 2 for a hammer, 3 for a stone axe or 4 for a stone shovel. Machines keep working while you browse.
+### Crafting
+
+Press **V** to open Crafting. Use **H** for hand tools or **W** for workbench recipes. Click a card or use the arrow keys to inspect the ingredients, output and amount you can make. Page through longer lists with **[ ]** or the wheel. Workbench recipes can be inspected anywhere and made within reach of a bench.
+
+Click **Craft** or press **Enter** to make one batch. Press **1–0** to make a numbered recipe on the current page directly. Hold Shift with a craft action or click **Max** to make as many as your supplies allow. **Space** repeats the last successful craft. **P** pins the selected recipe. **Tab** switches to the pack. **V** or **Escape** closes Crafting.
+
+From the [field pack](#field-pack), **M** opens Crafting for a selected hand or bench recipe. No ingredients are spent until you craft in that screen. Machines keep working while you browse.
 
 ### Field guide
 
 Press **Esc** while exploring and click **Workshop tutorial** to turn the objective and starter tips on or off. Your choice applies to all valleys on this PC and survives restarting the game. Turning it off stops **Follow steps**. The field guide, manual tracking and machine controls stay available.
 
-With the tutorial on, press **J**, then **T** for **Follow steps**. The objective shows the next unfinished task without a compass. During smelting, the counter shows collected ingots toward the current requirement. Press **Z** at the hearth to collect. If you loaded the wrong inputs, **U** returns them and resets work on that batch. **P** resumes a paused hearth.
+With the tutorial on, press **J**, then **T** for **Follow steps**. The objective shows the next unfinished task without a compass. During smelting, the counter shows collected ingots toward the current requirement. Right-click the hearth and click its output. Once you take a finished item, the collection lesson stays complete after reloading. Later batches still show their stock. To change inputs, pause the hearth and use **Return inputs**. This cancels work on that batch.
 
 Press **J** while exploring to open the field guide. The Workshop chapter starts with a stone pick and leads to two copper ingots from one ore. Check the live supply counts and missing ingredients before leaving the workshop. Machines keep running while you read.
 
@@ -79,29 +87,33 @@ Follow the heading and distance, then aim at the object for its controls. The co
 
 ### First workshop
 
+Press **B** to open the build menu. Choose **Machines**, **Timber** or **Metal** with a click or Tab. Click a card, select with arrows and Enter, or use a number for the first ten choices. The preview is free. **F** rotates and **E** places. Escape cancels.
+
+To save a shortcut, click a hotbar slot in the menu and then a card, or highlight a card and press **Shift+1–0**. An unlocked item moves back into the pack. Right-click a shortcut in this menu to clear it. In the world select its number or scroll to it for another preview. Each placement still costs materials. Shortcuts survive a save and reload.
+
 Gather at least 4 wood and 8 stone in addition to the pick materials. Mine the green copper seam and the dark coal seam. Press B, choose 1 for a workbench or 2 for a hearth, aim at clear ground and press E. After placement, aim at the actual station to see its controls and any missing materials.
 
 Before you double copper, aim at a hearth and select a recipe with **[ ]**. **G** loads the amount shown for the first steam line. For example, gather 13 copper ore and two coal. The first batch takes 12 ore and leaves one for the crusher. The preview counts stock already loaded in other hearths, finished ingots and remaining heat. It skips locked stacks and uses only as much as your supplies can support. **C** still loads in bulk and may select another recipe if you run out.
 
-Run tin in a second hearth while the copper smelts. Collect with **Z**. At the bench choose **Blend bronze** and press **G** to mix up to four batches for a short line. Select **Cast bronze** on a hearth to smelt the blend. After the boiler and crusher are connected, use **G** on **Crush copper** to load one ore. Collect the pair, choose **Smelt crushed copper** at a hearth, press **G** and collect both ingots.
+Run tin in a second hearth while the copper smelts. Right-click a hearth and take the output. At the bench choose **Blend bronze** and press **G** to mix up to four batches for a short line. Select **Cast bronze** on a hearth to smelt the blend. After the boiler and crusher are connected, use **G** on **Crush copper** to load one ore. Collect the pair, choose **Smelt crushed copper** at a hearth, press **G** and collect both ingots.
 
 | Context | Controls |
 | --- | --- |
-| Equipment preview | B to start, 1–9 for shortcuts, [ and ] for all 16 types, F to rotate, right-click or E to place, Shift+E to place and repeat, Escape to cancel |
+| Equipment preview | Choose a machine in B. Use [ and ] to cycle, F to rotate, right-click or E to place, Shift+E to place and repeat, Escape to cancel |
 | Copy a machine | Aim at an installed machine and middle-click or press T. The preview copies its type, facing and selected recipe. Each placement costs the full bill. |
 | Move a machine | Aim at it and press M. Aim at a new site or keep aiming at the machine and press F to rotate. Right-click or press E to confirm, or Escape to cancel. |
 | Installed equipment | Aim at it and right-click or press I. Production continues while you inspect it. Escape closes the panel. |
-| Installed hearth | C loads compatible supplies, P pauses or resumes, Z collects output and U returns inputs. Copper takes five seconds per ingot. |
+| Installed hearth | Right-click to open the [station panel](#station-panel). Copper takes five seconds per ingot. C, P, Z and U remain shortcuts for bulk load, pause, collect and return. |
 | Workbench | [ and ] select recipes. C makes a batch using the pack. |
 | Machines | [ and ] select a product. Aim a boiler or firebrick furnace preview at an existing hearth to retrofit it. K dismantles a station and returns materials. |
 | Storage | [ and ] select a carried item. C stores it and Z takes the output. |
 | Connections | X selects or changes the source. Aim at a destination, use [ and ] to change service, then E to connect or Q to recover. Hold Shift with E or Q to keep the source. Escape cancels. |
-| Research bench | C inserts samples. [ and ] select a study. V starts it. Once all studies finish, V starts the coil order and later records a reading without opening the panel. |
+| Research bench | C inserts samples. [ and ] select a study. Enter starts it. Once all studies finish, Enter starts the coil order and later records a reading without opening the panel. |
 | Pack | E or Tab opens the [field pack](#field-pack). The number row equips a stack while exploring. |
 
 **Moving a machine** costs no materials and keeps its inventory and current batch. Stay within reach of both sites. Disconnect lines first with X at each source and Q at its destination. Drills stay on their seams until dismantled.
 
-To build a row of tin hearths, select the tin recipe on one hearth. Aim at it and press T. Use Shift+E on each clear site and E for the last one. Each machine has its own supply, job progress and connections. Changing machine type drops the copied recipe. To retrofit a hearth, start with B. A retrofit always closes the tool.
+To build a row of tin hearths, select the tin recipe on one hearth. Aim at it and press T. Use Shift+E on each clear site and E for the last one. Each machine has its own supply, job progress and connections. Changing machine type drops the copied recipe. To retrofit a hearth, start with B. Choose the boiler or furnace card and aim at the hearth. A retrofit always closes the tool.
 
 To supply two steam machines, aim at the boiler and press X. Follow the arrows toward the first machine. The preview shows the price and stock or the reason a line cannot fit. Press Shift+E for the first branch, then aim at the second and press E. Each branch needs its own free inlet.
 
@@ -109,7 +121,13 @@ To check a line, press X at the source and keep aiming at the receiver. After te
 
 ### Station panel
 
-Aim at a station and press **I**. In a list, click a button or use ↑ and ↓ to pick a row, ← and → to choose an action and Enter to confirm. Page Up and Page Down move between pages. H reveals a hint when available.
+Right-click a station or aim and press **I**. The hearth, boiler, crusher, hammer, wiremill, furnace, bender, assembler, research bench and storage crate open with the pack and live slots together. The workbench has its own clickable recipe list.
+
+- Click a material or fuel row to add one. Shift-click or drag a stack from the pack to fill a compatible input. Right-click a material row to take one spare back. The active batch keeps the ingredients it needs. Water stays in the boiler. Use the Research tab for sample returns.
+- Click the output to take the finished stack or right-click to take one. In storage, click a stored row to take one and right-click to deposit one. Drag items from your pack to start a new stack.
+- Use **Pause** before cancelling an active batch with **Return inputs**. Open the detailed station controls with **H** for extra actions such as a retrofit.
+
+In a list, click a button or use ↑ and ↓ to pick a row, ← and → to choose an action and Enter to confirm. Page Up and Page Down move between pages. H reveals a hint when available.
 
 * **1 Station** shows the current job, progress, supplies and available controls. At the workbench, use + and − to change the batch size.
 * **2 Inventory** moves one, half or as many items as fit. Hold Shift and drag across compatible stacks to load them. Right-click a transfer row to move one. Scroll down to send one and up to take one. In a crate, Matching deposits unlocked goods already stored there. Crates leave tools with wear, pails and water in the pack. Boilers accept water.
@@ -124,13 +142,13 @@ At the steam crusher, steam wiremill and LV bender, the **Station** tab keeps yo
 
 - Drag a stack onto the input or Shift-click it to load as much as fits. Right-click the input or output to take one. Active ingredients stay reserved. Clicking the input or pressing **G** loads one of the required material. **Shift+G** loads as many as fit.
 - Use **Space** to pause or resume. Move the pointer off the pack slots and press **R** between batches to change the crusher or wiremill recipe. The bender always presses steel plates. Click the output or press **Z** to collect all finished products, including any from the previous recipe.
-- With the pointer away from slots, open **2 Inventory** for precise quantities and returns or **3 Routes** to inspect pipes, cables and belts. **1** returns to the machine. **Escape** cancels a search or move before closing. Use **Tab** in the world for handcrafting.
+- With the pointer away from slots, open **2 Inventory** for precise quantities and returns or **3 Routes** to inspect pipes, cables and belts. **1** returns to the machine. **Escape** cancels a search or move before closing. Use **V** in the world for [crafting](#crafting).
 
 ### Build a workshop
 
 Leave **1 m clear above the chimney** on a hearth, boiler or firebrick furnace. Keep the copper grille on the **back of the steam crusher** clear of building pieces. An amber preview means you can build there but the exhaust will be blocked. Aim elsewhere or press **F** to turn the crusher. To restore production, aim at the obstruction and use **H** then **Q** to recover it. The machine keeps its current batch. If you paused it yourself, press **P** to resume.
 
-Press H for structures. Use the number row or [ and ] to choose a piece, F to rotate and T to switch between timber and metal. Select 1 for a foundation and use Page Up or Page Down to set its height. The preview shows the materials needed or why the piece cannot fit. E places a piece and keeps the tool active. Q recovers the targeted piece when it no longer supports a machine or another part. H or Escape puts the tool away.
+Choose **Timber** or **Metal** in the B menu, or press H for the structure tool. Use the number row or [ and ] to choose a piece, F to rotate and T to switch between timber and metal. Select 1 for a foundation and use Page Up or Page Down to set its height. The preview shows the materials needed or why the piece cannot fit. E places a piece and keeps the tool active. Q recovers the targeted piece when it no longer supports a machine or another part. H or Escape puts the tool away.
 
 For a first doorway, saw two batches of planks at the workbench. Aim at level ground, choose H then 1 and place the foundation. Use 5 for a roll-up door. Leave construction mode and aim at the shutter to open or close it with right-click or C. Use 8 for stairs. With a sign selected, V cycles through available inscriptions. Machines can stand on bare ground or level decks. A drill still needs an exposed seam.
 

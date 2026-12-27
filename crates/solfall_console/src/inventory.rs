@@ -1,6 +1,6 @@
 //! Pack and station transfers. Counts and available space are read again on click.
 use crate::{Button, Panel, Row, station_at};
-use solfall_sim::{Factory, Id, Item, Recipe, Station, StationKind};
+use solfall_sim::{FUELS, Factory, Id, Item, Recipe, Station, StationKind};
 
 /// A retrofit can reuse an ID. An old command must still address the same port.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,7 +110,11 @@ fn room(s: &Station, item: Item) -> Result<u32, String> {
     }
 }
 
-fn can_feed(f: &Factory, s: &Station) -> Result<(), String> {
+fn can_feed(
+    f: &Factory,
+    s: &Station,
+    unlocked: Option<&dyn Fn(Item) -> u32>,
+) -> Result<(), String> {
     // Auto-feed can select a different recipe if the current one has no stock.
     let inputs = match s.recipe {
         Some(r) => {
@@ -126,28 +130,29 @@ fn can_feed(f: &Factory, s: &Station) -> Result<(), String> {
         None if s.kind == StationKind::Boiler => &[(Item::Water, 1)][..],
         None => return Err("No automatic feed at this station".into()),
     };
-    let carried = |&item: &Item| f.inventory.get(item) > 0;
+    let carried = |item: Item| f.inventory.get(item) > 0 && unlocked.is_none_or(|n| n(item) > 0);
     let mut full = None;
     for &(item, _) in inputs {
-        if carried(&item) {
+        if carried(item) {
             if s.space(item) > 0 {
                 return Ok(());
             }
             full = Some(item);
         }
     }
-    // Factory::auto_feed tops up only the first carried fuel to eight.
-    // Wood for a charcoal batch was already counted as an ingredient.
-    if matches!(s.kind, StationKind::Hearth | StationKind::Boiler)
-        && let Some(fuel) = [Item::Coal, Item::Charcoal, Item::Wood]
+    if matches!(s.kind, StationKind::Hearth | StationKind::Boiler) {
+        // The panel doesn't know which stacks are locked. Keep Fill available
+        // if an alternative has room. On click only the first unlocked fuel
+        // counts, following the order in Factory::auto_feed_available.
+        let mut fuels = FUELS
             .into_iter()
-            .find(|i| carried(i) && !inputs.iter().any(|(item, _)| item == i))
-    {
-        return if s.input.get(fuel) < 8 {
-            Ok(())
-        } else {
-            Err(format!("{} at automatic fill limit · 8", fuel.name()))
-        };
+            .filter(|&i| carried(i) && !inputs.iter().any(|&(ingredient, _)| ingredient == i));
+        if let Some(fuel) = fuels.next() {
+            if s.input.get(fuel) < 8 || (unlocked.is_none() && fuels.any(|i| s.input.get(i) < 8)) {
+                return Ok(());
+            }
+            return Err(format!("{} at automatic fill limit · 8", fuel.name()));
+        }
     }
     match full {
         Some(item) => room(s, item).map(|_| ()),
@@ -196,6 +201,9 @@ pub fn apply_available(
         Command::Insert { item, quantity, .. } => {
             let carried = factory.inventory.get(item).min(unlocked(item));
             if carried == 0 {
+                if factory.inventory.get(item) > 0 {
+                    return Err(format!("Unlock {} in your pack", item.name()));
+                }
                 return Err(format!("No {} in pack", item.name()));
             }
             let requested = match quantity {
@@ -235,18 +243,20 @@ pub fn apply_available(
             Ok(())
         }
         Command::AutoFeed(_) => {
-            can_feed(factory, s)?;
-            factory.auto_feed(port.id)
+            can_feed(factory, s, Some(&unlocked))?;
+            factory.auto_feed_available(port.id, unlocked)
         }
         Command::CollectAll(_) => factory.collect(port.id),
         Command::Withdraw { item, .. } => factory.withdraw_one(port.id, item),
         Command::ReturnInputs { steps_running, .. } => {
+            // A live machine can advance between drawing a button and
+            // clicking it. Give the player the remedy before checking age.
+            can_return(s)?;
             // Boiler activity advances during warm-up. Returning spare fuel
             // there cannot cancel a recipe or drain the hot tank.
             if s.recipe.is_some() && steps_running != s.steps_running {
                 return Err("Batch progress changed".into());
             }
-            can_return(s)?;
             factory.unload(port.id)
         }
     }
@@ -276,7 +286,7 @@ pub fn panel(factory: &Factory, target: Option<Id>) -> Result<Panel, String> {
                     .button(Button::new(
                         "Fill",
                         Command::AutoFeed(port),
-                        can_feed(factory, s),
+                        can_feed(factory, s, None),
                     ))
                     .hint("Shift-drag across pack rows to transfer matching stacks."),
             );
@@ -485,6 +495,53 @@ mod tests {
     }
 
     #[test]
+    fn automatic_fill_cannot_bypass_a_locked_supply_stack() {
+        let mut f = Factory::default();
+        let port = place(&mut f, Hearth);
+        f.inventory.add(RawCopper, 4);
+        f.inventory.add(Coal, 1);
+        f.inventory.add(Wood, 3);
+        let unlocked = |i| match i {
+            RawCopper => 2,
+            Wood => 0,
+            _ => u32::MAX,
+        };
+        apply_available(&mut f, Command::AutoFeed(port), unlocked).unwrap();
+        assert_eq!(f.inventory.get(RawCopper), 2);
+        assert_eq!(f.stations[&port.id].input.get(RawCopper), 2);
+        assert_eq!(f.stations[&port.id].input.get(Coal), 1);
+        assert_eq!(f.inventory.get(Wood), 3);
+        let before = f.clone();
+        assert!(apply_available(&mut f, Command::AutoFeed(port), |_| 0).is_err());
+        assert_eq!(f, before);
+    }
+
+    #[test]
+    fn fill_skips_a_locked_fuel_even_if_its_own_buffer_is_at_the_limit() {
+        let mut f = Factory::default();
+        let port = place(&mut f, Hearth);
+        f.inventory.add(RawCopper, 1);
+        f.insert(port.id, RawCopper, 1).unwrap();
+        f.inventory.add(Coal, 9);
+        f.insert(port.id, Coal, 8).unwrap();
+        f.inventory.add(Wood, 3);
+        let view = panel(&f, Some(port.id)).unwrap();
+        assert_eq!(view.rows[0].buttons[0].disabled, None);
+        // Do not spend the next fuel just because the first fuel is full.
+        assert!(
+            apply(&mut f, Command::AutoFeed(port))
+                .unwrap_err()
+                .contains("limit")
+        );
+        apply_available(&mut f, Command::AutoFeed(port), |i| {
+            if i == Coal { 0 } else { u32::MAX }
+        })
+        .unwrap();
+        assert_eq!(f.inventory.get(Coal), 1);
+        assert_eq!(f.stations[&port.id].input.get(Wood), 3);
+    }
+
+    #[test]
     fn matching_deposit_and_single_withdrawal_preserve_unrelated_and_locked_stock() {
         let mut f = Factory::default();
         let port = place(&mut f, Crate);
@@ -554,9 +611,13 @@ mod tests {
             port,
             steps_running,
         };
-        assert!(apply(&mut f, refund(1)).is_err());
+        assert!(apply(&mut f, refund(1)).unwrap_err().contains("Pause"));
+        assert!(apply(&mut f, refund(0)).unwrap_err().contains("Pause"));
         f.set_paused(port.id, true).unwrap();
-        assert!(apply(&mut f, refund(0)).is_err());
+        assert_eq!(
+            apply(&mut f, refund(0)).unwrap_err(),
+            "Batch progress changed"
+        );
         apply(&mut f, refund(1)).unwrap();
         assert_eq!(f.inventory.get(RawCopper), 3);
         assert_eq!(f.inventory.get(Coal), 0);

@@ -67,6 +67,22 @@ impl Field {
                 self.workshop.source = Some(id);
                 self.note("Aim at a destination and press I to inspect".into());
             }
+            Some(Intent::WorkshopBatch(id)) => {
+                let result = if self.works.reachable(area.feet, id) {
+                    self.load_batch(id)
+                } else {
+                    Err("Move closer to the station".into())
+                };
+                if result.is_ok() {
+                    self.works.sync(plant);
+                }
+                self.cue = Some(if result.is_ok() {
+                    Cue::Resolve
+                } else {
+                    Cue::Reject
+                });
+                view.inform(result.unwrap_or_else(|reason| reason));
+            }
             Some(Intent::Execute(action)) => {
                 let result = match action {
                     Action::Routing(Route::Connect(k)) => {

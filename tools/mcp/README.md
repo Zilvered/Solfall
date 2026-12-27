@@ -9,7 +9,7 @@ cargo install bevy_brp_mcp --version 0.1.4 --locked --root .\scratch\ea\mcp
 From the same checkout, build and run both commands after changing game code. Build the development executable last, since an ordinary build replaces it.
 
 ```powershell
-cargo build --locked --profile prototype --features dev-mcp
+cargo build --locked --profile prototype --features dev-mcp,playtest-tools
 if ($LASTEXITCODE) { throw "Build failed" }
 node tools/bevy-mcp.mjs
 ```
@@ -46,11 +46,15 @@ For a valley check, run `node tools/mcp/valley.mjs 0` and repeat with 1 and 2. E
 
 ## Field pack
 
+Run `node tools/mcp/crafting.mjs --private` after the development build above. Check that inventory keys spend nothing, the craft button equips a pick, and the other page requires a nearby workbench. The replay exercises direct crafting, page controls, pinning, repeat, maximum and closing. To verify the gathering rules in a public playtest, build with `cargo build --locked --profile prototype --features dev-mcp` alone and run `node tools/mcp/crafting.mjs` without the flag. G must give nothing when aiming at a branch. Rebuild with both features before tests that gather whole batches. Neither test executable is for distribution.
+
+Run `node tools/mcp/build-menu.mjs` for pointer and keyboard assignment, switching between machines and structures, clearing a shortcut, persistence, wheel selection and paid placement. Both this and the crafting replay also support `$env:SOLFALL_MCP_SMALL = "1"`.
+
 Run `node tools/mcp/pack.mjs` to gather and craft, split and distribute stacks, test locks, hover swaps, matching collection, wheel transfers, the offhand, recipe search, favorites, pins and reload. Repeat with `$env:SOLFALL_MCP_SMALL = "1"` in PowerShell to check the minimum window.
 
 Run `node tools/mcp/hands.mjs` at the standard test size. Inspect the pick in both hands, the forward point at impact and the sleeve on the axe and shovel. Check equipped tool requirements, middle-click selection without mining, changing slots while mining, drop recovery across reload, closing a panel over a seam and the saved footstep volume. This replay passes only settings to a second private launch. Hidden runs never open a sound device.
 
-Run `node tools/mcp/field-hud.mjs` and repeat with `--small` for the workshop HUD. Inspect the private screenshots for equipped stock, wear, recipe shortages, objective and F3 clearance. The replay mines through one pick, restores it with 128 uses, selects an empty hand and checks placement, panel and menu priority. It also switches from a workbench pin to Follow steps, loads a hearth, pauses and resumes smelting and checks the ingot counter after collection. Check the last three images for the rated output, progress and pause state with no compass.
+Run `node tools/mcp/field-hud.mjs` and repeat with `--small` for the workshop HUD. Inspect the private screenshots for equipped stock, wear, recipe shortages, objective and F3 clearance. The replay mines through one pick, restores it with 128 uses, selects an empty hand and checks placement, panel and menu priority. It also switches from a workbench pin to Follow steps, loads a hearth, pauses and resumes smelting and checks the ingot counter after collection. Check the hearth images for rated output, progress and pause state with no compass. The replay clicks the first finished ingot, then checks the next batch shows stock without repeating the lesson.
 
 Run `node tools/mcp/tutorial.mjs` and repeat with `--small`. Check the text-only steps, pause switch, hidden objective and starter tip, and manual compass. The replay carries only settings to a fresh launch, gathers wood with the tutorial off and resumes from the current supplies.
 
@@ -104,9 +108,11 @@ Run `node tools/mcp/steam.mjs` with the development build. It gathers the stock 
 
 For a short hands-on test, copy only the three `manual-*.sav` files from that run to a new `Playtest/Solfall/saves` folder beside a matching **ordinary** game executable. Leave the normal game saves untouched. In PowerShell 7.4 or newer, run `./tools/mcp/play-workshop.ps1 -Game ./target/prototype/solfall.exe` with the path to that executable. The game keeps progress in this separate profile.
 
-Press F9 to load the operating crusher. Collect with Z, turn to the brick hearth behind you and press C to smelt the crushed ore. Press Z after ten seconds to collect two ingots. For two working hearths press F7 once before loading, or twice for a stocked pack and an empty site.
+Press F9 to load the operating crusher. Right-click it and click the output. Close the panel, turn to the brick hearth behind you and open it the same way. Select the crushed copper recipe, add both pieces and collect the two ingots after ten seconds. For two working hearths press F7 once before loading, or twice for a stocked pack and an empty site.
 
 ### Crusher controls
+
+Set `$env:SOLFALL_CRUSHER_SAVE` to the full path of `captures/mcp-*/saves/manual-1.sav` from the layout 1 steam replay and run `node tools/mcp/station-slots.mjs` at the default test size. It opens a private copy, collects one and then the remaining crusher output, loads the hearth, returns fuel, checks active batch protection, supplies the boiler and uses the workbench by pointer.
 
 Run the [steam workshop playtest](#steam-workshop-playtest) and replace the example directory below with the test directory it prints. The replay copies that game-generated checkpoint into a new hidden session. Use the test copy only.
 

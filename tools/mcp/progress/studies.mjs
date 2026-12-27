@@ -80,15 +80,15 @@ export async function studies(game) {
   // Steel first. The two sibling studies are independent prerequisites for power.
   await press('Next');
   await press('Next');
-  await press('V');
+  await press('Enter');
   await complete('Primitive Metallurgy', 45, 2, 12);
   await checkpoint(game, 'metallurgy');
   await press('Prev');
-  await press('V');
+  await press('Enter');
   await complete('Metalworking', 30, 3, 8);
   await press('Next');
   await press('Next');
-  await press('V');
+  await press('Enter');
   for (let i = 0; i < 6; i++) await step(300);
   assert.equal((await press('I')).console.id, lab);
   const halfway = await press('4');
@@ -98,6 +98,6 @@ export async function studies(game) {
   await game.capture();
   await press('Escape');
   await complete('Electrical Theory', 30, 4, 0);
-  assert.match((await press('V')).field.message, /Already researched/);
+  assert.match((await press('Enter')).field.message, /Already researched/);
   await checkpoint(game, 'electrical');
 }

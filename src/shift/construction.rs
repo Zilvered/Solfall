@@ -34,6 +34,13 @@ pub(crate) struct Construction {
 }
 
 impl Construction {
+    pub(super) fn choose(&mut self, shape: Shape, finish: Finish) {
+        self.choice = Shape::ALL.iter().position(|&s| s == shape).unwrap();
+        self.metal = finish == Finish::Metal;
+        self.plaque = 0;
+        self.enabled = true;
+    }
+
     pub(crate) fn active(&self) -> bool {
         self.enabled
     }
@@ -349,6 +356,7 @@ fn update(
         return false;
     }
     if keys.just_pressed(KeyH) {
+        field.build_menu.from_bar = false;
         if field.build.cancel() {
             ghost.clear();
             return true;
@@ -526,6 +534,25 @@ mod tests {
         r.press(&[KeyQ]);
         assert_eq!(r.site.buildings().iter().len(), 0);
         assert_eq!(r.field.works.factory.inventory, original);
+    }
+
+    #[test]
+    fn exiting_a_structure_shortcut_restores_normal_digit_selection() {
+        use crate::shift::build_menu::Blueprint;
+        let mut r = Rig::new();
+        r.field
+            .pack
+            .layout
+            .bind(2, Some(Blueprint::Structure(Shape::Wall, Finish::Metal)))
+            .unwrap();
+        let mut input = ButtonInput::default();
+        input.press(Digit3);
+        assert!(r.field.build_shortcut(&input, 0.));
+        assert_eq!(r.field.build.template().shape, Shape::Wall);
+        assert!(r.press(&[KeyH]));
+        assert!(!r.field.build.active());
+        r.field.workshop.choose(StationKind::Workbench);
+        assert!(!r.field.build_shortcut(&input, 0.));
     }
 
     #[test]

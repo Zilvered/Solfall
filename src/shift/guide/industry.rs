@@ -110,7 +110,7 @@ fn research(f: &Factory, study: Study, bench: Option<&Machine>) -> Entry {
         entry.targets.swap(0, 1);
         entry.targets.push(Station(machine));
     } else if study.cost().iter().any(|&(k, n)| bench.input.get(k) < n) {
-        entry.action = "Load samples at the research bench with C, then open I and press 4.".into();
+        entry.action = "Right-click the research bench, add samples and open Research.".into();
     } else {
         entry.action = format!(
             "At the research bench press I then 4. Start {}.",
@@ -169,7 +169,7 @@ fn plate(f: &Factory) -> Entry {
                 press.fraction() * 100.
             )
         } else if press.input.get(Item::Steel) == 0 {
-            "Feed steel into the bender with C.".into()
+            "Right-click the bender and add steel to the input.".into()
         } else if !f
             .links
             .iter()
@@ -208,10 +208,7 @@ fn plate(f: &Factory) -> Entry {
         }
     } else {
         let kind = if turbine.is_none() { Turbine } else { Bender };
-        entry.action = format!(
-            "Build an {}. Press B and cycle machines with [ ].",
-            kind.name()
-        );
+        entry.action = format!("Press B and choose the {} from Machines.", kind.name());
         entry.detail =
             "Use the hammer for plates and rods. The build preview shows the full bill.".into();
         entry.targets = vec![Station(Workbench), Station(ForgeHammer), Station(Wiremill)];
@@ -272,7 +269,11 @@ mod tests {
         let first = &book(&f)[0];
         assert_eq!(first.targets[0], Unit(bench));
         assert_eq!((first.costs[0].have, first.costs[0].need), (2, 2));
-        assert!(first.action.contains("Load samples"));
+        assert!(
+            first
+                .action
+                .contains("Right-click the research bench, add samples")
+        );
         assert_eq!(f, before);
         f.insert(bench, Item::RedSample, 1).unwrap();
         f.study(bench, Study::BasicMechanics).unwrap();
@@ -308,7 +309,10 @@ mod tests {
         f.progress.wire = 2;
         assert!(book(&f)[4].action.contains("turbine"));
         let press = install(&mut f, Bender);
-        assert!(book(&f)[4].action.contains("Build an LV turbine"));
+        assert_eq!(
+            book(&f)[4].action,
+            "Press B and choose the LV turbine from Machines."
+        );
         let turbine = install(&mut f, Turbine);
         assert_eq!(book(&f)[4].targets[0], Unit(press));
         f.inventory.add(Item::Steel, 1);

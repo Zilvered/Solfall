@@ -45,11 +45,7 @@ pub(super) fn update_entry(field: &Field, mut e: Entry) -> Entry {
         .find(|s| p.other_half(&s.output, Copper))
     {
         (
-            format!(
-                "Z · Collect the matching ingot from {} #{}.",
-                s.kind.name(),
-                s.id
-            ),
+            format!("Matching ingot ready at {} #{}.", s.kind.name(), s.id),
             Destination::Unit(s.id),
         )
     } else if let Some(s) = f
@@ -60,7 +56,7 @@ pub(super) fn update_entry(field: &Field, mut e: Entry) -> Entry {
         let what = match f.station_state(s.id) {
             StationState::Paused => "P · Resume",
             StationState::VentBlocked => "Clear the vent above",
-            StationState::OutputFull => "Z · Collect output from",
+            StationState::OutputFull => "Full output tray at",
             StationState::NeedsService => "Add fuel to",
             _ => "Second piece smelting in",
         };
@@ -71,11 +67,7 @@ pub(super) fn update_entry(field: &Field, mut e: Entry) -> Entry {
         .find(|s| p.other_half(&s.output, CrushedCopper))
     {
         (
-            format!(
-                "Z · Collect the other piece from {} #{}.",
-                s.kind.name(),
-                s.id
-            ),
+            format!("The other piece is ready at {} #{}.", s.kind.name(), s.id),
             Destination::Unit(s.id),
         )
     } else if p.other_half(&f.inventory, CrushedCopper) {

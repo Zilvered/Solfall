@@ -29,9 +29,10 @@ await withGame(async game => {
   await step(35, ['W']);
   await aim(3.12, 0.42, -6.9);
   await take('Fiber', 16);
-  await press('Tab');
+  await press('V');
   await take('Stone pick', 1, '1');
-  const start = await take('Hammer', 1, '2');
+  await take('Hammer', 1, '2');
+  const start = await press('Tab');
   const { items } = start.field;
   const pack = state => {
     assert.ok(state.hidden && state.pack && !state.paused);

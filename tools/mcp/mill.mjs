@@ -63,7 +63,7 @@ await withGame(async ({ step, state, capture, cwd, sha256 }) => {
   await press('R');
   await step(28, ['W']);
   await take('Fiber', 16, [3.12, 0.42, -6.9], 'G');
-  await press('Tab');
+  await press('V');
   const tool = await press('1');
   assert.equal(tool.field.items['Stone pick'], 1);
   await press('Escape');

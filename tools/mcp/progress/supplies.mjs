@@ -36,9 +36,11 @@ export async function supplies(game) {
       await game.step(2);
       for (const key of name.toUpperCase()) await press(key === ' ' ? 'Space' : key);
       await press('Enter');
-      const made=await press('M');
+      await press('M');
+      const made=await press('Enter');
       slot=made.field.pack.shortcuts.indexOf(name);
       assert.ok(slot>=0, made.field.message);
+      await press('Tab');
       await press('Backspace');
       await press('E');
     }
@@ -54,7 +56,7 @@ export async function supplies(game) {
   }
 
   // Three 64-unit mining batches wear out the first pick.
-  await press('Tab');
+  await press('V');
   await take('Stone pick', 2, '1');
   await press('Escape');
   await walk(0, -7);

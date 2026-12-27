@@ -1,0 +1,494 @@
+//! A single reusable grid shares its models with the HUD and pack.
+use super::*;
+use crate::{hud::Fonts, shift::interface::HudIcons};
+use bevy::{
+    ecs::hierarchy::ChildSpawnerCommands,
+    ui::{
+        FocusPolicy, RelativeCursorPosition,
+        Val::{Percent, Px},
+    },
+};
+
+const fn rgb(c: u32) -> Color {
+    Color::srgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8)
+}
+const INK: Color = rgb(0x101d26);
+const BAY: Color = rgb(0x1a313b);
+const FRAME: Color = rgb(0x46616e);
+const GOLD: Color = rgb(0xffc45d);
+const CREAM: Color = rgb(0xfff2da);
+const MUTED: Color = rgb(0xb6cbd0);
+const TEAL: Color = rgb(0x6ed9c7);
+const BAD: Color = rgb(0xff9a77);
+const COLUMNS: usize = 4;
+pub(super) const MATERIALS: usize = 6;
+
+pub(in crate::shift) fn install(app: &mut App) {
+    app.add_systems(PostStartup, setup)
+        .add_systems(Update, pointer.before(crate::controls).in_set(Gameplay))
+        .add_systems(PostUpdate, refresh.before(bevy::ui::UiSystem::Prepare));
+}
+
+#[derive(Component)]
+struct Root;
+#[derive(Component, Clone, Copy)]
+enum Art {
+    Card(usize),
+    Material(usize),
+    Slot(usize),
+}
+#[derive(Component, Clone, Copy)]
+enum Label {
+    Name(usize),
+    Status(usize),
+    Title,
+    Reason,
+    Material(usize),
+    Amount(usize),
+    Confirm,
+    Tip,
+    Slot(usize),
+    Notice,
+}
+
+fn rect([x, y, w, h]: [f32; 4]) -> Node {
+    Node {
+        position_type: PositionType::Absolute,
+        left: Px(x),
+        top: Px(y),
+        width: Px(w),
+        height: Px(h),
+        align_items: AlignItems::Center,
+        overflow: Overflow::clip(),
+        ..default()
+    }
+}
+
+fn cell(p: &mut ChildSpawnerCommands, area: [f32; 4], content: impl Bundle) {
+    p.spawn((rect(area), FocusPolicy::Pass))
+        .with_child((content, FocusPolicy::Pass));
+}
+
+fn button(area: [f32; 4], action: Action) -> impl Bundle {
+    (
+        action,
+        Button,
+        RelativeCursorPosition::default(),
+        Node {
+            border: UiRect::all(Px(2.)),
+            justify_content: JustifyContent::Center,
+            ..rect(area)
+        },
+        BorderColor(FRAME),
+        BorderRadius::all(Px(6.)),
+        BackgroundColor(BAY),
+    )
+}
+
+fn picture(p: &mut ChildSpawnerCommands, art: Art, x: f32, y: f32, size: f32) {
+    p.spawn((
+        art,
+        rect([x, y, size, size]),
+        ImageNode::default(),
+        FocusPolicy::Pass,
+    ));
+}
+
+fn setup(mut commands: Commands, fonts: Res<Fonts>) {
+    commands
+        .spawn((
+            Root,
+            Node {
+                display: Display::None,
+                position_type: PositionType::Absolute,
+                width: Percent(100.),
+                height: Percent(100.),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            GlobalZIndex(95),
+            FocusPolicy::Block,
+            BackgroundColor(Color::srgba_u8(5, 14, 19, 165)),
+        ))
+        .with_children(|root| {
+            root.spawn((
+                Node {
+                    width: Px(1240.),
+                    height: Px(748.),
+                    ..default()
+                },
+                BackgroundColor(INK),
+            ))
+            .with_children(|p| {
+                header(p, &fonts);
+                cards(p, &fonts);
+                details(p, &fonts);
+                shortcuts(p, &fonts);
+            });
+        });
+}
+
+const PLACEMENT_HELP: &str = "Click a card or use arrows and Enter to preview.    /    E   Place    ·    F   Rotate    ·    Esc   Cancel";
+
+fn header(p: &mut ChildSpawnerCommands, fonts: &Fonts) {
+    p.spawn((rect([0., 0., 1240., 4.]), BackgroundColor(GOLD)));
+    cell(
+        p,
+        [24., 10., 190., 68.],
+        fonts.label("Build", 38., true, CREAM),
+    );
+    for (index, (page, title)) in [
+        (None, "Machines"),
+        (Some(Finish::Timber), "Timber"),
+        (Some(Finish::Metal), "Metal"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        p.spawn(button(
+            [219. + index as f32 * 171., 17., 161., 53.],
+            Action::Page(page),
+        ))
+        .with_child((fonts.label(title, 23., true, CREAM), FocusPolicy::Pass));
+    }
+    cell(
+        p,
+        [755., 13., 219., 61.],
+        fonts.label("Tab   Change page", 20., false, MUTED),
+    );
+    p.spawn(button([1040., 17., 176., 53.], Action::Close))
+        .with_child((
+            fonts.label("Esc    Close", 21., true, CREAM),
+            FocusPolicy::Pass,
+        ));
+}
+
+fn cards(p: &mut ChildSpawnerCommands, fonts: &Fonts) {
+    let label = |key: Label, size: f32| (key, fonts.label("", size, true, CREAM));
+    for i in 0..StationKind::ALL.len() {
+        let x = 24. + (i % COLUMNS) as f32 * 198.;
+        let y = 88. + (i / COLUMNS) as f32 * 107.;
+        p.spawn(button([x, y, 189., 99.], Action::Card(i)))
+            .with_children(|card| {
+                picture(card, Art::Card(i), 1., 0., 64.);
+                if i < 10 {
+                    cell(
+                        card,
+                        [76., 1., 81., 30.],
+                        fonts.label(&((i + 1) % 10).to_string(), 20., true, GOLD),
+                    );
+                }
+                cell(card, [75., 30., 107., 31.], label(Label::Status(i), 18.));
+                cell(card, [9., 62., 171., 30.], label(Label::Name(i), 18.));
+            });
+    }
+}
+
+fn details(p: &mut ChildSpawnerCommands, fonts: &Fonts) {
+    let label = |key: Label, size: f32| (key, fonts.label("", size, true, CREAM));
+    p.spawn((
+        rect([828., 88., 388., 420.]),
+        BackgroundColor(rgb(0x0a151e)),
+    ))
+    .with_children(|d| {
+        cell(d, [18., 6., 352., 48.], label(Label::Title, 29.));
+        cell(
+            d,
+            [18., 52., 226., 28.],
+            fonts.label("NEW BUILD", 17., true, MUTED),
+        );
+        cell(
+            d,
+            [235., 52., 145., 28.],
+            fonts.label("HAVE / NEED", 17., true, MUTED),
+        );
+        for i in 0..MATERIALS {
+            let y = 83. + i as f32 * 34.;
+            picture(d, Art::Material(i), 15., y, 33.);
+            cell(d, [54., y, 178., 33.], label(Label::Material(i), 19.));
+            cell(d, [235., y, 149., 33.], label(Label::Amount(i), 19.));
+        }
+        cell(d, [18., 289., 352., 59.], label(Label::Reason, 19.));
+        d.spawn(button([17., 352., 354., 52.], Action::Confirm))
+            .with_child((label(Label::Confirm, 21.), FocusPolicy::Pass));
+    });
+}
+
+fn shortcuts(p: &mut ChildSpawnerCommands, fonts: &Fonts) {
+    let label = |key: Label, size: f32| (key, fonts.label("", size, true, CREAM));
+    cell(
+        p,
+        [24., 518., 180., 47.],
+        fonts.label("HOTBAR", 21., true, GOLD),
+    );
+    cell(p, [169., 518., 1050., 47.], label(Label::Tip, 20.));
+    for i in 0..10 {
+        p.spawn(button(
+            [24. + 120. * i as f32, 568., 111., 97.],
+            Action::Slot(i),
+        ))
+        .with_children(|slot| {
+            cell(
+                slot,
+                [7., 0., 23., 31.],
+                fonts.label(&((i + 1) % 10).to_string(), 19., true, GOLD),
+            );
+            picture(slot, Art::Slot(i), 23., 2., 63.);
+            cell(slot, [8., 64., 93., 28.], label(Label::Slot(i), 17.));
+        });
+    }
+    cell(p, [24., 669., 1188., 38.], label(Label::Notice, 20.));
+    cell(
+        p,
+        [24., 706., 1188., 31.],
+        fonts.label(PLACEMENT_HELP, 19., false, MUTED),
+    );
+}
+
+fn pointer(
+    mut field: ResMut<Field>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    buttons: Query<(&Action, &RelativeCursorPosition)>,
+    mut previous: Local<Option<Action>>,
+) {
+    if !field.build_menu.open {
+        *previous = None;
+        return;
+    }
+    let m = &mut field.build_menu;
+    let over = buttons
+        .iter()
+        .find_map(|(&action, pos)| pos.mouse_over().then_some(action));
+    if over != *previous
+        && let Some(Action::Card(i)) = over
+        && Blueprint::at(m.page, i).is_some()
+    {
+        m.selected = i;
+    }
+    *previous = over;
+    if mouse.just_pressed(MouseButton::Left) {
+        m.click = over;
+    } else if mouse.just_pressed(MouseButton::Right)
+        && let Some(Action::Slot(i)) = over
+    {
+        m.click = Some(Action::Clear(i));
+    }
+}
+
+impl Blueprint {
+    fn reason(self, f: &solfall_sim::Factory) -> Result<(), String> {
+        match self {
+            Self::Station(k) => f.can_build(k),
+            Self::Structure(s, finish) => {
+                let p = Plan::new(s, finish, 0, 0, 0, 0);
+                crate::site::afford(f, &p).map_err(|e| e.to_string())
+            }
+        }
+    }
+
+    fn status(self, f: &solfall_sim::Factory) -> (&'static str, Color) {
+        if let Self::Station(k) = self
+            && k.unlock()
+                .is_some_and(|study| !f.progress.researched(study))
+        {
+            ("Research", MUTED)
+        } else if self.reason(f).is_ok() {
+            ("Ready", TEAL)
+        } else {
+            ("Missing", BAD)
+        }
+    }
+}
+
+const BIND_HELP: &str = "Click a slot, then a card to assign    /    Shift + 1–0   Bind highlighted    /    Right-click slot   Clear";
+const SLOT_HELP: &str = "An item in this slot moves back to the pack. Locked items stay put.";
+const WORLD_HELP: &str =
+    "In the world, use a numbered shortcut to build again. Materials are spent when you place it.";
+
+fn caption(label: Label, field: &Field, bill: &[(Item, u32)]) -> (String, Color) {
+    let m = &field.build_menu;
+    let f = &field.works.factory;
+    let layout = &field.pack.layout;
+    match label {
+        Label::Name(i) | Label::Status(i) => {
+            let Some(b) = Blueprint::at(m.page, i) else {
+                return (String::new(), MUTED);
+            };
+            if matches!(label, Label::Name(_)) {
+                (b.name().into(), CREAM)
+            } else {
+                let (s, c) = b.status(f);
+                (s.into(), c)
+            }
+        }
+        Label::Title => (m.selected().name().into(), GOLD),
+        Label::Reason => match m.selected().reason(f) {
+            Err(reason) => (reason, BAD),
+            Ok(()) => ("Materials ready   ·   Choose a site".into(), TEAL),
+        },
+        Label::Material(i) | Label::Amount(i) => {
+            let Some(&(item, need)) = bill.get(i) else {
+                return (String::new(), MUTED);
+            };
+            if matches!(label, Label::Material(_)) {
+                (item.name().into(), CREAM)
+            } else {
+                let have = f.inventory.get(item);
+                (
+                    format!("{have}  /  {need}"),
+                    if have >= need { TEAL } else { BAD },
+                )
+            }
+        }
+        Label::Confirm => (
+            m.binding.map_or_else(
+                || "Enter    Preview placement".into(),
+                |i| format!("Enter    Assign to {}", (i + 1) % 10),
+            ),
+            INK,
+        ),
+        Label::Tip => match m.binding {
+            Some(i) => (
+                format!(
+                    "Choose a card for slot {}    /    Click the slot again to cancel",
+                    (i + 1) % 10
+                ),
+                GOLD,
+            ),
+            None => (BIND_HELP.into(), MUTED),
+        },
+        Label::Slot(i) => {
+            let text = if m.binding == Some(i) {
+                "Choose"
+            } else if layout.blueprint(i).is_some() {
+                "Build"
+            } else if layout.shortcuts[i].is_some() {
+                return (format!("× {}", layout.count(pack::layout::BAR + i)), CREAM);
+            } else {
+                "+  Bind"
+            };
+            (text.into(), if m.binding == Some(i) { GOLD } else { TEAL })
+        }
+        Label::Notice if !m.notice.is_empty() => (m.notice.clone(), GOLD),
+        Label::Notice if m.binding.is_some() => (SLOT_HELP.into(), MUTED),
+        Label::Notice => (WORLD_HELP.into(), MUTED),
+    }
+}
+
+type ButtonParts = (
+    &'static Action,
+    Ref<'static, Interaction>,
+    &'static mut Node,
+    &'static mut BorderColor,
+    &'static mut BackgroundColor,
+);
+
+#[derive(bevy::ecs::system::SystemParam)]
+struct Panel<'w, 's> {
+    root: Query<'w, 's, &'static mut Node, With<Root>>,
+    buttons: Query<'w, 's, ButtonParts, Without<Root>>,
+    labels: Query<'w, 's, (&'static Label, &'static mut Text, &'static mut TextColor)>,
+    art: Query<'w, 's, (&'static Art, &'static mut ImageNode)>,
+}
+
+fn refresh(
+    field: Res<Field>,
+    mut panel: Panel,
+    mut icons: ResMut<HudIcons>,
+    mut images: Option<ResMut<Assets<Image>>>,
+    mut previous: Local<Option<(Menu, usize)>>,
+) {
+    let m = &field.build_menu;
+    if !m.open {
+        if previous.take().is_some() {
+            for mut node in &mut panel.root {
+                node.display = Display::None;
+            }
+        }
+        return;
+    }
+    // A click can change a shortcut without moving the selection. Passive
+    // station ticks never change the player's inventory while this menu is up.
+    let studies = field.works.factory.progress.studies.len();
+    let changed = previous
+        .as_ref()
+        .is_none_or(|(old, n)| old != m || studies != *n);
+    for (&action, hover, mut node, mut line, mut fill) in &mut panel.buttons {
+        if !changed && !hover.is_changed() {
+            continue;
+        }
+        let active = match action {
+            Action::Card(i) => {
+                node.display = if Blueprint::at(m.page, i).is_some() {
+                    Display::Flex
+                } else {
+                    Display::None
+                };
+                i == m.selected
+            }
+            Action::Page(p) => p == m.page,
+            Action::Slot(i) => m.binding == Some(i),
+            _ => false,
+        };
+        line.0 = if active {
+            GOLD
+        } else if *hover != Interaction::None {
+            TEAL
+        } else {
+            FRAME
+        };
+        fill.0 = if action == Action::Confirm {
+            if *hover == Interaction::Hovered {
+                CREAM
+            } else {
+                GOLD
+            }
+        } else if active {
+            rgb(0x49391e)
+        } else if *hover != Interaction::None {
+            rgb(0x28505a)
+        } else {
+            BAY
+        };
+    }
+    if !changed {
+        return;
+    }
+    *previous = Some((m.clone(), studies));
+    for mut node in &mut panel.root {
+        node.display = Display::Flex;
+    }
+    let bill = m.selected().cost();
+    for (&label, mut text, mut color) in &mut panel.labels {
+        let (value, tint) = caption(label, &field, &bill);
+        if text.0 != value {
+            text.0 = value;
+        }
+        if color.0 != tint {
+            color.0 = tint;
+        }
+    }
+    let Some(images) = images.as_deref_mut() else {
+        return;
+    };
+    let layout = &field.pack.layout;
+    for (&art, mut image) in &mut panel.art {
+        let handle = match art {
+            Art::Card(i) => Blueprint::at(m.page, i).map(|b| icons.load_build(images, b)),
+            Art::Material(i) => bill.get(i).map(|&(k, _)| icons.load(images, k)),
+            Art::Slot(i) => match layout.blueprint(i) {
+                Some(b) => Some(icons.load_build(images, b)),
+                None => layout.shortcuts[i].map(|k| icons.load(images, k)),
+            },
+        };
+        if let Some(h) = handle {
+            if image.image != *h {
+                image.image = h.clone();
+            }
+            image.color = Color::WHITE;
+        } else {
+            image.color = Color::NONE;
+        }
+    }
+}

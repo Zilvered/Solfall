@@ -48,7 +48,9 @@ await withGame(async game => {
 
   const open = await press('Tab');
   assert.ok(open.pack && open.field.hud.packVisible && !open.field.hud.visible);
+  await press('V');
   await take('Stone pick', 1, '1');
+  await press('Tab');
   await press('B');
   await press('Down');
   assert.equal((await press('Right')).field.pack.selected, 'Stone pick');
@@ -64,9 +66,9 @@ await withGame(async game => {
   const selected = await press('1');
   assert.ok(!selected.pack && slot(selected, 0, 'Stone pick', 1).active);
   assert.deepEqual(selected.field.items, ready.field.items);
-  await press('E');
+  await press('V');
   await take('Hammer', 1, '2');
-  await press('E');
+  await press('V');
   await press('1');
   await trip(...start.copper);
   const mined = await take('Copper ore', 64);
@@ -167,12 +169,23 @@ await withGame(async game => {
   await capture();
   await press('P');
   const finished = await step(240);
-  assert.match(finished.guide.following, /Collect.*Copper/);
+  assert.match(finished.guide.following, /Right-click the hearth and take .*Copper from Output/);
   const readyOutput = hearth(finished).output.Copper;
   assert.ok(readyOutput > 0);
-  const collected = await press('Z');
+  const panel = await game.perform({op:'step',frames:2,pointer:[0.5,0.5],right:true});
+  assert.ok(panel.console.open && panel.field.hud.packVisible);
+  await step(2);
+  await game.perform({op:'step',frames:1,pointer:[0.75,0.13],left:true});
+  await step(2);
+  const collected = await press('Escape');
+  assert.ok(!collected.console.open && !collected.paused);
   assert.ok(collected.field.items.Copper >= readyOutput);
   assert.ok(collected.guide.stepHeading.endsWith(' ' + collected.field.items.Copper + '/12'));
   await capture();
-  console.log('Field HUD passed. Pack shortcuts, wear, restore, panel priority and hearth output.');
+  const later = await step(310);
+  assert.ok(hearth(later).output.Copper > 0);
+  assert.match(later.guide.following, /Copper ready at the hearth/);
+  assert.doesNotMatch(later.guide.following, /Right-click|\bZ\b/);
+  await capture();
+  console.log('Field HUD passed. Pack shortcuts, wear, restore, panel priority and one-time hearth guidance.');
 }, { layout: 0 });

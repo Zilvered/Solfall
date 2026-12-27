@@ -398,17 +398,16 @@ mod marker_checks {
         let mut keys = ButtonInput::default();
         keys.press(KeyCode::KeyB);
         app.world_mut()
-            .resource_scope(|world, mut field: Mut<Field>| {
-                let mut plant = world.resource_mut::<Plant>();
-                field.handle_workshop(
-                    &keys,
-                    &crate::Player::in_valley(),
-                    &mut crate::valley::Valley::new(0),
-                    &mut plant,
-                    &crate::building::Buildings::default(),
-                );
-                assert!(field.building());
-            });
+            .resource_mut::<Field>()
+            .build_input(&keys, true);
+        app.update();
+        assert_eq!(app.world().get::<Visibility>(e), Some(&Visibility::Hidden));
+        keys.reset_all();
+        keys.press(KeyCode::Digit1);
+        app.world_mut()
+            .resource_mut::<Field>()
+            .build_input(&keys, true);
+        assert!(app.world().resource::<Field>().building());
         app.update();
         assert_eq!(app.world().get::<Visibility>(e), Some(&Visibility::Hidden));
         assert!(app.world_mut().resource_mut::<Field>().cancel_tool());

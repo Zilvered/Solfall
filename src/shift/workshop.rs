@@ -107,6 +107,11 @@ fn point(player: &Player, buildings: &crate::building::Buildings) -> Option<Vec3
 }
 
 impl Workshop {
+    pub(super) fn choose(&mut self, kind: Kind) {
+        self.kind = Kind::ALL.iter().position(|&k| k == kind).unwrap();
+        self.placing = true;
+    }
+
     pub(super) fn moving(&self) -> bool {
         self.moving.is_some()
     }
@@ -123,7 +128,7 @@ impl Workshop {
         }
     }
 
-    fn selected(&self) -> Kind {
+    pub(super) fn selected(&self) -> Kind {
         Kind::ALL[self.kind]
     }
     fn bench_job(&self) -> Recipe {
@@ -183,7 +188,10 @@ impl Workshop {
         };
         let f = &works.factory;
         let s = f.stations.get(&id)?;
-        let name = format!("{}   [I] Panel   [T] Copy   [M] Move", s.kind.name());
+        let name = format!(
+            "{}   [I] or right-click   [T] Copy   [M] Move",
+            s.kind.name()
+        );
         let state = f.status(id);
         let mut output = summary(&s.output);
         if !output.is_empty() {
@@ -199,7 +207,7 @@ impl Workshop {
                     .map(|text| format!("     {text}"))
                     .unwrap_or_default();
                 format!(
-                    "{name}    /    {n} {}    ·    {need}\n{}\n[  ]   Recipe     C   Make{batch}     K   Dismantle",
+                    "{name}    /    {n} {}    ·    {need}\n{}\nV   Crafting{batch}     K   Dismantle",
                     i.name(),
                     bill(r.inputs())
                 )
@@ -220,7 +228,7 @@ impl Workshop {
                     )
                 };
                 format!(
-                    "{name}   ·   {state}\n{selection}\n[  ]   Study     C   Insert     V   Start / Read     U   Return     K   Remove"
+                    "{name}   ·   {state}\n{selection}\n[I]   Open panel     [  ]   Study     Enter   Start / Read     K   Remove"
                 )
             }
             Kind::Crate => {
@@ -229,7 +237,7 @@ impl Workshop {
                     |(i, n)| format!("{} in pack  ·  {n}", i.name()),
                 );
                 format!(
-                    "{name}   /   {state}{output}\n{choice}\n[  ]   Item     C   Store     Z   Collect     X   Line     K   Remove"
+                    "{name}   /   {state}{output}\n{choice}\nOpen storage to move stacks     X   Line     K   Remove"
                 )
             }
             _ => {
@@ -262,7 +270,7 @@ impl Workshop {
                 };
                 let power = if s.paused { "Resume" } else { "Pause" };
                 format!(
-                    "{name}{job}   ·   {state}{output}{load}\n{recipe}C   Feed    Z   Collect    U   Return    P   {power}    X   Line    K   Remove"
+                    "{name}{job}   ·   {state}{output}{load}\n{recipe}P   {power}    X   Line    K   Remove"
                 )
             }
         })
@@ -302,6 +310,7 @@ impl Workshop {
             })
             .collect::<Vec<_>>();
         json!({"target": if let Target::Station(id)=target {Some(id)} else {None},
+            "buildMenu":field.build_menu.open,
             "ventWarning":self.vent_warning,
             "building":self.placing.then(|| self.selected().name()),"source":self.source,
             "moving":self.moving,
@@ -315,10 +324,14 @@ impl Workshop {
 
 impl Field {
     pub(super) fn building(&self) -> bool {
-        self.build.active() || self.workshop.placing || self.workshop.source.is_some()
+        self.build_menu.open
+            || self.build.active()
+            || self.workshop.placing
+            || self.workshop.source.is_some()
     }
 
     pub fn cancel_tool(&mut self) -> bool {
+        self.build_menu.from_bar = false;
         let w = &mut self.workshop;
         let active = self.build.cancel() || w.placing || w.source.is_some();
         w.placing = false;
@@ -371,13 +384,6 @@ impl Field {
             ground: &|p| buildings.support_height(p, ground(p)),
             blocked: &|b| blocks_spawn(b) || buildings.intersects(b),
         };
-        if keys.just_pressed(KeyB) {
-            let placing = !self.workshop.placing;
-            self.cancel_tool();
-            self.workshop.placing = placing;
-            self.message.clear();
-            self.revision += 1;
-        }
         if !self.workshop.placing {
             plant.preview(None);
         }
@@ -453,7 +459,7 @@ impl Field {
             KeyC,
             super::BATCH_KEY,
             KeyZ,
-            KeyV,
+            Enter,
             KeyU,
             KeyP,
             BracketLeft,
@@ -485,12 +491,11 @@ impl Field {
     fn start_placement(&mut self, id: Id, copy: Option<CopiedSetup>) {
         let kind = self.works.factory.stations[&id].kind;
         let w = &mut self.workshop;
-        w.kind = Kind::ALL.iter().position(|&k| k == kind).unwrap();
+        w.choose(kind);
         w.turns = self.works.turns[&id];
         w.copied = copy;
         w.moving = copy.is_none().then_some(id);
         w.note.clear();
-        w.placing = true;
         self.message.clear();
         self.revision += 1;
     }
@@ -605,7 +610,7 @@ impl Field {
         let w = &mut self.workshop;
         let s = &f.stations[&id];
         let prev = keys.just_pressed(BracketLeft);
-        let change = prev || keys.just_pressed(BracketRight) || keys.just_pressed(KeyV);
+        let change = prev || keys.just_pressed(BracketRight);
         match s.kind {
             Kind::Workbench if change => {
                 w.bench = cycle(w.bench, Kind::Workbench.recipes().len(), prev);
@@ -615,7 +620,7 @@ impl Field {
                 let job = w.bench_job();
                 return self.craft(job, false);
             }
-            Kind::ResearchBench if keys.just_pressed(KeyV) => {
+            Kind::ResearchBench if keys.just_pressed(Enter) => {
                 if f.progress.order_active {
                     f.read_trace(id)?;
                     return Ok("Trace recorded   ·   First Shift complete".into());

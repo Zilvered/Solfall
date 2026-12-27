@@ -76,7 +76,7 @@ fn unlocks(factory: &Factory, plan: &Plan) -> Result<(), SiteError> {
     }
 }
 
-fn afford(factory: &Factory, plan: &Plan) -> Result<(), SiteError> {
+pub(crate) fn afford(factory: &Factory, plan: &Plan) -> Result<(), SiteError> {
     unlocks(factory, plan)?;
     for (item, n) in bill(plan) {
         let available = factory.inventory.get(item);

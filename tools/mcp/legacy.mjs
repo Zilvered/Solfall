@@ -66,7 +66,7 @@ await run(async function legacy(game) {
   const spent = await take('Copper ore', 64);
   assert.equal(spent.field.items['Stone pick'], undefined);
   assert.equal(spent.field.wear, 0);
-  await press('Tab');
+  await press('V');
   await take('Stone pick', 1, '1');
   await press('Escape');
   const fresh = await take('Copper ore', 128);

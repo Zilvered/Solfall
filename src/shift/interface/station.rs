@@ -8,9 +8,6 @@ pub(in crate::shift) enum Part {
     Panel,
     Rate,
     Fill,
-    Load,
-    Collect,
-    Return,
     Move,
 }
 
@@ -127,10 +124,7 @@ pub(super) fn spawn(parent: &mut ChildSpawnerCommands, fonts: &Fonts) {
 
 fn shortcuts(parent: &mut ChildSpawnerCommands, fonts: &Fonts) {
     for (key, action, visibility) in [
-        ("I", "Panel", None),
-        ("C", "Load", Some(Part::Load)),
-        ("Z", "Collect", Some(Part::Collect)),
-        ("U", "Return", Some(Part::Return)),
+        ("I", "Open machine   /   Right-click", None),
         ("P", "Pause", None),
         ("X", "Line", None),
         ("T", "Copy", None),
@@ -179,7 +173,7 @@ fn status(f: &Factory, s: &Station) -> (String, Color) {
         WaitingTurn => ("Waiting for turn".into(), GOLD),
         Warming => (text, GOLD),
         Paused => ("Paused   ·   P to resume".into(), GOLD),
-        OutputFull => ("Output full   ·   Z to collect".into(), BAD),
+        OutputFull => ("Output tray full".into(), BAD),
         VentBlocked => (crate::shift::vents::fix(s.kind).into(), BAD),
         _ => (text, BAD),
     }
@@ -254,9 +248,7 @@ pub(in crate::shift) fn refresh(
                 continue;
             }
             (Part::Rate, _) => rate.is_some(),
-            (Part::Load | Part::Move, Some(s)) => s.kind != Kind::Drill,
-            (Part::Return, Some(s)) => !s.input.is_empty(),
-            (Part::Collect, Some(s)) => s.kind != Kind::Boiler,
+            (Part::Move, Some(s)) => s.kind != Kind::Drill,
         };
         let display = if show { Display::Flex } else { Display::None };
         if node.display != display {

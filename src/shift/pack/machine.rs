@@ -1,136 +1,225 @@
-//! Read a single-input machine without reserving stock or predicting utility flow.
+//! A live view of manual ports. All transfers still go through the console.
 use solfall_console::{
     Action,
     inventory::{Command as Transfer, Port, Quantity},
     station::Command as Control,
 };
-use solfall_sim::{Factory, Id, Item, LinkKind, Recipe, StationKind, StationState};
+use solfall_sim::{FUELS, Factory, Id, Item, LinkKind, Recipe, Station, StationKind, StationState};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::shift) enum Op {
+pub(super) enum Op {
     Load(Item, Quantity),
     Collect,
     Withdraw(Item),
+    Return,
+    Deposit,
     Pause,
-    NextRecipe,
+    Select(Recipe),
+}
+
+/// One row per recipe ingredient, fuel option or stored product.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Slot {
+    pub item: Item,
+    pub count: u32,
+    pub fuel: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(in crate::shift) struct Snapshot {
-    pub(in crate::shift) id: Id,
-    pub(in crate::shift) kind: StationKind,
-    pub(in crate::shift) recipe: Recipe,
-    pub(in crate::shift) state: StationState,
-    pub(in crate::shift) status: String,
-    pub(in crate::shift) paused: bool,
-    pub(in crate::shift) progress: f32,
+pub(super) struct Snapshot {
+    pub id: Id,
+    pub kind: StationKind,
+    pub recipe: Option<Recipe>,
+    pub state: StationState,
+    pub status: String,
+    pub paused: bool,
+    pub progress: f32,
     /// Seconds of work at rated speed. A shared boiler can take longer.
-    pub(in crate::shift) remaining_secs: u32,
-    pub(in crate::shift) rated_per_min: u32,
-    pub(in crate::shift) supply: Option<Id>,
-    pub(in crate::shift) warning: Option<String>,
-    pub(in crate::shift) input: Item,
-    pub(in crate::shift) input_count: u32,
-    pub(in crate::shift) output: Item,
-    pub(in crate::shift) output_count: u32,
+    pub remaining_secs: u32,
+    pub rated_per_min: u32,
+    pub supply: Option<Id>,
+    pub warning: Option<String>,
+    pub slots: Vec<Slot>,
+    pub output: Option<Item>,
+    pub output_count: u32,
     /// Collect also takes finished goods left from an earlier recipe.
-    pub(in crate::shift) output_total: u32,
-    next_recipe: Recipe,
+    pub output_total: u32,
+    pub next_recipe: Option<Recipe>,
+    steps_running: u64,
+}
+
+fn slots(station: &Station) -> Vec<Slot> {
+    use StationKind::*;
+    if station.kind == Crate {
+        return station
+            .output
+            .iter()
+            .map(|(item, count)| Slot {
+                item,
+                count,
+                fuel: false,
+            })
+            .collect();
+    }
+    let bill = match station.kind {
+        Boiler => &[(Item::Water, 1)][..],
+        ResearchBench => &[(Item::RedSample, 1), (Item::GreenSample, 1)][..],
+        _ => station.recipe.map_or(&[][..], Recipe::inputs),
+    };
+    let mut rows = Vec::with_capacity(ROWS);
+    for &(item, _) in bill {
+        rows.push(Slot {
+            item,
+            count: station.input.get(item),
+            fuel: false,
+        });
+    }
+    if matches!(station.kind, Boiler | Hearth) {
+        for item in FUELS {
+            // Wood in a charcoal recipe already has a row for the shared stack.
+            if !bill.iter().any(|&(i, _)| i == item) {
+                rows.push(Slot {
+                    item,
+                    count: station.input.get(item),
+                    fuel: true,
+                });
+            }
+        }
+    }
+    rows
+}
+
+// Ask the supplier directly, since a local fault can hide the upstream
+// one. The turbine's own status includes faults back to its boiler.
+fn supply(factory: &Factory, station: &Station) -> (Option<Id>, Option<String>) {
+    let (kind, supplier, missing) = if station.kind.can_receive(LinkKind::Power) {
+        (
+            LinkKind::Power,
+            "turbine",
+            "Connect a turbine with an LV cable",
+        )
+    } else if station.kind.can_receive(LinkKind::Steam) {
+        (
+            LinkKind::Steam,
+            "boiler",
+            "Connect a boiler with a steam pipe",
+        )
+    } else {
+        return (None, None);
+    };
+    let source = factory
+        .links
+        .iter()
+        .find(|link| link.to == station.id && link.kind == kind)
+        .map(|link| link.from);
+    let warning = match source {
+        None => Some(missing.into()),
+        Some(id) => match factory.station_state(id) {
+            StationState::Paused => Some(format!("Resume the {supplier}")),
+            StationState::VentBlocked => Some(format!("Clear the {supplier} vent")),
+            StationState::NeedsService | StationState::Warming => Some(factory.status(id)),
+            _ => None,
+        },
+    };
+    (source, warning)
 }
 
 impl Snapshot {
-    pub(super) fn can_change_recipe(&self) -> bool {
-        self.kind.recipes().len() > 1
+    pub fn has_output(&self) -> bool {
+        self.recipe.is_some() || self.kind == StationKind::Crate
     }
 
-    pub(in crate::shift) fn supports(kind: StationKind) -> bool {
+    pub fn supports(kind: StationKind) -> bool {
+        use StationKind::*;
         matches!(
             kind,
-            StationKind::Crusher | StationKind::Wiremill | StationKind::Bender
+            Hearth
+                | Boiler
+                | Crusher
+                | ResearchBench
+                | ForgeHammer
+                | Wiremill
+                | FirebrickFurnace
+                | Bender
+                | Assembler
+                | Crate
         )
     }
 
-    pub(in crate::shift) fn read(factory: &Factory, id: Id) -> Option<Self> {
+    pub fn read(factory: &Factory, id: Id) -> Option<Self> {
         let station = factory.stations.get(&id)?;
-        if !Self::supports(station.kind) {
+        let kind = station.kind;
+        if !Self::supports(kind) {
             return None;
         }
-        let recipe = station.recipe?;
-        let recipes = station.kind.recipes();
-        let index = recipes.iter().position(|&r| r == recipe)?;
-        let &[(input, required)] = recipe.inputs() else {
-            return None;
-        };
-        let (output, batch) = recipe.output();
+        let recipe = station.recipe;
+        let next_recipe = recipe.and_then(|current| {
+            let recipes = kind.recipes();
+            let index = recipes.iter().position(|&r| r == current)?;
+            recipes
+                .iter()
+                .cycle()
+                .skip(index + 1)
+                .take(recipes.len() - 1)
+                .copied()
+                .find(|r| {
+                    r.unlock()
+                        .is_none_or(|gate| factory.progress.researched(gate))
+                })
+        });
         let (state, mut status) = factory.status_detail(id);
         if state == StationState::VentBlocked {
-            status = crate::shift::vents::fix(station.kind).into();
+            status = crate::shift::vents::fix(kind).into();
         }
         let progress = station.fraction();
-        let seconds = recipe.seconds();
-        let input_count = station.input.get(input);
-        let remaining_secs = if input_count < required || state == StationState::OutputFull {
-            0
-        } else {
-            seconds - (progress * seconds as f32) as u32
+        // Assemblers can automate recipes with zero hand-crafting time.
+        // Their own cycle is still ten seconds.
+        let seconds = station.seconds();
+        let remaining_secs = match recipe {
+            Some(r) if station.input.has(r.inputs(), 1) && state != StationState::OutputFull => {
+                seconds - (progress * seconds as f32) as u32
+            }
+            _ => 0,
         };
-
-        // Ask the supplier directly, since a local fault can hide the upstream
-        // one. The turbine's own status includes faults back to its boiler.
-        let (link_kind, supplier, missing) = if station.kind == StationKind::Bender {
-            (
-                LinkKind::Power,
-                "turbine",
-                "Connect a turbine with an LV cable",
-            )
-        } else {
-            (
-                LinkKind::Steam,
-                "boiler",
-                "Connect a boiler with a steam pipe",
-            )
-        };
-        let supply = factory
-            .links
-            .iter()
-            .find(|link| link.to == id && link.kind == link_kind)
-            .map(|link| link.from);
-        let warning = match supply {
-            None => Some(missing.into()),
-            Some(source) => match factory.station_state(source) {
-                StationState::Paused => Some(format!("Resume the {supplier}")),
-                StationState::VentBlocked => Some(format!("Clear the {supplier} vent")),
-                StationState::NeedsService | StationState::Warming => Some(factory.status(source)),
-                _ => None,
-            },
-        };
+        let rated_per_min = recipe.map_or(0, |r| 60 * r.output().1 / seconds);
+        let (supply, warning) = supply(factory, station);
+        let product = recipe.map(|r| r.output().0);
+        // A previous product can still be ready after changing recipes.
+        let output = product
+            .filter(|&i| station.output.get(i) > 0)
+            .or_else(|| station.output.iter().next().map(|(i, _)| i))
+            .or(product);
         Some(Self {
             id,
-            kind: station.kind,
+            kind,
             recipe,
             state,
             status,
             paused: station.paused,
             progress,
             remaining_secs,
-            rated_per_min: 60 * batch / seconds,
+            rated_per_min,
             supply,
             warning,
-            input,
-            input_count,
+            slots: slots(station),
             output,
-            output_count: station.output.get(output),
+            output_count: output.map_or(0, |i| station.output.get(i)),
             output_total: station.output.iter().map(|(_, count)| count).sum(),
-            next_recipe: recipes[(index + 1) % recipes.len()],
+            next_recipe,
+            steps_running: station.steps_running,
         })
     }
 
-    pub(in crate::shift) fn command(&self, op: Op) -> Action {
-        let port = Port {
+    pub fn port(&self) -> Port {
+        Port {
             id: self.id,
             kind: self.kind,
-            recipe: Some(self.recipe),
-        };
+            recipe: self.recipe,
+        }
+    }
+
+    pub fn command(&self, op: Op) -> Action {
+        let port = self.port();
         match op {
             Op::Load(item, quantity) => Transfer::Insert {
                 port,
@@ -140,18 +229,80 @@ impl Snapshot {
             .into(),
             Op::Collect => Transfer::CollectAll(port).into(),
             Op::Withdraw(item) => Transfer::Withdraw { port, item }.into(),
+            Op::Return => Transfer::ReturnInputs {
+                port,
+                steps_running: self.steps_running,
+            }
+            .into(),
+            Op::Deposit => Transfer::DepositMatching(port).into(),
             Op::Pause => Control::Pause {
                 id: self.id,
                 kind: port.kind,
                 paused: !self.paused,
             }
             .into(),
-            Op::NextRecipe => Control::Select {
+            Op::Select(recipe) => Control::Select {
                 id: self.id,
                 expected: port.recipe,
-                recipe: self.next_recipe,
+                recipe,
             }
             .into(),
+        }
+    }
+}
+
+// A recipe and its three fuel choices fit in the same four positions as
+// four different stacks in storage. Keep paging out of simulation state.
+pub(super) const ROWS: usize = 4;
+
+impl super::Pack {
+    pub(super) fn stock_pages(&self) -> usize {
+        self.machine
+            .as_ref()
+            .map_or(1, |m| m.slots.len().div_ceil(ROWS).max(1))
+    }
+
+    pub(super) fn supply(&self, row: usize) -> Option<Slot> {
+        let index = (self.stock_page % self.stock_pages()) * ROWS + row;
+        self.machine.as_ref()?.slots.get(index).copied()
+    }
+
+    pub(super) fn input_item(&self, action: super::Action) -> Option<Item> {
+        match action {
+            super::Action::Load if self.machine.as_ref()?.kind == StationKind::Crate => self
+                .grab
+                .map(|g| g.item)
+                .or_else(|| self.visible(self.cursor).filter(|_| !self.book)),
+            super::Action::Load => Some(self.supply(0)?.item),
+            super::Action::Supply(i) => Some(self.supply(i)?.item),
+            _ => None,
+        }
+    }
+
+    pub(super) fn click_input(&mut self, action: super::Action, right: bool, stack: bool) {
+        use solfall::console_view::StationInput;
+        let Some(machine) = &self.machine else { return };
+        let Some(item) = self.input_item(action) else {
+            self.request = Some(StationInput::Message("Drag a pack stack into storage"));
+            return;
+        };
+        let stored =
+            machine.kind == StationKind::Crate && matches!(action, super::Action::Supply(_));
+        if stored != right {
+            if item == Item::Water {
+                self.request = Some(StationInput::Message(
+                    "Water already in the tank stays there",
+                ));
+            } else if machine.kind == StationKind::ResearchBench {
+                self.request = Some(StationInput::Message("Open Research to return samples"));
+            } else {
+                self.transfer(Op::Withdraw(item));
+            }
+        } else {
+            self.transfer(Op::Load(
+                item,
+                if stack { Quantity::Max } else { Quantity::One },
+            ));
         }
     }
 }
@@ -208,7 +359,7 @@ mod tests {
     #[test]
     fn reports_steam_even_when_empty_and_never_switches_recipe_on_drop() {
         let (mut f, boiler, id) = rig();
-        assert!(Snapshot::read(&f, boiler).is_none());
+        assert_eq!(Snapshot::read(&f, boiler).unwrap().slots[0].item, Water);
         assert!(Snapshot::read(&f, 999).is_none());
         let view = Snapshot::read(&f, id).unwrap();
         assert_eq!((view.state, view.supply), (StationState::NeedsInput, None));
@@ -221,7 +372,7 @@ mod tests {
         let view = Snapshot::read(&f, id).unwrap();
         assert_eq!(view.state, StationState::NeedsService);
         assert_eq!(
-            (view.progress, view.input_count, view.output_total),
+            (view.progress, view.slots[0].count, view.output_total),
             (0., 1, 0)
         );
         f.connect(boiler, id, LinkKind::Steam).unwrap();
@@ -250,14 +401,17 @@ mod tests {
         let view = Snapshot::read(&f, id).unwrap();
         assert_eq!(view.state, StationState::Running);
         assert_eq!(view.warning, None);
-        assert_eq!((view.input, view.output), (RawCopper, CrushedCopper));
+        assert_eq!(
+            (view.slots[0].item, view.output.unwrap()),
+            (RawCopper, CrushedCopper)
+        );
         assert_eq!(
             (view.progress, view.remaining_secs, view.rated_per_min),
             (0.5, 5, 12)
         );
         for paused in [false, true] {
             let before = f.clone();
-            assert!(act(&mut f, id, Op::NextRecipe).is_err());
+            assert!(act(&mut f, id, Op::Select(Recipe::CoalDust)).is_err());
             assert_eq!(f, before);
             let view = Snapshot::read(&f, id).unwrap();
             assert_eq!((view.paused, view.progress), (paused, 0.5));
@@ -271,7 +425,7 @@ mod tests {
         run(&mut f, 1);
         let view = Snapshot::read(&f, id).unwrap();
         assert_eq!(
-            (view.input_count, view.output_count, view.remaining_secs),
+            (view.slots[0].count, view.output_count, view.remaining_secs),
             (0, 2, 0)
         );
         let collect = view.command(Op::Collect);
@@ -288,13 +442,17 @@ mod tests {
         act(&mut f, id, Op::Load(RawCopper, One)).unwrap();
         run(&mut f, 10);
         let old = Snapshot::read(&f, id).unwrap();
-        act(&mut f, id, Op::NextRecipe).unwrap();
+        act(&mut f, id, Op::Select(Recipe::CoalDust)).unwrap();
         assert!(apply(&mut f, old.command(Op::Collect)).is_err());
         act(&mut f, id, Op::Load(Coal, One)).unwrap();
         run(&mut f, 10);
         let view = Snapshot::read(&f, id).unwrap();
         assert_eq!(
-            (view.recipe, view.input, view.output),
+            (
+                view.recipe.unwrap(),
+                view.slots[0].item,
+                view.output.unwrap()
+            ),
             (Recipe::CoalDust, Coal, CoalDust)
         );
         assert_eq!(
@@ -306,9 +464,9 @@ mod tests {
             (f.inventory.get(CrushedCopper), f.inventory.get(CoalDust)),
             (2, 1)
         );
-        act(&mut f, id, Op::NextRecipe).unwrap();
+        act(&mut f, id, Op::Select(Recipe::CrushedCopper)).unwrap();
         assert_eq!(
-            Snapshot::read(&f, id).unwrap().recipe,
+            Snapshot::read(&f, id).unwrap().recipe.unwrap(),
             Recipe::CrushedCopper
         );
     }
@@ -318,7 +476,7 @@ mod tests {
         let (mut f, id) = hot();
         act(&mut f, id, Op::Load(RawCopper, Half)).unwrap();
         assert_eq!(
-            Snapshot::read(&f, id).unwrap().input_count,
+            Snapshot::read(&f, id).unwrap().slots[0].count,
             (BUFFER + 1).div_ceil(2)
         );
         act(&mut f, id, Op::Load(RawCopper, Max)).unwrap();
@@ -327,7 +485,10 @@ mod tests {
         run(&mut f, BUFFER / 2 * 10);
         let full = Snapshot::read(&f, id).unwrap();
         assert_eq!(full.state, StationState::OutputFull);
-        assert_eq!((full.output_count, full.input_count), (BUFFER, BUFFER / 2));
+        assert_eq!(
+            (full.output_count, full.slots[0].count),
+            (BUFFER, BUFFER / 2)
+        );
         run(&mut f, 10);
         assert_eq!(Snapshot::read(&f, id).unwrap(), full);
         act(&mut f, id, Op::Collect).unwrap();
@@ -354,16 +515,19 @@ mod tests {
         f.inventory.add(Item::Tin, 1);
 
         let old = Snapshot::read(&f, mill).unwrap();
-        assert_eq!(old.recipe, Recipe::CopperWire);
+        assert_eq!(old.recipe, Some(Recipe::CopperWire));
         assert!(act(&mut f, mill, Op::Load(Item::Tin, One)).is_err());
-        act(&mut f, mill, Op::NextRecipe).unwrap();
+        act(&mut f, mill, Op::Select(Recipe::TinWire)).unwrap();
         assert!(apply(&mut f, old.command(Op::Load(Item::Copper, One))).is_err());
-        assert!(apply(&mut f, old.command(Op::NextRecipe)).is_err());
+        assert!(apply(&mut f, old.command(Op::Select(Recipe::TinWire))).is_err());
         act(&mut f, mill, Op::Load(Item::Tin, One)).unwrap();
         run(&mut f, 5);
-        assert!(act(&mut f, mill, Op::NextRecipe).is_err());
+        assert!(act(&mut f, mill, Op::Select(Recipe::CopperWire)).is_err());
         let view = Snapshot::read(&f, mill).unwrap();
-        assert_eq!((view.input, view.output), (Item::Tin, Item::TinWire));
+        assert_eq!(
+            (view.slots[0].item, view.output.unwrap()),
+            (Item::Tin, Item::TinWire)
+        );
         assert_eq!((view.progress, view.rated_per_min), (0.5, 12));
         run(&mut f, 5);
         act(&mut f, mill, Op::Collect).unwrap();
@@ -395,11 +559,176 @@ mod tests {
         act(&mut f, bender, Op::Load(Item::Steel, One)).unwrap();
         run(&mut f, 10);
         let ready = view(&f);
-        assert_eq!((ready.recipe, ready.rated_per_min), (Recipe::PressPlate, 6));
-        assert_eq!((ready.output, ready.output_count), (Item::SteelPlate, 1));
+        assert_eq!(
+            (ready.recipe.unwrap(), ready.rated_per_min),
+            (Recipe::PressPlate, 6)
+        );
+        assert_eq!(
+            (ready.output.unwrap(), ready.output_count),
+            (Item::SteelPlate, 1)
+        );
         act(&mut f, bender, Op::Pause).unwrap();
         assert!(view(&f).paused);
         act(&mut f, bender, Op::Collect).unwrap();
         assert_eq!(f.inventory.get(Item::SteelPlate), 1);
+    }
+
+    #[test]
+    fn every_manual_inlet_has_an_item_row_and_non_manual_stations_keep_their_meters() {
+        use StationKind::*;
+        let mut f = Factory::default();
+        f.progress.studies.extend(solfall_sim::Study::ALL);
+        for (x, &kind) in StationKind::ALL.iter().enumerate() {
+            for &(i, n) in kind.cost() {
+                f.inventory.add(i, n);
+            }
+            let id = f.place(kind, Tile::new(x as i32, 0, 0)).unwrap();
+            let s = &f.stations[&id];
+            let Some(panel) = Snapshot::read(&f, id) else {
+                assert!(!Item::ALL.iter().any(|&i| s.accepts(i)), "Missing {kind:?}");
+                continue;
+            };
+            if kind == Crate {
+                assert!(panel.slots.is_empty());
+                continue;
+            }
+            for &i in Item::ALL {
+                assert_eq!(
+                    panel.slots.iter().filter(|p| p.item == i).count(),
+                    usize::from(s.accepts(i)),
+                    "{kind:?} / {i:?}"
+                );
+            }
+            assert!(panel.slots.len() <= ROWS);
+            assert_eq!(panel.has_output(), s.recipe.is_some());
+        }
+    }
+
+    #[test]
+    fn boiler_takes_litres_and_spare_fuel_but_does_not_return_spent_heat_or_water() {
+        let (mut f, id, _) = rig();
+        act(&mut f, id, Op::Load(Water, Max)).unwrap();
+        assert!(act(&mut f, id, Op::Load(Water, One)).is_err());
+        act(&mut f, id, Op::Load(Coal, Quantity::Stack(3))).unwrap();
+        f.tick();
+        let spare = f.stations[&id].input.get(Coal);
+        act(&mut f, id, Op::Return).unwrap();
+        assert_eq!(f.stations[&id].water_litres(), 4.);
+        assert_eq!(f.inventory.get(Coal), 5 + spare);
+    }
+
+    #[test]
+    fn every_assembler_recipe_uses_the_machine_clock_and_has_a_button_for_each_input() {
+        let mut f = Factory::default();
+        f.progress.studies.extend(solfall_sim::Study::ALL);
+        let kind = StationKind::Assembler;
+        let id = install(&mut f, kind, 1);
+        for &r in kind.recipes() {
+            let panel = Snapshot::read(&f, id).unwrap();
+            assert_eq!(panel.recipe, Some(r));
+            assert_eq!(panel.rated_per_min, 6 * r.output().1);
+            assert_eq!(panel.slots.len(), r.inputs().len());
+            assert!(panel.slots.len() <= ROWS);
+            for (slot, &(item, _)) in panel.slots.iter().zip(r.inputs()) {
+                assert_eq!(slot.item, item);
+            }
+            act(&mut f, id, Op::Select(panel.next_recipe.unwrap())).unwrap();
+        }
+        assert_eq!(f.stations[&id].recipe, Some(kind.recipes()[0]));
+    }
+
+    #[test]
+    fn furnace_and_assembler_inputs_share_the_real_bill_and_return_unused_material() {
+        for kind in [StationKind::FirebrickFurnace, StationKind::Assembler] {
+            let mut f = Factory::default();
+            let id = install(&mut f, kind, 1);
+            let recipe = f.stations[&id].recipe.unwrap();
+            assert_eq!(recipe.inputs().len(), 2);
+            for (i, &(item, n)) in recipe.inputs().iter().enumerate() {
+                f.inventory.add(item, n);
+                let view = Snapshot::read(&f, id).unwrap();
+                assert_eq!(view.slots[i].item, item);
+                act(&mut f, id, Op::Load(item, Max)).unwrap();
+                assert_eq!(f.inventory.get(item), 0);
+            }
+            assert!(f.stations[&id].input.has(recipe.inputs(), 1));
+            act(&mut f, id, Op::Return).unwrap();
+            assert!(f.inventory.has(recipe.inputs(), 1));
+        }
+    }
+
+    #[test]
+    fn the_charcoal_recipe_has_one_wood_row_and_a_full_refund_before_firing() {
+        let mut f = Factory::default();
+        f.inventory.add(Stone, 10);
+        let id = f.place(StationKind::Hearth, Tile::default()).unwrap();
+        f.select(id, Recipe::Charcoal).unwrap();
+        f.inventory.add(Wood, 2);
+        act(&mut f, id, Op::Load(Wood, Max)).unwrap();
+        let view = Snapshot::read(&f, id).unwrap();
+        assert_eq!(
+            view.slots.iter().filter(|slot| slot.item == Wood).count(),
+            1
+        );
+        assert!(!view.slots[0].fuel);
+        act(&mut f, id, Op::Return).unwrap();
+        assert_eq!(f.inventory.get(Wood), 2);
+    }
+
+    #[test]
+    fn crate_pages_follow_the_displayed_stock_and_wrap_after_a_stack_empties() {
+        use super::super::{Action as Button, Pack};
+        let mut f = Factory::default();
+        for &(i, n) in StationKind::Crate.cost() {
+            f.inventory.add(i, n);
+        }
+        let id = f.place(StationKind::Crate, Tile::default()).unwrap();
+        for item in [Stone, Wood, Coal, RawCopper, Pipe] {
+            f.inventory.add(item, 1);
+            f.insert(id, item, 1).unwrap();
+        }
+        let mut p = Pack {
+            machine: Snapshot::read(&f, id),
+            ..Default::default()
+        };
+        assert_eq!(p.stock_pages(), 2);
+        p.choose(Button::NextStock, false);
+        let last = p.supply(0).unwrap().item;
+        p.choose(Button::Supply(0), false);
+        let Some(solfall::console_view::StationInput::Execute(action, _)) = p.request.take() else {
+            panic!()
+        };
+        apply(&mut f, action).unwrap();
+        assert_eq!(f.inventory.get(last), 1);
+        p.machine = Snapshot::read(&f, id);
+        assert_eq!(p.stock_pages(), 1);
+        assert_ne!(p.supply(0).unwrap().item, last);
+    }
+
+    #[test]
+    fn a_drag_to_the_wrong_row_cannot_feed_fuel_or_replace_a_recipe() {
+        use super::super::{Action as Button, Pack};
+        use solfall::console_view::StationInput;
+        let (mut f, id, _) = rig();
+        let mut p = Pack {
+            machine: Snapshot::read(&f, id),
+            ..Default::default()
+        };
+        p.layout.reconcile(&f.inventory);
+        let before = f.clone();
+        let slot = p.layout.find(Coal).unwrap();
+        p.pickup(slot, false, true);
+        p.drop_at(Some(Button::Supply(0))); // water
+        assert!(matches!(p.request.take(), Some(StationInput::Message(_))));
+        assert_eq!(f, before);
+        assert_eq!(p.grab.unwrap().amount, 8);
+        p.drop_at(Some(Button::Supply(1))); // coal
+        let Some(StationInput::Execute(Action::Inventory(command), _)) = p.request.take() else {
+            panic!()
+        };
+        p.inventory_action(&mut f, command).unwrap();
+        assert_eq!(f.stations[&id].input.get(Coal), 8);
+        assert_eq!(f.inventory.get(Coal), 0);
+        assert!(p.grab.is_none());
     }
 }

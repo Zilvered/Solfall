@@ -1,6 +1,7 @@
 //! Valley actions use the same camera, keyboard and fixed clock in a real game and MCP.
 #[cfg(feature = "benchmark")]
 pub(crate) mod benchmark;
+mod build_menu;
 mod construction;
 pub(crate) mod feedback;
 pub(crate) mod guide;
@@ -32,6 +33,7 @@ const REACH: f32 = 6.;
 const PICK_USES: u32 = Item::Pick.durability();
 const TAKE_KEY: KeyCode = KeyCode::KeyC;
 const BATCH_KEY: KeyCode = KeyCode::KeyG;
+const QUICK_GATHER: bool = cfg!(feature = "playtest-tools");
 
 pub struct ShiftPlugin;
 
@@ -41,6 +43,7 @@ pub struct Gameplay;
 impl Plugin for ShiftPlugin {
     fn build(&self, app: &mut App) {
         markers::install(app);
+        build_menu::install(app);
         guide::install(app);
         let mut plant = Plant::default();
         plant.placeholders(false);
@@ -60,7 +63,7 @@ impl Plugin for ShiftPlugin {
             .add_systems(
                 Update,
                 (
-                    interface::clicks,
+                    interface::crafting::input,
                     pack::input,
                     play,
                     hands::sync,
@@ -72,6 +75,7 @@ impl Plugin for ShiftPlugin {
                     interface::pin::refresh,
                     interface::station::refresh,
                     pack::refresh,
+                    interface::crafting::refresh,
                 )
                     .chain()
                     .after(crate::controls)
@@ -114,9 +118,11 @@ enum Method {
 #[derive(Resource)]
 pub struct Field {
     pub works: Installations,
+    build_menu: build_menu::Menu,
     build: construction::Construction,
     workshop: workshop::Workshop,
     pack: pack::Pack,
+    crafting: interface::crafting::Menu,
     drops: Vec<hands::Drop>,
     swing: Option<(u64, u64)>,
     remainder: f64,
@@ -135,9 +141,11 @@ impl Default for Field {
     fn default() -> Self {
         Self {
             works: default(),
+            build_menu: default(),
             build: default(),
             workshop: default(),
             pack: default(),
+            crafting: default(),
             drops: default(),
             swing: None,
             remainder: 0.,
@@ -183,16 +191,18 @@ impl Field {
         }
     }
 
+    fn craft_limit(&self, recipe: Recipe) -> u32 {
+        recipe
+            .inputs()
+            .iter()
+            .map(|&(k, n)| self.works.factory.inventory.get(k) / n)
+            .min()
+            .unwrap_or(1)
+    }
+
     fn craft(&mut self, recipe: Recipe, maximum: bool) -> Result<String, String> {
-        let bag = &self.works.factory.inventory;
         let batches = if maximum {
-            recipe
-                .inputs()
-                .iter()
-                .map(|&(k, n)| bag.get(k) / n)
-                .min()
-                .unwrap_or(1)
-                .max(1)
+            self.craft_limit(recipe).max(1)
         } else {
             1
         };
@@ -243,7 +253,7 @@ impl Field {
             let next = if tool.available(self) {
                 "Middle-click to equip"
             } else {
-                "E to craft"
+                "V to craft"
             };
             return Err(format!("Equip {}   ·   {next}", tool.label()));
         }
@@ -307,7 +317,7 @@ impl Field {
             .iter()
             .map(|(k, v)| (k.name(), v))
             .collect();
-        serde_json::json!({"items":items,"pack":self.pack.report(), "hud":interface::hotbar::report(self, layers),"wear":self.pack.layout.wear(self.pack.layout.hand()),"drops":self.drops,"swing":self.swing,"ticks":self.works.factory.ticks,
+        serde_json::json!({"items":items, "crafting": self.crafting.report(), "quick_gather": QUICK_GATHER, "pack":self.pack.report(), "hud":interface::hotbar::report(self, layers),"wear":self.pack.layout.wear(self.pack.layout.hand()),"drops":self.drops,"swing":self.swing,"ticks":self.works.factory.ticks,
             "objective":interface::objective(self), "workshop":self.workshop.report(self), "message":self.message,"target":match self.target {Target::Resource(id)=>Some(id),_=>None}})
     }
 }
@@ -370,7 +380,11 @@ fn play(
     // Menu buttons act on press, so their dismissal edge must not swing
     // the tool or place a block in the world underneath.
     let world_click = !*ui_was_open;
-    *ui_was_open = session.paused || session.pack || guide.owns_input() || console.is_open();
+    *ui_was_open = session.paused
+        || session.pack
+        || guide.owns_input()
+        || console.is_open()
+        || field.build_menu.consumed;
     let holding = keys.pressed(TAKE_KEY) || mouse.pressed(MouseButton::Left);
     if session.paused || session.pack || guide.owns_input() || !holding {
         field.next_take = None;
@@ -408,7 +422,7 @@ fn play(
             f.revision += 1;
         }
     }
-    let target = if session.pack || guide.open {
+    let target = if session.pack || guide.open || f.build_menu.open {
         Target::Air
     } else {
         aim(&player, &valley, &f.works, site.buildings())
@@ -422,6 +436,14 @@ fn play(
         });
         f.revision += 1;
     }
+    if f.build_menu.consumed {
+        f.action = None;
+        f.next_take = None;
+        plant.preview(None);
+        plant.preview_link(None);
+        ghost.clear();
+        return;
+    }
     if guide.owns_input() {
         f.action = None;
         return;
@@ -430,6 +452,12 @@ fn play(
     let mut keys = std::borrow::Cow::Borrowed(&*keys);
     if !session.pack {
         if !console.is_open() && !keys.any_just_pressed([Tab, Escape]) {
+            if f.build_shortcut(&keys, wheel.delta.y) {
+                plant.preview(None);
+                plant.preview_link(None);
+                ghost.clear();
+                return;
+            }
             if f.building() {
                 if keys.just_pressed(KeyC) && !f.workshop.moving() {
                     keys.to_mut().press(KeyE);
@@ -500,23 +528,16 @@ fn play(
     let clicked = f.action.take();
     let mut cue = Cue::Resolve;
     let outcome = if session.pack {
-        let Some(recipe) = clicked else { return };
-        if !recipe.by_hand()
-            && !f.works.factory.stations.iter().any(|(&id, s)| {
-                s.kind == solfall_sim::StationKind::Workbench
-                    && f.works.reachable(player.motion.feet, id)
-            })
-        {
-            Err(if !recipe.craftable() {
-                "Use the indicated production machine"
-            } else {
-                "Stand near a workbench to craft this"
-            }
-            .into())
-        } else {
-            f.craft(recipe, keys.any_pressed([ShiftLeft, ShiftRight]))
+        if !f.crafting.open {
+            return;
         }
-    } else if keys.just_pressed(BATCH_KEY)
+        let Some(recipe) = clicked else { return };
+        if !recipe.by_hand() && !f.near_bench(player.motion.feet) {
+            Err("Stand near a workbench to craft this".into())
+        } else {
+            f.craft(recipe, f.crafting.maximum)
+        }
+    } else if (QUICK_GATHER && keys.just_pressed(BATCH_KEY))
         || keys.just_pressed(TAKE_KEY)
         || (world_click && mouse.just_pressed(MouseButton::Left))
         || (target != Target::Air && f.next_take.is_some_and(|due| f.works.factory.ticks >= due))
@@ -543,7 +564,7 @@ fn play(
                 _ => Cue::Resolve,
             };
         }
-        let result = f.take(&mut valley, keys.just_pressed(BATCH_KEY));
+        let result = f.take(&mut valley, QUICK_GATHER && keys.just_pressed(BATCH_KEY));
         if result.is_err() {
             f.next_take = None;
         }
