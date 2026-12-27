@@ -1,11 +1,10 @@
-use crate::inventory::Proof;
-use crate::transport::next_key;
-use crate::*;
+use super::*;
+use LinkKind::{Power, Steam, Water};
 use StationKind::*;
-
-/// Display category of the first applicable station status. Derived on demand,
-/// so this never adds a field to a save or a second simulation clock.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+use StationState::*;
+use inventory::Proof;
+use transport::next_key;
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum StationState {
     Removed,
     Ready,
@@ -19,509 +18,430 @@ pub enum StationState {
     VentBlocked,
 }
 
-// Both the scheduler and the readout consult this same allocation-free decision.
-enum LocalFault {
-    Reason(StationState, &'static str),
-    Missing(Item, u32),
-    NoStudy,
+type Message = (StationState, String);
+fn message(state: StationState, text: &str) -> Message {
+    (state, text.into())
 }
 
-// The icon path ignores the formatting arguments, so observing the whole plant
-// never formats the labels that are only needed for the selected machine.
-type Report<R> = fn(StationState, std::fmt::Arguments<'_>) -> R;
-
 #[derive(Default)]
-struct Demand {
-    mechanical: Vec<Id>,
-    electric: Vec<Id>,
+struct Load {
+    motors: Vec<Id>,
+    tools: Vec<(Id, u32)>,
+    total: u32,
 }
 
 impl Station {
     fn fuel_item(&self) -> Option<Item> {
-        [Item::Coal, Item::Charcoal, Item::Wood]
-            .into_iter()
-            .find(|&i| {
-                let reserved = u32::from(i == Item::Wood && self.recipe == Some(Recipe::Charcoal));
-                self.input.get(i) > reserved
-            })
-    }
-
-    fn local_fault(&self) -> Option<LocalFault> {
-        use LocalFault::*;
-        use StationState::*;
-        if self.paused {
-            return Some(Reason(Paused, "Paused"));
-        }
-        if self.blocked_vent {
-            return Some(Reason(VentBlocked, "Vent blocked"));
-        }
-        if self.kind == Drill {
-            return match self.deposit {
-                None => Some(Reason(NeedsInput, "No deposit")),
-                Some((_, 0)) => Some(Reason(NeedsInput, "Deposit depleted")),
-                Some((i, _)) if self.output.get(i) >= BUFFER => {
-                    Some(Reason(OutputFull, "Output full"))
-                }
-                _ => None,
-            };
-        }
-        if self.kind == ResearchBench {
-            return self.study.is_none().then_some(NoStudy);
-        }
-        if let Some(r) = self.recipe {
-            let (out, n) = r.output();
-            if self.output.get(out) > BUFFER - n {
-                return Some(Reason(OutputFull, "Output full"));
-            }
-            for &(item, count) in r.inputs() {
-                let available = self.input.get(item);
-                if available < count {
-                    return Some(Missing(item, count - available));
-                }
-            }
-            if self.kind == Hearth && self.hearth_credit == 0 && self.fuel_item().is_none() {
-                return Some(Reason(NeedsService, "Add fuel"));
+        for i in actions::FUELS {
+            let keep = i == Item::Wood && self.recipe == Some(Recipe::Charcoal);
+            if self.input.get(i) > keep as u32 {
+                return Some(i);
             }
         }
         None
     }
-
-    fn light_hearth(&mut self) {
-        if self.hearth_credit == 0 {
-            let item = self.fuel_item().expect("hearth fuel");
-            assert!(self.input.take(item, 1));
-            self.hearth_credit = match item {
-                Item::Coal => 8,
-                Item::Charcoal => 4,
-                _ => 2,
-            };
-        }
+    fn consume(&mut self) -> Option<u32> {
+        let i = self.fuel_item()?;
+        assert!(self.input.take(i, 1));
+        Some(match i {
+            Item::Coal => 8,
+            Item::Charcoal => 4,
+            _ => 2,
+        })
     }
-
     fn burn(&mut self, units: u32) -> bool {
-        if self.fuel < units {
-            let Some(item) = self.fuel_item() else {
+        if units > self.fuel {
+            let Some(credit) = self.consume() else {
                 return false;
             };
-            assert!(self.input.take(item, 1));
-            self.fuel += match item {
-                Item::Coal => COAL,
-                Item::Charcoal => COAL / 2,
-                _ => COAL / 4,
-            };
+            self.fuel += credit * (COAL / 8)
         }
         self.fuel -= units;
         true
+    }
+    fn dry(&self) -> bool {
+        self.water < if self.hot() { 1 } else { 10 }
+    }
+    fn supply(&mut self, q: u32) -> bool {
+        if self.water < q {
+            self.heat = 0;
+            return false;
+        }
+        if !self.burn(q) {
+            return false;
+        }
+        self.activity();
+        self.steam_used += q as u64;
+        self.water -= q;
+        if self.water == 0 {
+            self.heat = 0
+        }
+        true
+    }
+    fn demand(&self) -> u32 {
+        self.steam_rate().min(self.target() - self.work)
+    }
+    fn stop(&self, p: &Progress, verbose: bool) -> Option<Message> {
+        let full = (OutputFull, "Output full");
+        let (state, label) = match self.kind {
+            _ if self.paused => (Paused, "Paused"),
+            _ if self.blocked_vent => (VentBlocked, "Vent blocked"),
+            Drill => match self.deposit {
+                None => (NeedsInput, "No deposit"),
+                Some((_, 0)) => (NeedsInput, "Deposit depleted"),
+                Some((i, _)) if self.output.get(i) >= BUFFER => full,
+                _ => return None,
+            },
+            ResearchBench if self.study.is_none() => {
+                if verbose && p.order_active {
+                    return Some((Ready, format!("Coils {}/6 · {}", p.coils, p.order_hint())));
+                }
+                (
+                    Ready,
+                    if p.copper_trial {
+                        "Select a study"
+                    } else {
+                        actions::TRIAL
+                    },
+                )
+            }
+            ResearchBench => return None,
+            _ => {
+                let r = self.recipe?;
+                let (i, q) = r.output();
+                if self.output.get(i) > BUFFER - q {
+                    full
+                } else {
+                    for &(input, count) in r.inputs() {
+                        let n = count.saturating_sub(self.input.get(input));
+                        if n > 0 {
+                            return Some((
+                                NeedsInput,
+                                if verbose {
+                                    format!("Needs {n} {}", input.name())
+                                } else {
+                                    String::new()
+                                },
+                            ));
+                        }
+                    }
+                    if self.kind != Hearth || self.hearth_credit != 0 || self.fuel_item().is_some()
+                    {
+                        return None;
+                    }
+                    (NeedsService, "Add fuel")
+                }
+            }
+        };
+        Some(message(state, if verbose { label } else { "" }))
     }
 }
 
 impl Factory {
     pub fn tick(&mut self) {
         self.ticks += 1;
-        for machine in self.stations.values_mut() {
-            machine.running = false;
+        for m in self.stations.values_mut() {
+            m.running = false
         }
         self.belts();
-
+        let mut groups = BTreeMap::<Id, Load>::new();
         let mut local = Vec::new();
-        let mut networks = BTreeMap::<Id, Demand>::new();
-        for (&id, s) in &self.stations {
-            if s.local_fault().is_some() {
+        for (&id, m) in &self.stations {
+            if m.stop(&self.progress, false).is_some() {
                 continue;
             }
-            match s.kind {
+            match m.kind {
+                Hearth | FirebrickFurnace | ResearchBench => local.push(id),
                 Boiler => {
-                    networks.entry(id).or_default();
+                    groups.entry(id).or_default();
                 }
-                ResearchBench | Hearth | FirebrickFurnace => local.push(id),
-                Crusher | Wiremill | ForgeHammer => {
-                    if let Some(b) = self.source(id, LinkKind::Steam) {
-                        networks.entry(b).or_default().mechanical.push(id);
+                _ if m.steam_rate() > 0 => {
+                    if let Some(b) = self.source(id, Steam) {
+                        let jobs = groups.entry(b).or_default();
+                        let q = m.demand();
+                        jobs.total += q;
+                        jobs.tools.push((id, q))
                     }
                 }
-                Drill | Bender | Assembler => {
-                    if let Some(t) = self.source(id, LinkKind::Power)
-                        && !self.stations[&t].paused
-                        && !self.stations[&t].blocked_vent
-                        && let Some(b) = self.source(t, LinkKind::Steam)
+                _ if m.kind.can_receive(Power) => {
+                    let Some(t) = self.source(id, Power) else {
+                        continue;
+                    };
+                    let turbine = &self.stations[&t];
+                    if !turbine.paused
+                        && !turbine.blocked_vent
+                        && let Some(b) = self.source(t, Steam)
                     {
-                        networks.entry(b).or_default().electric.push(id);
+                        groups.entry(b).or_default().motors.push(id)
                     }
                 }
                 _ => {}
             }
         }
         for id in local {
-            let s = self.stations.get_mut(&id).unwrap();
-            if s.kind == Hearth {
-                s.light_hearth();
-            }
-            self.advance(id, 1);
+            self.advance(id, 1)
         }
-        for (boiler, jobs) in networks {
-            self.network(boiler, jobs);
+        for (b, jobs) in groups {
+            self.run_boiler(b, jobs)
         }
     }
-
-    fn network(&mut self, boiler: Id, jobs: Demand) {
-        if self.stations[&boiler].local_fault().is_some() {
+    fn run_boiler(&mut self, id: Id, jobs: Load) {
+        let boiler = &self.stations[&id];
+        if boiler.stop(&self.progress, false).is_some() {
             return;
         }
-        if let Some(intake) = self.source(boiler, LinkKind::Water)
-            && !self.stations[&intake].paused
-            && self.stations[&boiler].water < 4 * LITRE
+        if boiler.water < 4 * LITRE
+            && let Some(src) = self.source(id, Water)
+            && !self.stations[&src].paused
         {
-            let b = self.stations.get_mut(&boiler).unwrap();
-            b.water = (b.water + 10).min(4 * LITRE);
-            self.stations.get_mut(&intake).unwrap().activity();
-            self.progress.shore_water = true;
-            self.meter(boiler, LinkKind::Water);
+            let level = (boiler.water + 10).min(LITRE * 4);
+            self.stations.get_mut(&id).unwrap().water = level;
+            self.stations.get_mut(&src).unwrap().activity();
+            self.meter(id, Water);
+            self.progress.shore_water = true
         }
-        let b = self.stations.get_mut(&boiler).unwrap();
-        if b.water == 0 || (!b.hot() && b.water < 10) {
+        let b = self.stations.get_mut(&id).unwrap();
+        if b.dry() {
             b.heat = 0;
             return;
         }
         if !b.hot() {
             if b.burn(5) {
-                b.heat += 1;
                 b.activity();
+                b.heat += 1
             }
             return;
         }
-        if jobs.electric.is_empty() && jobs.mechanical.is_empty() {
+        let mut t = b.turns;
+        let motor = !jobs.motors.is_empty();
+        let tool = !jobs.tools.is_empty();
+        if !motor && !tool {
             return;
         }
-        let mut turns = b.turns;
-        if turns.steps_left == 0
-            || if turns.electric {
-                jobs.electric.is_empty()
-            } else {
-                jobs.mechanical.is_empty()
-            }
-        {
-            turns.electric =
-                jobs.mechanical.is_empty() || (!jobs.electric.is_empty() && !turns.electric);
-            turns.steps_left = 10 * HZ;
+        if t.steps_left == 0 || !(if t.electric { motor } else { tool }) {
+            t.steps_left = HZ * 10;
+            t.electric = motor && (!tool || !t.electric)
         }
-
-        // A mixed workshop alternates ten-second windows. With no mechanical
-        // demand, yield as soon as a ready electric job appears and vice versa.
-        if turns.electric {
-            let id = turns
-                .current
-                .filter(|id| jobs.electric.contains(id))
-                .unwrap_or_else(|| {
-                    *jobs
-                        .electric
-                        .iter()
-                        .min_by_key(|&&id| next_key(turns.last_electric, id))
-                        .unwrap()
-                });
-            if !self.supply(boiler, 10) {
-                return;
-            }
-            let turbine = self.source(id, LinkKind::Power).unwrap();
-            let t = self.stations.get_mut(&turbine).unwrap();
-            t.activity();
-            t.steam_used += 10;
-            t.power_used += 32;
-            self.stations.get_mut(&id).unwrap().power_used += 32;
-            self.meter(turbine, LinkKind::Steam);
-            self.meter(id, LinkKind::Power);
-            self.advance(id, 1);
-            turns.last_electric = id;
-            turns.current = (self.stations[&id].work > 0).then_some(id);
+        let q = if t.electric { 10 } else { jobs.total.min(10) };
+        if !b.supply(q) {
+            return;
+        }
+        if t.electric {
+            let job = jobs
+                .motors
+                .into_iter()
+                .min_by_key(|&i| (Some(i) != t.current, next_key(t.last_electric, i)))
+                .unwrap();
+            let generator = self.source(job, Power).unwrap();
+            let g = self.stations.get_mut(&generator).unwrap();
+            g.steam_used += 10;
+            g.activity();
+            g.power_used += 32;
+            self.stations.get_mut(&job).unwrap().power_used += 32;
+            self.meter(generator, Steam);
+            self.meter(job, Power);
+            self.advance(job, 1);
+            t.current = (self.stations[&job].work != 0).then_some(job);
+            t.last_electric = job;
         } else {
-            let allocations = self.allocate(&jobs.mechanical, &mut turns.rounding_phase);
-            let units = allocations.iter().map(|&(_, n)| n).sum();
-            if !self.supply(boiler, units) {
-                return;
+            let mut remainder = 0;
+            if jobs.total > 10 {
+                remainder = t.rounding_phase % jobs.total;
+                t.rounding_phase = (10 + remainder) % jobs.total
             }
-            for (id, n) in allocations {
-                if n == 0 {
-                    continue;
+            for (job, mut share) in jobs.tools {
+                if jobs.total > 10 {
+                    remainder += share * 10;
+                    share = remainder / jobs.total;
+                    remainder %= jobs.total;
                 }
-                self.stations.get_mut(&id).unwrap().steam_used += u64::from(n);
-                self.meter(id, LinkKind::Steam);
-                self.advance(id, n);
+                if share != 0 {
+                    self.meter(job, Steam);
+                    self.stations.get_mut(&job).unwrap().steam_used += share as u64;
+                    self.advance(job, share)
+                }
             }
         }
-        turns.steps_left -= 1;
-        self.stations.get_mut(&boiler).unwrap().turns = turns;
+        t.steps_left -= 1;
+        self.stations.get_mut(&id).unwrap().turns = t
     }
-
-    fn supply(&mut self, id: Id, units: u32) -> bool {
-        debug_assert!((1..=10).contains(&units));
-        let b = self.stations.get_mut(&id).unwrap();
-        if b.water < units {
-            b.heat = 0;
-            return false;
-        }
-        if !b.burn(units) {
-            return false;
-        }
-        b.water -= units;
-        b.steam_used += u64::from(units);
-        b.activity();
-        if b.water == 0 {
-            b.heat = 0;
-        }
-        true
-    }
-
-    fn allocate(&self, jobs: &[Id], phase: &mut u32) -> Vec<(Id, u32)> {
-        let mut loads: Vec<_> = jobs
-            .iter()
-            .map(|&id| {
-                let s = &self.stations[&id];
-                (id, s.steam_rate().min(s.target() - s.work))
-            })
-            .collect();
-        let demand: u32 = loads.iter().map(|(_, q)| *q).sum();
-        if demand <= 10 {
-            return loads;
-        }
-        // Carry the fractional share between consumers. Rotating the starting
-        // phase apportions exact long-run rates even with unequal demands.
-        let mut carry = *phase % demand;
-        *phase = (carry + 10) % demand;
-        for (_, n) in &mut loads {
-            carry += 10 * (*n);
-            *n = carry / demand;
-            carry %= demand;
-        }
-        debug_assert_eq!(loads.iter().map(|(_, n)| n).sum::<u32>(), 10);
-        loads
-    }
-
     fn advance(&mut self, id: Id, amount: u32) {
-        let s = self.stations.get_mut(&id).unwrap();
-        s.activity();
-        s.work += amount;
-        debug_assert!(s.work <= s.target());
-        if s.work < s.target() {
+        let m = self.stations.get_mut(&id).unwrap();
+        if m.kind == Hearth && m.hearth_credit == 0 {
+            m.hearth_credit = m.consume().expect("hearth fuel")
+        }
+        m.activity();
+        m.work += amount;
+        debug_assert!(m.work <= m.target());
+        if m.work != m.target() {
             return;
         }
-        s.work = 0;
-        if let Some(study) = s.study.take() {
-            s.input.pay(study.cost(), 1);
-            self.progress.studies.insert(study);
-            s.produced += 1;
+        m.work = 0;
+        let p = &mut self.progress;
+        if let Some(g) = m.study.take() {
+            p.studies.insert(g);
+            m.input.pay(g.cost(), 1);
+            m.produced += 1;
             return;
         }
-        if let Some((item, ref mut remaining)) = s.deposit {
-            *remaining -= 1;
-            let proof = matches!(item, Item::RawCopper | Item::RawIron).then_some(Proof::Mined);
-            s.output.put(item, 1, proof);
-            s.produced += 1;
-            return;
-        }
-        let r = s.recipe.expect("active production recipe");
-        let (out, count) = r.output();
-        let proof = match r {
-            Recipe::CrushedCopper if !self.progress.copper_trial => {
-                self.serial += 1;
-                Some(Proof::Pair(self.serial))
-            }
-            Recipe::SmeltCrushed if !self.progress.copper_trial => {
-                s.input.mark(Item::CrushedCopper)
-            }
-            Recipe::Coil
-                if r.inputs()
-                    .iter()
-                    .all(|&(item, n)| s.input.marked(item) >= n as usize) =>
-            {
-                self.serial += 1;
-                Some(Proof::Receipt(self.serial))
-            }
-            _ => None,
-        };
-        if s.kind == Hearth {
-            s.hearth_credit -= 1;
-        }
-        s.input.pay(r.inputs(), 1);
-        s.output.put(out, count, proof);
-        s.produced += u64::from(count);
-        match r {
-            Recipe::Bronze => self.progress.bronze += 1,
-            Recipe::Steel => self.progress.steel += 1,
-            Recipe::PressPlate => self.progress.electric_plates += 1,
-            Recipe::CopperWire | Recipe::TinWire => self.progress.wire += u64::from(count),
-            _ => {}
-        }
-    }
-}
-
-impl Factory {
-    pub fn status(&self, id: Id) -> String {
-        self.status_detail(id).1
-    }
-
-    pub fn status_detail(&self, id: Id) -> (StationState, String) {
-        self.describe(id, |state, text| (state, text.to_string()))
-    }
-
-    pub fn station_state(&self, id: Id) -> StationState {
-        self.describe(id, |state, _| state)
-    }
-
-    fn describe<R>(&self, id: Id, report: Report<R>) -> R {
-        use StationState::*;
-        let Some(s) = self.stations.get(&id) else {
-            return report(Removed, format_args!("Station removed"));
-        };
-        if let Some(fault) = s.local_fault() {
-            return match fault {
-                LocalFault::Reason(state, text) => report(state, format_args!("{text}")),
-                LocalFault::Missing(item, count) => {
-                    report(NeedsInput, format_args!("Needs {} {}", count, item.name()))
+        let (product, count, mark) = if let Some((i, n)) = &mut m.deposit {
+            *n -= 1;
+            (
+                *i,
+                1,
+                matches!(*i, Item::RawIron | Item::RawCopper).then_some(Proof::Mined),
+            )
+        } else {
+            let recipe = m.recipe.expect("active production recipe");
+            let (i, n) = recipe.output();
+            let bill = recipe.inputs();
+            let proof = match recipe {
+                Recipe::SmeltCrushed if !p.copper_trial => m.input.mark(Item::CrushedCopper),
+                Recipe::CrushedCopper if !p.copper_trial => {
+                    self.serial += 1;
+                    Some(Proof::Pair(self.serial))
                 }
-                LocalFault::NoStudy if self.progress.order_active => report(
-                    Ready,
-                    format_args!(
-                        "Coils {}/6 · {}",
-                        self.progress.coils,
-                        self.progress.order_hint()
-                    ),
-                ),
-                LocalFault::NoStudy if !self.progress.copper_trial => report(
-                    Ready,
-                    format_args!("Collect both ingots from one crushed ore"),
-                ),
-                LocalFault::NoStudy => report(Ready, format_args!("Select a study")),
+                Recipe::Coil
+                    if bill
+                        .iter()
+                        .all(|&(input, q)| m.input.marked(input) >= q as usize) =>
+                {
+                    self.serial += 1;
+                    Some(Proof::Receipt(self.serial))
+                }
+                _ => None,
             };
-        }
-        if let Some(fault) = self.service_fault(id, report) {
-            return fault;
-        }
-        match s.kind {
-            Workbench => return report(Ready, format_args!("Ready for hand crafting")),
-            Boiler => {
-                return if s.running {
-                    report(
-                        Running,
-                        format_args!("Supplying steam · {:.2} L", s.water_litres()),
-                    )
-                } else {
-                    report(
-                        Ready,
-                        format_args!("Hot · standing by · {:.2} L", s.water_litres()),
-                    )
-                };
+            match recipe {
+                Recipe::PressPlate => p.electric_plates += 1,
+                Recipe::Bronze => p.bronze += 1,
+                Recipe::Steel => p.steel += 1,
+                Recipe::TinWire | Recipe::CopperWire => p.wire += n as u64,
+                _ => {}
             }
-            Turbine => {
-                return if s.running {
-                    report(Running, format_args!("Supplying 32 LV/step"))
-                } else {
-                    report(Ready, format_args!("Ready · no load"))
-                };
+            m.input.pay(bill, 1);
+            if m.kind == Hearth {
+                m.hearth_credit -= 1
             }
+            (i, n, proof)
+        };
+        m.produced += count as u64;
+        m.output.put(product, count, mark)
+    }
+    pub fn station_state(&self, id: Id) -> StationState {
+        self.readout(id, false).0
+    }
+    pub fn status(&self, id: Id) -> String {
+        self.readout(id, true).1
+    }
+    pub fn status_detail(&self, id: Id) -> (StationState, String) {
+        self.readout(id, true)
+    }
+    fn readout(&self, id: Id, verbose: bool) -> Message {
+        macro_rules! show {
+            ($state:expr,$($arg:tt)*)=>{return
+                ($state,if verbose{format!($($arg)*)}else{String::new()})}
+        }
+        let Some(m) = self.stations.get(&id) else {
+            show!(Removed, "Station removed")
+        };
+        if let Some(stop) = m.stop(&self.progress, verbose) {
+            return stop;
+        }
+        let mut upstream = m;
+        loop {
+            let k = upstream.kind;
+            if upstream.paused {
+                show!(NeedsService, "{} paused", k.name())
+            }
+            if upstream.blocked_vent {
+                show!(NeedsService, "{} vent blocked", k.name())
+            }
+            if k == Boiler {
+                if upstream.dry() {
+                    show!(NeedsService, "Boiler needs water")
+                }
+                let need = if upstream.hot() { 10 } else { 5 };
+                if upstream.fuel < need && upstream.fuel_item().is_none() {
+                    show!(NeedsService, "Boiler needs fuel")
+                }
+                if !upstream.hot() {
+                    show!(
+                        Warming,
+                        "Boiler warming · {} s",
+                        (WARMUP - upstream.heat).div_ceil(HZ)
+                    )
+                }
+            }
+            let Some(service) = [Power, Steam].into_iter().find(|&s| k.can_receive(s)) else {
+                break;
+            };
+            let Some(src) = self.source(upstream.id, service) else {
+                show!(NeedsService, "{} needs {}", k.name(), service.name())
+            };
+            upstream = &self.stations[&src];
+        }
+        match m.kind {
+            Workbench => show!(Ready, "Ready for hand crafting"),
+            Boiler if m.running => show!(Running, "Supplying steam · {:.2} L", m.water_litres()),
+            Boiler => show!(Ready, "Hot · standing by · {:.2} L", m.water_litres()),
+            Turbine if m.running => show!(Running, "Supplying 32 LV/step"),
+            Turbine => show!(Ready, "Ready · no load"),
             Intake => {
-                let Some((pipe, boiler)) = self
-                    .links
-                    .iter()
-                    .find(|l| l.from == id && l.kind == LinkKind::Water)
-                    .and_then(|pipe| self.stations.get(&pipe.to).map(|b| (pipe, b)))
-                else {
-                    return report(NeedsService, format_args!("Connect a boiler"));
-                };
-                // A new pipe can replace an active one between ticks. The pump can
-                // still add water when less than one whole litre fits.
-                return if boiler.paused {
-                    report(NeedsService, format_args!("Boiler paused"))
-                } else if boiler.blocked_vent {
-                    report(NeedsService, format_args!("Boiler vent blocked"))
-                } else if boiler.water >= 4 * LITRE {
-                    report(Ready, format_args!("Tank full"))
-                } else if s.running && pipe.last_tick == self.ticks {
-                    report(Running, format_args!("Supplying 1 L/min"))
-                } else {
-                    report(Ready, format_args!("Ready"))
-                };
-            }
-            Crate | Splitter | Merger => {
-                return if s.running {
-                    report(Running, format_args!("Transferring"))
-                } else if s.output.is_empty() {
-                    report(NeedsInput, format_args!("Empty"))
-                } else if s.kind == Crate {
-                    // Storage capacity is per material, independent of any outgoing belt.
-                    match s.output.iter().find(|&(item, _)| s.space(item) == 0) {
-                        Some((item, _)) => {
-                            report(OutputFull, format_args!("{} stack full", item.name()))
-                        }
-                        None => report(Ready, format_args!("In storage")),
+                if let Some(e) = self.links.iter().find(|e| e.from == id && e.kind == Water)
+                    && let Some(b) = self.stations.get(&e.to)
+                {
+                    if b.paused {
+                        show!(NeedsService, "Boiler paused")
                     }
-                } else {
-                    report(OutputFull, format_args!("Waiting for space"))
-                };
+                    if b.blocked_vent {
+                        show!(NeedsService, "Boiler vent blocked")
+                    }
+                    if b.water >= LITRE * 4 {
+                        show!(Ready, "Tank full")
+                    }
+                    if m.running && e.last_tick == self.ticks {
+                        show!(Running, "Supplying 1 L/min")
+                    }
+                    show!(Ready, "Ready")
+                }
+                show!(NeedsService, "Connect a boiler")
+            }
+            Merger | Crate | Splitter => {
+                if m.running {
+                    show!(Running, "Transferring")
+                }
+                if m.output.is_empty() {
+                    show!(NeedsInput, "Empty")
+                }
+                if m.kind != Crate {
+                    show!(OutputFull, "Waiting for space")
+                }
+                for (i, _) in m.output.iter() {
+                    if m.space(i) == 0 {
+                        show!(OutputFull, "{} stack full", i.name())
+                    }
+                }
+                show!(Ready, "In storage")
             }
             _ => {}
         }
-        if !s.running && (s.steam_rate() > 0 || s.kind.can_receive(LinkKind::Power)) {
-            return report(
+        if !m.running && (m.kind.can_receive(Power) || m.steam_rate() != 0) {
+            show!(
                 WaitingTurn,
-                format_args!("Waiting for turn · {:.0}%", s.fraction() * 100.0),
-            );
+                "Waiting for turn · {:.0}%",
+                100. * m.fraction()
+            )
         }
-        let action = s
+        let name = m
             .study
             .map(Study::name)
-            .or_else(|| s.recipe.map(Recipe::name))
+            .or(m.recipe.map(Recipe::name))
             .unwrap_or("Drilling");
-        report(
-            if s.running { Running } else { Ready },
-            format_args!(
-                "{action} · {:.0}% of {} s",
-                s.fraction() * 100.0,
-                s.seconds()
-            ),
+        show!(
+            if m.running { Running } else { Ready },
+            "{name} · {:.0}% of {} s",
+            100. * m.fraction(),
+            m.seconds()
         )
-    }
-
-    fn service_fault<R>(&self, id: Id, report: Report<R>) -> Option<R> {
-        use StationState::*;
-        let s = &self.stations[&id];
-        // An upstream stop is a supply problem for the consumer. Its own switch
-        // and vent have already been checked by local_fault.
-        if s.paused {
-            return Some(report(
-                NeedsService,
-                format_args!("{} paused", s.kind.name()),
-            ));
-        }
-        if s.blocked_vent {
-            return Some(report(
-                NeedsService,
-                format_args!("{} vent blocked", s.kind.name()),
-            ));
-        }
-        if s.kind == Boiler {
-            if s.water == 0 || (!s.hot() && s.water < 10) {
-                return Some(report(NeedsService, format_args!("Boiler needs water")));
-            }
-            if s.fuel < if s.hot() { 10 } else { 5 } && s.fuel_item().is_none() {
-                return Some(report(NeedsService, format_args!("Boiler needs fuel")));
-            }
-            if !s.hot() {
-                return Some(report(
-                    Warming,
-                    format_args!("Boiler warming · {} s", (WARMUP - s.heat).div_ceil(HZ)),
-                ));
-            }
-        }
-        for kind in [LinkKind::Power, LinkKind::Steam] {
-            if s.kind.can_receive(kind) {
-                return match self.source(id, kind) {
-                    None => Some(report(
-                        NeedsService,
-                        format_args!("{} needs {}", s.kind.name(), kind.name()),
-                    )),
-                    Some(src) => self.service_fault(src, report),
-                };
-            }
-        }
-        None
     }
 }
