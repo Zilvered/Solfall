@@ -19,14 +19,13 @@ export async function water(game) {
       s = await press('Next');
     }
     assert.ok(s.field.workshop.instructions.includes(product), s.field.workshop.instructions);
-    s = await press('E');
+    s = await press('C');
   }
   await craft('4 Plank');
   assert.equal(s.field.items.Plank, (items.Plank ?? 0) + 4);
   await craft('4 Bronze pipe');
   assert.equal(s.field.items['Bronze pipe'], 6);
 
-  if (s.field.food < 10) await press('C');
   await press('R');
   await game.step(90, ['Shift', 'D']);
   await aim(16, -0.47, 0);
@@ -36,7 +35,7 @@ export async function water(game) {
   assert.equal(s.field.workshop.building, 'Shore intake');
   assert.match(s.field.workshop.instructions, /Ready to place/);
   await game.capture();
-  s = await press('E');
+  s = await press('C');
   const intake = s.field.workshop.stations.at(-1);
   assert.equal(intake.kind, 'Shore intake', s.field.message);
   assert.equal(s.field.items.Bronze ?? 0, items.Bronze - 4);
@@ -50,7 +49,7 @@ export async function water(game) {
   const quote = await face(game, boiler.id);
   assert.equal(quote.field.workshop.source, intake.id);
   assert.match(quote.field.workshop.instructions, /Water pipe.*?\b6 Bronze pipe\b/s);
-  const wet = await press('E');
+  const wet = await press('C');
   assert.equal(wet.field.workshop.links, workshop.links + 1, wet.field.message);
   assert.equal(wet.field.items['Bronze pipe'], undefined);
   assert.match(machine(wet, intake.id).status, /Supplying 1 L\/min/);

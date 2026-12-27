@@ -104,6 +104,9 @@ pub(crate) fn run() -> AppExit {
     };
     let hidden = std::env::args().any(|a| a == "--benchmark-hidden");
     let mut app = App::new();
+    // The shared renderer also sets the window mode during startup.
+    let mut graphics = Graphics::for_launch(true);
+    graphics.active.vsync = false;
     app.add_plugins(
         DefaultPlugins
             .build()
@@ -130,7 +133,7 @@ pub(crate) fn run() -> AppExit {
         focused_mode: UpdateMode::Continuous,
         unfocused_mode: UpdateMode::Continuous,
     })
-    .insert_resource(Graphics { low: true })
+    .insert_resource(graphics)
     .insert_resource(ClearColor(crate::yard::SKY))
     .add_plugins(valley::ValleyPlugin)
     .insert_resource(valley::Valley::new(0))
@@ -431,6 +434,58 @@ mod tests {
             display.observe(size, true);
             assert!(!display.valid);
         }
+    }
+
+    #[test]
+    #[ignore = "manual release measurement of the 5,000-processor benchmark"]
+    fn powered_5000() {
+        use StationKind::*;
+        let (count, seconds) = stage("5000").unwrap();
+        let mut f = factory::powered(count);
+        let ticks = seconds * HZ;
+        let mut samples = Vec::with_capacity(ticks as usize);
+        for _ in 0..ticks {
+            let start = Instant::now();
+            f.tick();
+            samples.push(start.elapsed().as_nanos());
+        }
+        f.validate().unwrap();
+        let steps = u64::from(ticks) + 110;
+        let mut active = 0;
+        let mut coils = 0;
+        for s in f.stations.values() {
+            match s.kind {
+                Hearth | Wiremill | FirebrickFurnace | Bender | Assembler => {
+                    assert_eq!(s.steps_running, steps);
+                    active += 1;
+                    if s.kind == Assembler {
+                        coils += s.produced;
+                    }
+                }
+                Turbine => {
+                    assert_eq!(s.power_used, steps * 32);
+                    assert_eq!(s.steam_used, steps * 10);
+                }
+                _ => {}
+            }
+        }
+        assert_eq!((active, coils), (5000, 3000));
+        assert_eq!(f.links.len(), 10_000);
+        for link in &f.links {
+            if link.kind == solfall_sim::LinkKind::Belt {
+                assert!(link.transfers > 0);
+            } else {
+                assert_eq!((link.transfers, link.last_tick), (steps, f.ticks));
+            }
+        }
+        samples.sort_unstable();
+        let mean = samples.iter().sum::<u128>() as f64 / samples.len() as f64;
+        let p95 = samples[(95 * samples.len()).div_ceil(100) - 1];
+        println!(
+            "5,000 processors, {ticks} ticks, {coils} coils. Mean {:.3} ms, p95 {:.3} ms",
+            mean / 1e6,
+            p95 as f64 / 1e6
+        );
     }
 
     #[test]

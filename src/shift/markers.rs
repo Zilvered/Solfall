@@ -1,21 +1,34 @@
 //! Retained status plates. The simulation owns production and transport.
 //! This adapter reads its counters and buffers without formatting HUD text.
-use super::Field;
+use super::{Field, guide::Guide, saves::Report};
 use crate::{Session, plant::Plant};
 use bevy::{prelude::*, render::view::VisibilitySystems, transform::TransformSystem};
-use solfall::indicators::{Indicator, Plates};
+use solfall::{
+    console_view::ConsoleView,
+    indicators::{Indicator, Plates},
+};
 use solfall_sim::{Factory, HZ, Id, LinkKind, StationKind, StationState};
 use std::collections::{HashMap, HashSet};
 
 const RANGE: f32 = 14.;
 
+// Reuse the marker pass for compass clearance, including newly placed stations.
+#[derive(Resource, Default)]
+pub(super) struct VisiblePlates(pub Vec<Vec3>);
+
+#[derive(SystemSet, Debug, Clone, Copy, Hash, Eq, PartialEq)]
+pub(super) struct UpdatePlates;
+
 pub(super) fn install(app: &mut App) {
-    app.add_systems(Startup, setup).add_systems(
-        PostUpdate,
-        refresh
-            .before(TransformSystem::TransformPropagate)
-            .before(VisibilitySystems::CalculateBounds),
-    );
+    app.init_resource::<VisiblePlates>()
+        .add_systems(Startup, setup)
+        .add_systems(
+            PostUpdate,
+            refresh
+                .in_set(UpdatePlates)
+                .before(TransformSystem::TransformPropagate)
+                .before(VisibilitySystems::CalculateBounds),
+        );
 }
 
 fn setup(
@@ -108,10 +121,28 @@ fn pose(plant: &Plant, id: Id, camera: Option<&Transform>) -> Option<Transform> 
     )
 }
 
+#[derive(bevy::ecs::system::SystemParam)]
+struct Screens<'w> {
+    session: Res<'w, Session>,
+    guide: Option<Res<'w, Guide>>,
+    console: Option<Res<'w, ConsoleView>>,
+    saves: Option<Res<'w, Report>>,
+}
+
+impl Screens<'_> {
+    fn open(&self) -> bool {
+        self.session.paused
+            || self.session.pack
+            || self.guide.as_ref().is_some_and(|g| g.open)
+            || self.console.as_ref().is_some_and(|view| view.is_open())
+            || self.saves.as_ref().is_some_and(|s| s.recovery != 0)
+    }
+}
+
 fn refresh(
     mut commands: Commands,
-    (field, plant, session, plates): (Res<Field>, Res<Plant>, Res<Session>, Res<Plates>),
-    guide: Option<Res<super::guide::Guide>>,
+    (field, plant, plates): (Res<Field>, Res<Plant>, Res<Plates>),
+    screens: Screens,
     camera: Query<&Transform, (With<Camera3d>, Without<Badge>)>,
     mut badges: Query<(
         Entity,
@@ -121,19 +152,16 @@ fn refresh(
         &mut Visibility,
     )>,
     mut cache: Local<Cache>,
+    mut visible: ResMut<VisiblePlates>,
 ) {
+    visible.0.clear();
     let f = &field.works.factory;
     let camera = camera
         .single()
         .ok()
         // The placement verdict must stay distinct from an installed machine
         // behind the ghost, especially when that machine is ready to work.
-        .filter(|_| {
-            !session.paused
-                && !session.pack
-                && !field.building()
-                && !guide.as_ref().is_some_and(|g| g.open)
-        });
+        .filter(|_| !screens.open() && !field.building());
     cache.seen.clear();
     if camera.is_some() {
         cache.sample(f);
@@ -148,6 +176,7 @@ fn refresh(
             visibility.set_if_neq(Visibility::Hidden);
             continue;
         };
+        visible.0.push(next.translation);
         visibility.set_if_neq(Visibility::Inherited);
         transform.set_if_neq(next);
         if let Some(face) = cache.face(f, badge.id)
@@ -165,6 +194,7 @@ fn refresh(
             && let Some(next) = pose(&plant, id, camera)
             && let Some(face) = cache.face(f, id)
         {
+            visible.0.push(next.translation);
             commands
                 .spawn(plates.marker(face, next.translation, next.rotation))
                 .insert((Badge { id, face }, next));
@@ -341,16 +371,30 @@ mod marker_checks {
             q.single(w).unwrap().0
         };
         assert_eq!(app.world().get::<Badge>(e).unwrap().face, NeedsInput);
+        assert_eq!(
+            app.world().resource::<VisiblePlates>().0,
+            [app.world().get::<Transform>(e).unwrap().translation]
+        );
         assert!(app.world().get::<NotShadowCaster>(e).is_some());
         let initial = app.world().get::<Mesh3d>(e).unwrap().clone();
         app.world_mut().resource_mut::<Session>().paused = true;
         app.update();
         assert_eq!(app.world().get::<Visibility>(e), Some(&Visibility::Hidden));
+        assert!(app.world().resource::<VisiblePlates>().0.is_empty());
         app.world_mut().resource_mut::<Session>().paused = false;
         app.world_mut().resource_mut::<Session>().pack = true;
         app.update();
         assert_eq!(app.world().get::<Visibility>(e), Some(&Visibility::Hidden));
         app.world_mut().resource_mut::<Session>().pack = false;
+        let mut console = ConsoleView::default();
+        console
+            .open(&app.world().resource::<Field>().works.factory, h)
+            .unwrap();
+        app.insert_resource(console);
+        app.update();
+        assert_eq!(app.world().get::<Visibility>(e), Some(&Visibility::Hidden));
+        assert!(app.world().resource::<VisiblePlates>().0.is_empty());
+        app.world_mut().resource_mut::<ConsoleView>().close();
         let mut keys = ButtonInput::default();
         keys.press(KeyCode::KeyB);
         app.world_mut()
@@ -402,6 +446,7 @@ mod marker_checks {
             Some(&Visibility::Inherited)
         );
         assert_eq!(app.world().get::<Transform>(e).unwrap().rotation, yaw);
+        assert_eq!(app.world().resource::<VisiblePlates>().0.len(), 1);
         assert_eq!(app.world().get::<Badge>(e).unwrap().face, Paused);
         assert_ne!(&initial, app.world().get::<Mesh3d>(e).unwrap());
         app.world_mut()
@@ -412,5 +457,6 @@ mod marker_checks {
             .unwrap();
         app.update();
         assert!(app.world().get::<Badge>(e).is_none());
+        assert!(app.world().resource::<VisiblePlates>().0.is_empty());
     }
 }

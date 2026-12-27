@@ -1,8 +1,13 @@
+//! Deterministic First Shift workshop. No world, renderer, wall clock or file I/O.
+//! Save the complete Factory, including partial work and turn cursors. Call tick()
+//! exactly 20 times per simulated second. Pausing only stops the caller's clock.
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 mod actions;
 mod catalog;
 mod inventory;
+#[cfg(test)]
+mod scale;
 mod simulation;
 mod transport;
 mod validation;

@@ -248,6 +248,19 @@ fn meshes_survive_ticks_without_rebuild_and_despawn_on_exit() {
     };
     let original = geometry(&mut app);
     assert!(!original.is_empty());
+    // Placed machines cast shadows. The station and belt previews and contact decals must not.
+    let world = app.world();
+    let materials = world.resource::<Assets<StandardMaterial>>();
+    for &entity in &original {
+        let handle = world
+            .get::<MeshMaterial3d<StandardMaterial>>(entity)
+            .unwrap();
+        let material = materials.get(&handle.0).unwrap();
+        assert_eq!(
+            world.get::<bevy::pbr::NotShadowCaster>(entity).is_some(),
+            material.alpha_mode == AlphaMode::Blend
+        );
+    }
     f.tick();
     app.world_mut().resource_mut::<Plant>().sync(&f);
     app.update();

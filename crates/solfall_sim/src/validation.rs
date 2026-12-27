@@ -265,6 +265,13 @@ impl Ledger {
 
 impl Factory {
     pub fn validate(&self) -> Result<(), String> {
+        self.validate_with_drops(std::iter::empty())
+    }
+
+    pub fn validate_with_drops<'a>(
+        &self,
+        drops: impl IntoIterator<Item = &'a Inventory>,
+    ) -> Result<(), String> {
         let progress = &self.progress;
         let pack = &self.inventory;
         if self.ticks > u64::MAX / 100
@@ -289,6 +296,12 @@ impl Factory {
             ..Ledger::default()
         };
         book.inventory(pack)?;
+        for drop in drops {
+            if !drop.valid_drop() {
+                return Err("Invalid dropped stack".into());
+            }
+            book.inventory(drop)?;
+        }
         for number in &progress.receipts {
             book.proof(Item::Coil, Proof::Receipt(*number))?;
         }
@@ -325,6 +338,22 @@ impl Factory {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dropped_copper_shares_the_same_trial_ledger() {
+        let mut f = Factory {
+            serial: 1,
+            ..Default::default()
+        };
+        let mut drop = Inventory::default();
+        f.inventory
+            .put(Item::CrushedCopper, 2, Some(Proof::Pair(1)));
+        assert!(f.inventory.move_stack(&mut drop, Item::CrushedCopper, 1));
+        assert!(f.validate_with_drops([&drop]).is_ok());
+        assert!(f.validate_with_drops([&drop, &drop]).is_err());
+        f.serial = 0;
+        assert!(f.validate_with_drops([&drop]).is_err());
+    }
 
     #[test]
     fn provenance_requires_the_corresponding_research() {

@@ -1,99 +1,239 @@
-//! Sparse field HUD and the first hand-tool work surface.
+//! Workshop HUD and the field pack share the same inventory and shortcut layout.
+pub(super) mod hotbar;
+pub(super) mod pin;
+pub(super) mod station;
+
 use super::*;
 use crate::hud::Fonts;
-use bevy::ui::Val::{Percent, Px};
+use bevy::{
+    ecs::hierarchy::ChildSpawnerCommands,
+    ui::Val::{Percent, Px},
+};
 use solfall::{gather_hint::GatherHint, preferences::key_label};
+use std::collections::HashMap;
 
-const AMBER: Color = Color::srgb_u8(248, 185, 105);
-const OFF_WHITE: Color = Color::srgb_u8(244, 242, 230);
-const MUTED: Color = Color::srgb_u8(178, 201, 197);
-const DARK: Color = Color::srgba_u8(14, 26, 30, 240);
+const fn rgb(c: u32) -> Color {
+    Color::srgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8)
+}
+const INK: Color = rgb(0x101d26);
+const BAY: Color = rgb(0x162931);
+const FRAME: Color = rgb(0x46616e);
+const GOLD: Color = rgb(0xffc45d);
+const CREAM: Color = rgb(0xfff2da);
+const MUTED: Color = rgb(0xb6cbd0);
+const TEAL: Color = rgb(0x6ed9c7);
+const BAD: Color = rgb(0xff9a77);
 const PANEL: Color = Color::srgb_u8(34, 54, 57);
 
+fn at(x: f32, y: f32, w: f32, h: f32) -> Node {
+    Node {
+        position_type: PositionType::Absolute,
+        left: Px(x),
+        top: Px(y),
+        width: Px(w),
+        height: Px(h),
+        align_items: AlignItems::Center,
+        ..default()
+    }
+}
+
+fn centered(x: f32, y: f32, w: f32, h: f32) -> Node {
+    Node {
+        justify_content: JustifyContent::Center,
+        ..at(x, y, w, h)
+    }
+}
+
+#[derive(Resource, Default)]
+pub(super) struct HudIcons(HashMap<Item, Handle<Image>>);
+
+impl HudIcons {
+    pub(super) fn load(&mut self, images: &mut Assets<Image>, item: Item) -> &Handle<Image> {
+        self.0
+            .entry(item)
+            .or_insert_with(|| images.add(solfall::pictograms::icon(item)))
+    }
+
+    fn get(&self, item: Item) -> Handle<Image> {
+        self.0.get(&item).cloned().unwrap_or_default()
+    }
+}
+
+// Only rasterize newly referenced icons. Input-only tests have no render assets.
+pub(super) fn icons(
+    field: Res<Field>,
+    images: Option<ResMut<Assets<Image>>>,
+    mut icons: ResMut<HudIcons>,
+    mut last: Local<([Option<Item>; 10], Option<Recipe>)>,
+) {
+    let Some(mut images) = images else { return };
+    let layout = &field.pack.layout;
+    let next = (layout.shortcuts, layout.pinned);
+    if *last == next {
+        return;
+    }
+    *last = next;
+    let bill = layout.pinned.map_or(&[][..], |r| r.inputs());
+    for item in layout
+        .shortcuts
+        .into_iter()
+        .flatten()
+        .chain(bill.iter().map(|&(item, _)| item))
+    {
+        icons.load(&mut images, item);
+    }
+}
+
 #[derive(Component)]
-pub(super) struct Craft(Recipe);
-#[derive(Component, Clone, Copy)]
+pub(super) struct Craft(pub(super) Recipe);
+#[derive(Component)]
 pub(super) enum FieldText {
     Step,
-    Status,
     Activity,
-    Contents,
-    Supplies,
-    Notice,
-    Cost(Recipe),
 }
-#[derive(Component)]
-pub(super) enum Group {
+#[derive(Component, PartialEq, Eq)]
+pub(crate) enum Group {
     Hud,
+    Objective,
+    Tip,
     Pack,
     Toast,
+}
+
+fn plate() -> impl Bundle {
+    (
+        BorderColor(FRAME),
+        BorderRadius::all(Px(10.)),
+        BackgroundColor(INK.with_alpha(0.92)),
+    )
+}
+
+fn goal(parent: &mut ChildSpawnerCommands, fonts: &Fonts) {
+    parent
+        .spawn((
+            Group::Objective,
+            Node {
+                position_type: PositionType::Absolute,
+                left: Px(22.),
+                top: Px(22.),
+                width: Px(350.),
+                border: UiRect::all(Px(3.)),
+                padding: UiRect {
+                    left: Px(44.),
+                    right: Px(14.),
+                    top: Px(10.),
+                    bottom: Px(13.),
+                },
+                flex_direction: FlexDirection::Column,
+                row_gap: Px(3.),
+                ..default()
+            },
+            plate(),
+        ))
+        .with_children(|panel| {
+            panel.spawn((
+                Node {
+                    border: UiRect::all(Px(5.)),
+                    ..at(15., 15., 17., 17.)
+                },
+                BorderColor(GOLD),
+                Transform::from_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_4)),
+            ));
+            panel.spawn(fonts.label("THE FIRST SHIFT", 19., true, GOLD));
+            panel.spawn((FieldText::Step, fonts.label("", 23., true, CREAM)));
+        });
+}
+
+fn dock(parent: &mut ChildSpawnerCommands, fonts: &Fonts) {
+    for (left, right, controls) in [
+        (
+            Px(22.),
+            Val::Auto,
+            [("Tab", "Field pack"), ("J", "Field guide")],
+        ),
+        (Val::Auto, Px(22.), [("B", "Machines"), ("H", "Structures")]),
+    ] {
+        parent
+            .spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left,
+                    right,
+                    bottom: Px(25.),
+                    width: Px(164.),
+                    height: Px(90.),
+                    border: UiRect::all(Px(2.)),
+                    ..default()
+                },
+                plate(),
+            ))
+            .with_children(|panel| {
+                for (y, (key, action)) in [9., 48.].into_iter().zip(controls) {
+                    panel
+                        .spawn((
+                            Node {
+                                border: UiRect::all(Px(2.)),
+                                ..centered(10., y, 40., 29.)
+                            },
+                            BorderRadius::all(Px(5.)),
+                            BorderColor(FRAME),
+                            BackgroundColor(INK),
+                        ))
+                        .with_child(fonts.label(key, 18., true, GOLD));
+                    panel
+                        .spawn(at(59., y, 100., 29.))
+                        .with_child(fonts.label(action, 19., true, CREAM));
+                }
+            });
+    }
 }
 
 pub(super) fn setup(
     mut commands: Commands,
     fonts: Res<Fonts>,
-    mut images: Option<ResMut<Assets<Image>>>,
+    images: Option<ResMut<Assets<Image>>>,
 ) {
-    let row = |gap: f32| Node {
-        column_gap: Px(gap),
-        align_items: AlignItems::Center,
-        ..default()
-    };
-    let col = |gap: f32| Node {
-        flex_direction: FlexDirection::Column,
-        row_gap: Px(gap),
-        ..default()
-    };
     let screen = Node {
         position_type: PositionType::Absolute,
         width: Percent(100.),
         height: Percent(100.),
         ..default()
     };
-    let stripe = UiRect::left(Px(3.));
-    commands
-        .spawn((Group::Hud, screen.clone()))
-        .with_children(|frame| {
-            frame
-                .spawn((
+    commands.spawn((Group::Hud, screen)).with_children(|frame| {
+        goal(frame, &fonts);
+        dock(frame, &fonts);
+        hotbar::spawn(frame, &fonts);
+        pin::spawn(frame, &fonts);
+        station::spawn(frame, &fonts);
+        frame
+            .spawn((
+                Group::Tip,
+                Node {
+                    position_type: PositionType::Absolute,
+                    bottom: Px(134.),
+                    width: Percent(100.),
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ))
+            .with_children(|row| {
+                row.spawn((
                     Node {
-                        position_type: PositionType::Absolute,
-                        right: Px(34.),
-                        top: Px(32.),
-                        padding: UiRect::axes(Px(21.), Px(14.)),
-                        border: stripe,
-                        ..col(6.)
+                        padding: UiRect::axes(Px(14.), Px(7.)),
+                        ..default()
                     },
-                    BorderColor(AMBER),
-                    BackgroundColor(DARK),
+                    plate(),
                 ))
-                .with_children(|p| {
-                    p.spawn(fonts.label("THE FIRST SHIFT", 16., true, AMBER));
-                    p.spawn((FieldText::Step, fonts.label("", 22., true, OFF_WHITE)));
-                });
-            frame
-                .spawn((
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: Px(34.),
-                        bottom: Px(32.),
-                        padding: UiRect::axes(Px(20.), Px(14.)),
-                        ..row(24.)
-                    },
-                    BackgroundColor(DARK),
-                ))
-                .with_children(|p| {
-                    p.spawn((FieldText::Status, fonts.label("", 20., true, OFF_WHITE)));
-                    p.spawn(fonts.label("C    Eat", 19., true, MUTED));
-                    p.spawn(fonts.label(
-                        "J    Field guide     /     Tab    Pack     /     B    Machines     /     H    Structures",
-                        19.,
-                        true,
-                        AMBER,
-                    ));
-                });
-        });
-    // The focus card sits below the reticle. Leave its lower band clear when feedback wraps.
+                .with_child(fonts.label(
+                    "Tab   Open pack     /     Shift + 1–0   Bind a stack",
+                    19.,
+                    true,
+                    CREAM,
+                ));
+            });
+    });
+
+    // Center feedback below navigation, between the objective and the recipe pin.
     commands
         .spawn((
             Group::Toast,
@@ -109,121 +249,19 @@ pub(super) fn setup(
         .with_children(|row| {
             row.spawn((
                 Node {
-                    max_width: Percent(84.),
+                    max_width: Percent(40.),
                     padding: UiRect::axes(Px(20.), Px(11.)),
                     ..default()
                 },
-                BackgroundColor(DARK),
+                plate(),
             ))
             .with_child((
                 FieldText::Activity,
                 TextLayout::new_with_justify(JustifyText::Center),
-                fonts.label("", 21., true, AMBER),
+                fonts.label("", 21., true, GOLD),
             ));
         });
-    commands
-        .spawn((
-            Group::Pack,
-            Node {
-                display: Display::None,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..screen
-            },
-            BackgroundColor(Color::srgba_u8(7, 16, 18, 125)),
-        ))
-        .with_children(|frame| {
-            frame
-                .spawn((
-                    Node {
-                        width: Px(866.),
-                        padding: UiRect::all(Px(34.)),
-                        border: UiRect::top(Px(4.)),
-                        ..col(22.)
-                    },
-                    BorderColor(AMBER),
-                    BackgroundColor(DARK),
-                ))
-                .with_children(|p| {
-                    p.spawn((Node {
-                        width: Percent(100.),
-                        justify_content: JustifyContent::SpaceBetween,
-                        ..row(0.)
-                    },))
-                        .with_children(|head| {
-                            head.spawn(fonts.label("Field pack", 36., true, OFF_WHITE));
-                            head.spawn(fonts.label("Tab    Close", 20., true, MUTED));
-                        });
-                    p.spawn(Node {
-                        column_gap: Px(32.),
-                        ..default()
-                    })
-                    .with_children(|body| {
-                        body.spawn(Node {
-                            width: Px(342.),
-                            ..col(14.)
-                        })
-                        .with_children(|left| {
-                            left.spawn(fonts.label("CARRIED", 17., true, AMBER));
-                            left.spawn((
-                                FieldText::Contents,
-                                fonts.label("", 21., false, OFF_WHITE),
-                            ));
-                        });
-                        body.spawn(Node {
-                            width: Px(416.),
-                            ..col(14.)
-                        })
-                        .with_children(|right| {
-                            right.spawn(fonts.label("HAND TOOLS", 17., true, AMBER));
-                            for (recipe, label) in [
-                                (Recipe::Pick, "1     Make stone pick"),
-                                (Recipe::Hammer, "2     Make wooden hammer"),
-                            ] {
-                                right
-                                    .spawn((
-                                        Button,
-                                        Craft(recipe),
-                                        Node {
-                                            width: Percent(100.),
-                                            padding: UiRect::all(Px(18.)),
-                                            ..col(6.)
-                                        },
-                                        BackgroundColor(PANEL),
-                                    ))
-                                    .with_children(|button| {
-                                        if let Some(images) = &mut images {
-                                            let item = recipe.output().0;
-                                            let icon = solfall::pictograms::icon(item);
-                                            let handle = images.add(icon);
-                                            button.spawn((
-                                                Node {
-                                                    position_type: PositionType::Absolute,
-                                                    right: Px(18.),
-                                                    top: Px(14.),
-                                                    width: Px(32.),
-                                                    height: Px(32.),
-                                                    ..default()
-                                                },
-                                                BackgroundColor(DARK),
-                                                ImageNode::new(handle)
-                                                    .with_mode(NodeImageMode::Stretch),
-                                                bevy::ui::FocusPolicy::Pass,
-                                            ));
-                                        }
-                                        button.spawn(fonts.label(label, 23., true, OFF_WHITE));
-                                        button.spawn((
-                                            FieldText::Cost(recipe),
-                                            fonts.label("", 19., false, MUTED),
-                                        ));
-                                    });
-                            }
-                            right.spawn((FieldText::Supplies, fonts.label("", 20., false, MUTED)));
-                        });
-                    });
-                    p.spawn((FieldText::Notice, fonts.label("", 20., true, AMBER)));
-                });
-        });
+    pack::setup(&mut commands, &fonts, images);
 }
 
 pub(super) fn clicks(
@@ -248,7 +286,7 @@ pub(super) fn clicks(
 }
 
 fn prompt(field: &Field, valley: &Valley, hint: &mut GatherHint) {
-    let key = key_label(TAKE_KEY);
+    let key = "LMB";
     if let Some(text) = field
         .build
         .instructions()
@@ -275,12 +313,23 @@ fn prompt(field: &Field, valley: &Valley, hint: &mut GatherHint) {
                 return;
             }
             let title = format!("{} · {count} left", node.kind.item().name());
-            let group = |label| (field.food > 0).then_some((key_label(BATCH_KEY), label));
+            let group = |label| Some((key_label(BATCH_KEY), label));
             match field.method(node) {
                 Method::Gather => hint.show(&title, key, "Gather", group("Take batch")),
                 Method::Chip => hint.show(&title, key, "Chip by hand", None),
-                Method::Mine => hint.show(&title, key, "Mine", group("Mine batch")),
-                Method::NeedsPick => hint.blocked(&title, "Stone pick required     [Tab] Craft"),
+                Method::Mine => hint.show(
+                    &title,
+                    key,
+                    match node.kind {
+                        ResourceKind::Wood | ResourceKind::Resin => "Chop",
+                        ResourceKind::Clay | ResourceKind::Sand => "Dig",
+                        _ => "Mine",
+                    },
+                    group("Batch"),
+                ),
+                Method::Needs(tool) => {
+                    hint.blocked(&title, &format!("Equip a {tool}     [E] Craft"))
+                }
             }
         }
     }
@@ -327,9 +376,6 @@ pub(super) fn objective(field: &Field) -> String {
         }
         format!("B    Build a {name}")
     };
-    if !field.can_sprint() {
-        return "Berries restore sprinting".into();
-    }
     if f.progress.order_active {
         return f.progress.order_hint().into();
     }
@@ -411,7 +457,7 @@ pub(super) fn objective(field: &Field) -> String {
         }
         return "E    Feed the hearth".into();
     }
-    if has(Item::Pick) {
+    if has(Item::Pick) || has(Item::IronPick) {
         return "Copper lies in the green seams".into();
     }
     if bag.is_empty() {
@@ -424,6 +470,17 @@ pub(super) fn objective(field: &Field) -> String {
     }
 }
 
+#[derive(PartialEq, Eq)]
+pub(super) struct Stamp {
+    revision: u64,
+    pack: bool,
+    hidden: bool,
+    recovery: bool,
+    debug: bool,
+    tracking: bool,
+    unbound: bool,
+}
+
 pub(super) fn refresh(
     (session, guide): (Res<Session>, Res<guide::Guide>),
     (console, saves): (
@@ -434,110 +491,66 @@ pub(super) fn refresh(
     mut hint: ResMut<GatherHint>,
     mut panels: Query<(&Group, &mut Node)>,
     mut fields: Query<(&FieldText, &mut Text)>,
-    mut last: Local<Option<(u64, u32, bool, bool)>>,
+    mut last: Local<Option<Stamp>>,
 ) {
-    let stamp = (
-        f.revision,
-        f.food.div_ceil(10),
-        session.pack,
-        session.paused || console.is_open() || guide.open,
-    );
-    if *last == Some(stamp) {
+    let state = Stamp {
+        revision: f.revision,
+        // The crusher shares the pack surface while the station owns input.
+        pack: !session.paused
+            && !guide.open
+            && (session.pack || console.custom_station_id().is_some()),
+        hidden: session.paused || console.is_open() || guide.open,
+        recovery: saves.as_ref().is_some_and(|report| report.recovery != 0),
+        debug: session.debug,
+        tracking: guide.show_compass,
+        unbound: f.pack.layout.shortcuts.iter().all(Option::is_none),
+    };
+    if last.as_ref() == Some(&state) {
         return;
     }
-    *last = Some(stamp);
-    if session.paused
-        || session.pack
-        || guide.open
-        || console.is_open()
-        || saves.as_ref().is_some_and(|report| report.recovery != 0)
-    {
-        hint.clear();
-    } else {
+    let visible = !state.hidden && !state.pack && !state.recovery;
+    if visible && !station::handles(&f) {
         prompt(&f, &valley, &mut hint);
+    } else {
+        hint.clear();
     }
     for (kind, mut panel) in &mut panels {
-        let show = !session.paused
-            && !guide.open
-            && !console.is_open()
-            && match kind {
-                Group::Hud => !session.pack,
-                Group::Pack => session.pack,
-                Group::Toast => !session.pack && !f.message.is_empty(),
-            };
-        if matches!(kind, Group::Toast) {
-            // Leave the station plate clear of save and placement messages.
-            panel.top = Percent(if matches!(f.target, Target::Station(_)) || f.building() {
-                15.
-            } else {
-                23.
-            });
+        let show = match kind {
+            Group::Hud => visible,
+            Group::Objective => !state.debug,
+            // A doorway can own the prompt even when the field target is Air.
+            Group::Tip => {
+                state.unbound && f.target == Target::Air && !f.building() && hint.is_empty()
+            }
+            Group::Pack => state.pack,
+            Group::Toast => {
+                // Leave machine badges clear unless a tracked destination needs the upper row.
+                let top = if state.tracking {
+                    Percent(23.)
+                } else {
+                    Px(94.)
+                };
+                if panel.top != top {
+                    panel.top = top;
+                }
+                !state.hidden && !state.pack && !f.message.is_empty()
+            }
+        };
+        let display = if show { Display::Flex } else { Display::None };
+        if panel.display != display {
+            panel.display = display;
         }
-        panel.display = if show { Display::Flex } else { Display::None };
     }
-    let bag = &f.works.factory.inventory;
     for (field, mut text) in &mut fields {
         let value = match field {
-            FieldText::Cost(recipe) => {
-                let missing = recipe
-                    .inputs()
-                    .iter()
-                    .filter_map(|&(item, n)| {
-                        let left = n.saturating_sub(bag.get(item));
-                        (left > 0).then(|| format!("{} {}", left, item.name().to_lowercase()))
-                    })
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                if missing.is_empty() {
-                    let uses = recipe
-                        .inputs()
-                        .iter()
-                        .map(|&(item, n)| format!("{} {}", n, item.name().to_lowercase()))
-                        .collect::<Vec<_>>()
-                        .join("   /   ");
-                    format!("Ready     ·     {uses}")
-                } else {
-                    format!("Missing    {missing}")
-                }
-            }
-            FieldText::Status => format!("Food    {}%", f.food.div_ceil(10)),
             FieldText::Step => objective(&f),
             FieldText::Activity => f.message.clone(),
-            FieldText::Supplies => {
-                if bag.get(Item::Pick) > 0 {
-                    format!("Pick    {} / {PICK_USES} uses left", PICK_USES - f.wear)
-                } else {
-                    "A pick lasts for 192 units of ore or rock.".into()
-                }
-            }
-            FieldText::Notice => {
-                if f.message.is_empty() {
-                    "C    Eat     /     F6    Save     F7    Slot     F9    Load".into()
-                } else {
-                    f.message.clone()
-                }
-            }
-            FieldText::Contents if bag.is_empty() => "Empty".into(),
-            FieldText::Contents => {
-                let pages = bag.iter().count().div_ceil(PAGE_SIZE);
-                let page = f.page.min(pages.saturating_sub(1));
-                let mut content = bag
-                    .iter()
-                    .skip(page * PAGE_SIZE)
-                    .take(PAGE_SIZE)
-                    .map(|(item, n)| format!("{n:>3}     {}", item.name()))
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                if pages > 1 {
-                    content.push_str(&format!("\n[  ]     Page {} / {pages}", page + 1));
-                }
-                content
-            }
         };
         if text.0 != value {
             text.0 = value;
         }
     }
+    *last = Some(state);
 }
 
 #[cfg(test)]

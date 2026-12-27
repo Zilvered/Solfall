@@ -57,6 +57,20 @@ impl Inventory {
         }
         true
     }
+    /// Move a carried stack without spending its trial proof or marking it
+    /// collected a second time. Used for physical drops and recovery.
+    pub fn move_stack(&mut self, to: &mut Self, item: Item, n: u32) -> bool {
+        if n == 0 || n > self.get(item) || to.get(item).checked_add(n).is_none() {
+            return false;
+        }
+        self.transfer(to, item, n);
+        true
+    }
+
+    pub fn valid_drop(&self) -> bool {
+        self.valid() && self.0.len() == 1 && self.proofs().all(|(i, _)| i == Item::CrushedCopper)
+    }
+
     pub(super) fn transfer(&mut self, to: &mut Self, item: Item, n: u32) {
         assert!(n != 0 && self.get(item) >= n);
         to.add(item, n);

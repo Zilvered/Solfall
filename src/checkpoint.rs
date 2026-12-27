@@ -58,17 +58,28 @@ pub struct Checkpoints<T> {
     root: PathBuf,
     version: u32,
     validate: fn(&T) -> Result<(), String>,
+    decode: fn(&[u8]) -> serde_json::Result<T>,
     pending: Option<Job<T>>,
 }
 
 impl<T> Checkpoints<T> {
-    pub fn new(root: PathBuf, version: u32, validate: fn(&T) -> Result<(), String>) -> Self {
+    pub fn new(root: PathBuf, version: u32, validate: fn(&T) -> Result<(), String>) -> Self
+    where
+        T: DeserializeOwned,
+    {
         Self {
             root,
             version,
             validate,
+            decode: |bytes| serde_json::from_slice(bytes),
             pending: None,
         }
+    }
+
+    /// Use the same migration path for loads and for checking backups before rotation.
+    pub fn with_decoder(mut self, decode: fn(&[u8]) -> serde_json::Result<T>) -> Self {
+        self.decode = decode;
+        self
     }
 
     pub fn busy(&self) -> bool {
@@ -124,7 +135,7 @@ impl<T> Drop for Checkpoints<T> {
     }
 }
 
-impl<T: Serialize + DeserializeOwned + Send + 'static> Checkpoints<T> {
+impl<T: Serialize + Send + 'static> Checkpoints<T> {
     pub fn save(&mut self, slot: Slot, snapshot: T) -> Result<(), String> {
         self.begin(slot, Some(snapshot))
     }
@@ -141,12 +152,13 @@ impl<T: Serialize + DeserializeOwned + Send + 'static> Checkpoints<T> {
         let root = self.root.clone();
         let version = self.version;
         let validate = self.validate;
+        let deserialize = self.decode;
         let worker = thread::Builder::new()
             .name("solfall-checkpoint".into())
             .spawn(move || {
                 let decode = |bytes: &[u8]| {
-                    let value = serde_json::from_slice(bytes)
-                        .map_err(|e| Error::new(ErrorKind::InvalidData, e))?;
+                    let value =
+                        deserialize(bytes).map_err(|e| Error::new(ErrorKind::InvalidData, e))?;
                     validate(&value).map_err(|e| Error::new(ErrorKind::InvalidData, e))?;
                     Ok(value)
                 };

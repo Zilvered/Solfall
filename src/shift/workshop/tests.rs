@@ -205,7 +205,7 @@ fn retrofit_confirmation_rechecks_a_hearth_that_just_started_smelting() {
 
     // The loaded hearth has controls, Inputs, Firebox, then the Boiler retrofit.
     for key in [
-        KeyCode::KeyF,
+        KeyCode::KeyI,
         KeyCode::ArrowDown,
         KeyCode::ArrowDown,
         KeyCode::ArrowDown,
@@ -276,4 +276,61 @@ fn studying_assembly_first_still_allows_extraction_before_the_order() {
     assert!(f.progress.researched(study));
     field.operate(id, &begin).unwrap();
     assert!(field.works.factory.progress.order_active);
+}
+
+#[test]
+fn crusher_rechecks_reach_before_a_transfer() {
+    use solfall::console_view::StationInput;
+    use solfall_console::inventory::{Command, Port, Quantity};
+
+    let mut valley = Valley::new(0);
+    let mut field = Field::default();
+    let mut player = Player::in_valley();
+    let area = Area {
+        feet: player.motion.feet,
+        ground: &ground,
+        blocked: &blocks_spawn,
+    };
+    for (kind, x) in [(Kind::Workbench, -4.), (Kind::Crusher, 4.)] {
+        for &(k, n) in kind.cost() {
+            field.works.factory.inventory.add(k, n);
+        }
+        let id = field
+            .works
+            .place(&mut valley, area, kind, Vec3::X * x, 0)
+            .unwrap();
+        field.target = Target::Station(id);
+    }
+    field.works.factory.inventory.add(Item::RawCopper, 1);
+    let mut view = ConsoleView::default();
+    view.use_custom_station(crate::shift::pack::supports);
+    let mut plant = Plant::default();
+    assert!(field.operate_console(
+        &mut view,
+        &input(KeyCode::KeyI),
+        &player,
+        &valley,
+        &mut plant,
+        &default()
+    ));
+    let id = view.custom_station_id().unwrap();
+    let before = field.works.clone();
+    let action = Command::Insert {
+        port: Port::from(&field.works.factory.stations[&id]),
+        item: Item::RawCopper,
+        quantity: Quantity::One,
+    };
+    field.pack.request = Some(StationInput::Execute(action.into(), "Input loaded"));
+    player.motion.feet = Vec3::X * 25.;
+    assert!(field.operate_console(
+        &mut view,
+        &default(),
+        &player,
+        &valley,
+        &mut plant,
+        &default()
+    ));
+    assert_eq!(view.notice(), "Move closer to the station");
+    assert_eq!(field.works, before);
+    assert!(field.pack.request.is_none());
 }

@@ -87,3 +87,33 @@ fn a_missing_location_cannot_replace_a_useful_pin() {
     guide.choose(Choice::Clear);
     assert!(guide.pin.is_none());
 }
+
+#[test]
+fn chapter_navigation_stays_locked_until_the_copper_trial_and_home_returns_to_live_progress() {
+    let mut g = Guide::default();
+    let mut field = Field::default();
+    g.choose(Choice::Chapter(Chapter::Industry));
+    assert_eq!(g.chapter, Chapter::Workshop);
+    field.works.factory.progress.copper_trial = true;
+    g.industry_unlocked = true;
+    g.choose(Choice::Goal);
+    g.rebuild(&field);
+    assert_eq!(g.chapter, Chapter::Industry);
+    assert_eq!(g.entries[g.selected].title, "Basic Mechanics");
+    g.choose(Choice::Chapter(Chapter::Workshop));
+    g.rebuild(&field);
+    assert_eq!(g.entries[g.selected].title, "Double copper");
+    field
+        .works
+        .factory
+        .progress
+        .studies
+        .extend(&solfall_sim::Study::ALL[..4]);
+    g.choose(Choice::Goal);
+    g.rebuild(&field);
+    assert_eq!(g.entries[g.selected].title, "Electric plate");
+    field.works.factory.progress.electric_plates = 1;
+    g.rebuild(&field);
+    assert_eq!(g.entries[g.selected].title, "Electric plate");
+    assert_eq!(g.entries[g.goal].title, "Material Handling");
+}

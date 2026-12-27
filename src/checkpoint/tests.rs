@@ -96,6 +96,27 @@ fn all_slots_are_found_after_shutdown_and_settings_are_protected() {
 }
 
 #[test]
+fn migrated_snapshots_are_validated_before_rotating_the_original() {
+    let dir = Temp::new();
+    storage::save(&dir.0, Auto, 1, b"[5]", |_| Ok(())).unwrap();
+    let path = dir.0.join("auto.sav");
+    let original = fs::read(&path).unwrap();
+    let mut jobs = dir.controller().with_decoder(|bytes| {
+        serde_json::from_slice(bytes)
+            .or_else(|_| serde_json::from_slice::<[u32; 1]>(bytes).map(|[value]| value))
+    });
+    jobs.load(Auto).unwrap();
+    assert!(matches!(jobs.finish(), Some(Event::Ready(Auto, 5, 0))));
+    assert_eq!(fs::read(&path).unwrap(), original);
+    jobs.save(Auto, 6).unwrap();
+    assert!(matches!(jobs.finish(), Some(Event::Saved(Auto))));
+    assert_eq!(fs::read(path.with_extension("bak1")).unwrap(), original);
+    storage::save(&dir.0, Auto, 1, b"[7]", |_| Ok(())).unwrap();
+    jobs.load(Auto).unwrap();
+    assert!(matches!(jobs.finish(), Some(Event::Ready(Auto, 6, 1))));
+}
+
+#[test]
 fn corrupt_or_missing_primary_offers_a_backup_without_writing_it_back() {
     let dir = Temp::new();
     let mut jobs = dir.controller();

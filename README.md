@@ -10,6 +10,8 @@ The long-term goal is to grow a riverside steam workshop into an industrial netw
 
 ## Powered Lines benchmark pilot
 
+The [published v1 pilot](https://github.com/Zilvered/Solfall/releases/tag/benchmark-v1) predates the utility index and the integrated graphics controls. Current builds label their reports `utility-routing-1`. Compare runs from the same build, scene, resolution and graphics settings.
+
 Extract the complete Windows ZIP and open **Solfall Benchmark.exe**. Choose Quick or Full and press Enter. The optional extreme stage adds a 5,000-machine test. Each scene fills the primary screen at the Windows desktop resolution. Stay in focus or press Escape to stop. The final scene shows **Benchmark completed** for three seconds before closing automatically. Review the newest Results folder and share only report.json if desired. See the [tester guide](tools/benchmark/Tester%20Guide.txt).
 
 Build with PowerShell 7 in a fresh output directory. Keep these dedicated benchmark binaries separate from the game.
@@ -17,7 +19,7 @@ Build with PowerShell 7 in a fresh output directory. Keep these dedicated benchm
 ```powershell
 $env:CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/build"+[char]31+"--remap-path-prefix="+$HOME.Replace('\','/')+"=/build"
 cargo build --locked --release --features benchmark --bins
-./tools/benchmark/package.ps1 -ReleaseDir ./target/release -OutputDir './build/Solfall Powered Lines v1'
+./tools/benchmark/package.ps1 -ReleaseDir ./target/release -OutputDir './build/Solfall Powered Lines utility-routing-1'
 ```
 
 Adjust ReleaseDir if CARGO_TARGET_DIR is set. Run the extracted launcher with `--hidden-test` for a six-stage diagnostic or `--quick` for one visible fullscreen stage. Hidden scores are unsuitable for comparisons. The JSON fields `engine_fps` and `low_1_fps` measure game-loop updates. Displayed FPS remains unmeasured.
@@ -32,17 +34,40 @@ cargo run --locked --profile prototype
 
 Use WASD to walk, Shift to sprint, Space to jump and the mouse to look around. R returns to the starting point with your equipment and Escape opens the pause menu. Press F3 for diagnostics, F4 to switch between smooth and raw mouse input, or hold F5 for a constant-speed turn independent of the mouse.
 
-The valley plays footsteps, gathering and construction sounds. Listen for a finished batch or study and the nearest working steam machine. Effects start at 50% master volume. Pass `--mute` to launch without opening an audio device. Automated checks and camera tours stay silent.
+The valley plays footsteps, gathering and construction sounds. Listen for a finished batch or study and the nearest working steam machine. Effects start at 50% master volume. The separate **Footsteps** slider in the Escape menu starts at 20%. Drag to the far left to mute steps. The setting follows the local profile across worlds. Pass `--mute` to launch without opening an audio device. Automated checks and camera tours stay silent.
 
-The default is `--valley=0`. Use 1 or 2 for different ore locations on the same 1 km² terrain. Aim at a fallen branch, loose stone or tall grass. Use E to gather, hold it to repeat, or use G for a batch. Open the pack with Tab and select a hand tool by clicking it or pressing 1 or 2. A pick can mine 192 units. Eat berries or roots with C.
+The default is `--valley=0`. Use 1 or 2 for different ore locations on the same 1 km² terrain. Aim at a fallen branch, loose stone or tall grass. **Hold left-click** to gather. **C** also works. Press **G** for a batch of up to 64. Open the pack with **E** and make a stone pick using three stone, two wood and one fiber. A newly crafted gathering tool selects a free hotbar slot when possible. Select it before mining a seam. Sprinting and gathering require no food.
+
+### Field pack
+
+**E** or **Tab** opens and closes the pack. **1–0** or the wheel in the world selects the active hand. **F** swaps hands. Select a pick for seams and outcrops, an axe for standing trees and resin, or a shovel for clay and sand. If you run out of loose stone, select an empty slot and chip an outcrop one stone at a time. Stone tools last 192 units. Iron tools last 576 and swing faster.
+
+| In the pack | Action |
+| --- | --- |
+| Left-click, then click again | Pick up, place, combine or swap stacks. Escape cancels what remains on the cursor. Arrows and Enter also work. |
+| Right-click | Pick up the larger half or place one from the cursor. |
+| Drag across slots | Split evenly with the left button or place one per slot with the right. |
+| Double-click | Gather matching items into one stack. Shift transfers matches instead. |
+| Shift-click or Shift-drag | Move stacks between pack and hotbar, or into the open machine. Scroll down over a stack to send one, up to bring one back. |
+| Hover and press 1–0 or F | Swap with that hotbar slot or the offhand. |
+| Q or Ctrl+Q | Drop one or the stack under the pointer. In the world this uses the active hand. Right-click nearby, away from machines, to recover a pile. Water and pails stay together in the pack. |
+| L, S, O, N | Lock the hovered slot, sort, toggle auto-sort or toggle refill. Manual moves turn auto-sort off. Refill draws an unlocked spare from the pack when a tool breaks. |
+
+The five rows hold 50 stacks per page, with **[ ]** for overflow. Most stacks hold 64. Tools have individual slots and wear bars. The ten hotbar slots and offhand hold real items. The gold outline marks your active slot. [Saving a shift](#saving-a-shift) keeps these positions, locks, favorites, recipe pin, tool wear and dropped piles.
+
+**B** opens the item catalog inside the pack. **Ctrl+F** searches even for items you have never held. Press Enter to finish typing. Hover and press **R** for production, **U** for uses or **A** to bookmark. Repeat R or U to cycle alternatives. Click an ingredient or product to follow its recipe. Backspace goes back or clears the search. **P** pins a recipe on the HUD. Ingredient counts compare what you carry with the cost of a batch.
+
+Choose a recipe and press **M** to make it by hand or within reach of a workbench. Hold Shift for the maximum or press Space to repeat the last successful craft. Away from slots, press 1 for a stone pick, 2 for a hammer, 3 for a stone axe or 4 for a stone shovel. Machines keep working while you browse.
 
 ### Field guide
 
-Press **J** while exploring to open the field guide. It starts on a suggested next step, from making a stone pick to smelting two copper ingots from one ore. Check the live supply counts and missing ingredients before leaving the workshop. Machines keep running while you read.
+Press **J** while exploring to open the field guide. The Workshop chapter starts with a stone pick and leads to two copper ingots from one ore. Check the live supply counts and missing ingredients before leaving the workshop. Machines keep running while you read.
 
-Use **↑ / ↓** to select a step and **← / →** to cycle through its destinations. **Home** returns to the suggested step. Press **Enter** to track the displayed destination and return to the valley. You can also click the rows and controls.
+After you double copper, **J** opens the Industry chapter. It follows the seven studies, your first electrically pressed plate, the factory checks and the six-coil order. A plate made by hand or a coil sitting in your pack won’t count. Use **Page Up** for Workshop and **Page Down** for Industry.
 
-Follow the heading and distance, then aim at the object for its controls. The compass points straight toward the target, so walk around obstacles. Open the guide and press **Backspace** to clear tracking. **J** or **Escape** closes the guide. Before opening it, close other panels and press **Escape** to put away any active B, H or X tool. Save shortcuts close the guide. Loading a save clears the pin.
+Use **↑ / ↓** to select a step and **← / →** to cycle through its destinations. **Home** returns to the suggested step in the latest chapter. Press **Enter** to track the displayed destination and return to the valley. You can also click the rows and controls.
+
+Follow the heading and distance, then aim at the object for its controls. The compass points straight toward the target, so walk around obstacles. Open the guide and press **Backspace** to clear tracking. **J** or **Escape** closes the guide. Before opening it, close other panels and press **Escape** to put away any active B, H or X tool. Save shortcuts close the guide. Loading a save clears the tracked destination and restores the saved recipe pin.
 
 ### First workshop
 
@@ -50,16 +75,16 @@ Gather at least 4 wood and 8 stone in addition to the pick materials. Mine the g
 
 | Context | Controls |
 | --- | --- |
-| Equipment preview | B to start, 1–9 for shortcuts, [ and ] for all 16 types, F to rotate, E to place, Shift+E to place and repeat, Escape to cancel |
-| Copy a machine | Aim at an installed machine and press T. The preview copies its type, facing and selected recipe. Each placement costs the full bill. |
-| Installed equipment | Aim at it and press F. Production continues while you inspect it. Escape closes the panel. |
-| Installed hearth | E loads compatible supplies, P pauses or resumes, Z collects output and U returns inputs. Copper takes five seconds per ingot. |
-| Workbench | [ and ] select recipes. E makes a batch using the pack. |
-| Machines | [ and ] select a product. Aim a boiler or firebrick furnace preview at an existing hearth to retrofit it. Q dismantles a station and returns materials. |
-| Storage | [ and ] select a carried item. E stores it and Z takes the output. |
+| Equipment preview | B to start, 1–9 for shortcuts, [ and ] for all 16 types, F to rotate, right-click or E to place, Shift+E to place and repeat, Escape to cancel |
+| Copy a machine | Aim at an installed machine and middle-click or press T. The preview copies its type, facing and selected recipe. Each placement costs the full bill. |
+| Installed equipment | Aim at it and right-click or press I. Production continues while you inspect it. Escape closes the panel. |
+| Installed hearth | C loads compatible supplies, P pauses or resumes, Z collects output and U returns inputs. Copper takes five seconds per ingot. |
+| Workbench | [ and ] select recipes. C makes a batch using the pack. |
+| Machines | [ and ] select a product. Aim a boiler or firebrick furnace preview at an existing hearth to retrofit it. K dismantles a station and returns materials. |
+| Storage | [ and ] select a carried item. C stores it and Z takes the output. |
 | Connections | X selects or changes the source. Aim at a destination, use [ and ] to change service, then E to connect or Q to recover. Hold Shift with E or Q to keep the source. Escape cancels. |
-| Research bench | E inserts samples. [ and ] select a study. V starts it. Once all studies finish, V starts the coil order and later reads the trace. |
-| Pack | Tab opens and closes it. Use [ and ] to page through large inventories. |
+| Research bench | C inserts samples. [ and ] select a study. V starts it. Once all studies finish, V starts the coil order and later records a reading without opening the panel. |
+| Pack | E or Tab opens the [field pack](#field-pack). The number row equips a stack while exploring. |
 
 To build a row of tin hearths, select the tin recipe on one hearth. Aim at it and press T. Use Shift+E on each clear site and E for the last one. Each machine has its own supply, job progress and connections. Changing machine type drops the copied recipe. To retrofit a hearth, start with B. A retrofit always closes the tool.
 
@@ -69,18 +94,28 @@ To check a line, press X at the source and keep aiming at the receiver. After te
 
 ### Station panel
 
-Click a button or use ↑ and ↓ to pick a row, ← and → to choose an action and Enter to confirm. Page Up and Page Down move between pages. H reveals a hint when available.
+Aim at a station and press **I**. In a list, click a button or use ↑ and ↓ to pick a row, ← and → to choose an action and Enter to confirm. Page Up and Page Down move between pages. H reveals a hint when available.
 
 * **1 Station** shows the current job, progress, supplies and available controls. At the workbench, use + and − to change the batch size.
-* **2 Inventory** moves one, half or as many items as fit. Hold Shift and drag across compatible stacks to load them. Crates leave picks, pails and water in the pack. Boilers accept water.
-* **3 Routes** shows connected equipment and cargo in transit. Press R here to choose a destination, aim at it and press F to inspect the route before connecting.
+* **2 Inventory** moves one, half or as many items as fit. Hold Shift and drag across compatible stacks to load them. Right-click a transfer row to move one. Scroll down to send one and up to take one. In a crate, Matching deposits unlocked goods already stored there. Crates leave tools with wear, pails and water in the pack. Boilers accept water.
+* **3 Routes** shows connected equipment and cargo in transit. Press R here to choose a destination, aim at it and press I to inspect the route before connecting.
 * **4 Research** and **5 Order** appear at the research bench. Check the sample wells, start or cancel a study, inspect the delivery record and take the solar reading here.
+
+To watch the instrument, aim at the research bench and press **I** then **5**. Select the first row and press **Enter** to start the order. When the bench shows six coils received and four line records, choose **Read trace** and keep the panel open for four seconds. Use **Read again** to replay the reading without spending more coils.
+
+#### Crusher, wiremill and LV bender
+
+At the steam crusher, steam wiremill and LV bender, the **Station** tab keeps your [field pack](#field-pack) below the machine. Select a stack to highlight a matching input. The two side slots show what the machine holds. The center shows what one batch makes. The progress bar follows the live machine. The supply line identifies the boiler for steam or the turbine for LV power. Check it for faults if the machine stops. Time remaining assumes rated speed, so a shared supply can take longer.
+
+- Drag a stack onto the input or Shift-click it to load as much as fits. Right-click the input or output to take one. Active ingredients stay reserved. Clicking the input or pressing **G** loads one of the required material. **Shift+G** loads as many as fit.
+- Use **Space** to pause or resume. Move the pointer off the pack slots and press **R** between batches to change the crusher or wiremill recipe. The bender always presses steel plates. Click the output or press **Z** to collect all finished products, including any from the previous recipe.
+- With the pointer away from slots, open **2 Inventory** for precise quantities and returns or **3 Routes** to inspect pipes, cables and belts. **1** returns to the machine. **Escape** cancels a search or move before closing. Use **Tab** in the world for handcrafting.
 
 ### Build a workshop
 
 Press H for structures. Use the number row or [ and ] to choose a piece, F to rotate and T to switch between timber and metal. Select 1 for a foundation and use Page Up or Page Down to set its height. The preview shows the materials needed or why the piece cannot fit. E places a piece and keeps the tool active. Q recovers the targeted piece when it no longer supports a machine or another part. H or Escape puts the tool away.
 
-For a first doorway, saw two batches of planks at the workbench. Aim at level ground, choose H then 1 and place the foundation. Use 5 for a roll-up door. Leave construction mode and aim at the shutter to open or close it with E. Use 8 for stairs. With a sign selected, V cycles through available inscriptions. Machines can stand on bare ground or level decks. A drill still needs an exposed seam.
+For a first doorway, saw two batches of planks at the workbench. Aim at level ground, choose H then 1 and place the foundation. Use 5 for a roll-up door. Leave construction mode and aim at the shutter to open or close it with right-click or C. Use 8 for stairs. With a sign selected, V cycles through available inscriptions. Machines can stand on bare ground or level decks. A drill still needs an exposed seam.
 
 [Building geometry](src/building.rs) defines the 12 pieces and collision rules. [Site actions](src/site.rs) check support and charge the pack. [Construction controls](src/shift/construction.rs) share the player's aim with gathering and machine operation. Saves include placed pieces, finishes, doors and signs.
 
@@ -92,9 +127,17 @@ F6 saves to the selected manual slot. F7 cycles through the three manual slots a
 
 If a damaged primary has a valid backup, F10 accepts that recovery and F7 cancels. Autosaves wait for this decision. Windows saves live in `%LOCALAPPDATA%\Solfall\saves`. Automated sessions use their own working directories.
 
-For the live opening check, run `node tools/mcp/gather.mjs` with the [development client](tools/mcp/README.md). The test drives a fresh player from an empty pack to a stone pick and a 64-unit copper batch.
+When you load an older world, the game removes berries and roots and ignores hunger. A message confirms when old food stacks or harvest records were removed. If the last item on a belt was food and no cargo remains, its transfer counter resets. Loading leaves the original file intact. To keep a separate copy, choose another manual slot with F7 before saving with F6.
 
-The 3D view uses HDR tone mapping, 4× multisample anti-aliasing and two 2048-pixel sun shadow maps. Launch with `--low-graphics` to skip HDR and multisampling and use smaller 1024-pixel maps with simpler filtering. Hold F5 in each mode and compare the flywheel, railings and shadows on the floor.
+For the live opening check, run `node tools/mcp/gather.mjs 0` with the [development client](tools/mcp/README.md). Repeat with 1 and 2. Each run starts empty, crafts a stone pick and mines a 64-unit copper batch.
+
+### Advanced graphics
+
+Pause with Esc and choose **Advanced graphics** or press G while paused. Click the arrows or use Up and Down to select a row and Left and Right to adjust it. R resets the selected row. Backspace restores the High preset. Press Enter to preview, then Enter again within 15 seconds to keep the changes. Escape, loss of focus or a timeout restores the previous view. Escape in the editor discards edits and returns to pause.
+
+Start with Potato, Low, Medium, High or Ultra. Changing one value creates a Custom profile. The default High uses HDR tone mapping, MSAA 4× and two 2048 px sun shadow maps. You can adjust anti-aliasing, tone mapping, VSync, dynamic shadows, map size, shadow distance, cascades and filtering individually. The memory estimate covers the sun shadow maps alone. Turning off dynamic shadows keeps the other sun settings for later. Valley detail, grass distance and ground shading under resources are separate. Distances use the centers of 100 m sections. Changing detail leaves harvestable resources in place.
+
+Confirmed choices live in `settings.sav` alongside the shift saves. Launch with `--low-graphics` to try Low without replacing them. An unsupported MSAA 4× request falls back to FXAA. A device limit can also reduce map size or disable HDR processing. If settings are unreadable, the game uses a valid backup or Low and protects the existing file. To recover, close the game, preserve the settings files separately and copy a known good `settings.bak1` or `settings.bak2` to `settings.sav`. Leave world saves alone.
 
 The executable embeds the artwork and fonts. Include both license notices from [assets/fonts](assets/fonts) when distributing a build.
 

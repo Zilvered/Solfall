@@ -1,0 +1,314 @@
+//! First-person equipment, recoverable drops and physical tool requirements.
+use super::{
+    Field, Method, Player, ResourceKind, Session,
+    pack::layout::{self, OFF},
+    valley,
+};
+use bevy::{pbr::NotShadowCaster, prelude::*};
+use serde::{Deserialize, Serialize};
+use solfall_sim::{Inventory, Item};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) struct Drop {
+    item: Item,
+    pub(super) stock: Inventory,
+    wear: u32,
+    position: [f32; 3],
+}
+
+impl Drop {
+    pub(super) fn valid(&self) -> bool {
+        let p = Vec3::from_array(self.position);
+        !matches!(self.item, Item::Pail | Item::Water)
+            && p.is_finite()
+            && p.abs().max_element() <= valley::LIMIT + 10.
+            && self.stock.valid_drop()
+            && (1..=layout::limit(self.item)).contains(&self.stock.get(self.item))
+            && self.wear < layout::durability(self.item).max(1)
+    }
+
+    pub(super) fn pose(&self) -> (Item, Transform) {
+        (
+            self.item,
+            Transform::from_translation(self.position.into()).with_scale(Vec3::splat(0.52)),
+        )
+    }
+}
+
+impl Field {
+    pub(super) fn method(&self, node: &valley::Node) -> Method {
+        use Item::*;
+        use ResourceKind as R;
+        let held = self
+            .pack
+            .layout
+            .held()
+            .filter(|&item| self.works.factory.inventory.get(item) > 0);
+        match node.kind {
+            R::Wood if node.height < 1. => Method::Gather,
+            R::Wood | R::Resin => {
+                if matches!(held, Some(Axe | IronAxe)) {
+                    Method::Mine
+                } else {
+                    Method::Needs("axe")
+                }
+            }
+            R::Clay | R::Sand => {
+                if matches!(held, Some(Shovel | IronShovel)) {
+                    Method::Mine
+                } else {
+                    Method::Needs("shovel")
+                }
+            }
+            R::Stone if node.height <= 0.5 => Method::Gather,
+            R::Stone | R::Copper | R::Tin | R::Iron | R::Coal => match held {
+                Some(Pick | IronPick) => Method::Mine,
+                None if node.kind == R::Stone => Method::Chip,
+                _ => Method::Needs("pick"),
+            },
+            _ => Method::Gather,
+        }
+    }
+
+    pub(super) fn drop_stack(&mut self, slot: usize, all: bool, player: &Player) {
+        let layout = &mut self.pack.layout;
+        let Some(item) = layout.stock(slot) else {
+            return;
+        };
+        if layout.locked(slot) {
+            return;
+        }
+        if matches!(item, Item::Pail | Item::Water) {
+            self.tell(Err(
+                "Keep the pail and its water together in your pack".into()
+            ));
+            return;
+        }
+        let count = if all { layout.count(slot) } else { 1 };
+        let bag = &mut self.works.factory.inventory;
+        let mut stock = Inventory::default();
+        if self.drops.len() >= 512 || !bag.move_stack(&mut stock, item, count) {
+            self.tell(Err("Recover nearby items first".into()));
+            return;
+        }
+        // Drop at the player's feet so walls, cliffs and conveyors cannot
+        // make the pile irretrievable.
+        let p = player.motion.feet + Quat::from_rotation_y(player.yaw) * Vec3::new(0., 0.08, -0.6);
+        self.drops.push(Drop {
+            item,
+            stock,
+            wear: layout.wear(slot),
+            position: p.to_array(),
+        });
+        layout.remove(slot, count);
+        self.tell(Ok(format!(
+            "Dropped {count} {}   ·   Right-click nearby to recover",
+            item.name()
+        )));
+    }
+
+    pub(super) fn recover(&mut self, feet: Vec3) -> bool {
+        let Some(index) = self
+            .drops
+            .iter()
+            .rposition(|d| feet.distance_squared(d.position.into()) < 2.5 * 2.5)
+        else {
+            return false;
+        };
+        let d = &self.drops[index];
+        let bag = &mut self.works.factory.inventory;
+        let count = d.stock.get(d.item);
+        if bag.get(d.item).checked_add(count).is_none() {
+            return false;
+        }
+        let layout = &mut self.pack.layout;
+        if d.wear > 0 && !layout.restore_tool(d.item, d.wear) {
+            self.tell(Err("Make room for the tool first".into()));
+            return true;
+        }
+        let mut d = self.drops.remove(index);
+        assert!(d.stock.move_stack(bag, d.item, count));
+        layout.reconcile(bag);
+        self.tell(Ok(format!("Recovered {} {}", count, d.item.name())));
+        true
+    }
+
+    pub(super) fn hands_input(&mut self, keys: &ButtonInput<KeyCode>, wheel: f32, player: &Player) {
+        use KeyCode::*;
+        let l = &mut self.pack.layout;
+        if keys.just_pressed(KeyF) {
+            l.move_slot(l.hand(), OFF);
+        } else if keys.just_pressed(KeyQ) {
+            let slot = l.hand();
+            self.drop_stack(slot, keys.any_pressed([ControlLeft, ControlRight]), player);
+            return;
+        } else if let Some(n) = super::pack::number(keys) {
+            l.selected = n;
+        } else if wheel != 0. {
+            l.selected = (l.selected as i32 - wheel.signum() as i32).rem_euclid(10) as usize;
+        } else {
+            return;
+        }
+        self.next_take = None;
+        self.swing = None;
+        self.message.clear();
+        self.revision += 1;
+    }
+}
+
+pub(super) fn sync(mut f: ResMut<Field>, mut previous: Local<Inventory>) {
+    let f = &mut *f;
+    if *previous != f.works.factory.inventory {
+        f.pack.layout.reconcile(&f.works.factory.inventory);
+        previous.clone_from(&f.works.factory.inventory);
+        f.revision += 1;
+    }
+}
+
+#[derive(Component)]
+pub(super) struct Grip(bool);
+
+#[derive(Component)]
+pub(super) struct Held(bool);
+
+pub(super) fn setup(
+    mut commands: Commands,
+    cameras: Query<Entity, With<Camera3d>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let Ok(camera) = cameras.single() else { return };
+    let cube = meshes.add(Cuboid::default());
+    let material = |hex: u32| StandardMaterial {
+        base_color: Color::srgb_u8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8),
+        unlit: hex == 0xffffff,
+        perceptual_roughness: 0.9,
+        ..default()
+    };
+    let sleeve = materials.add(material(0x245256));
+    let dark = materials.add(material(0x182b30));
+    let glove = materials.add(material(0x805037));
+    let cuff = materials.add(material(0xd39447));
+    let white = materials.add(material(0xffffff));
+    for left in [false, true] {
+        let sign = if left { -1. } else { 1. };
+        let grip = commands
+            .spawn((Grip(left), Transform::default(), Visibility::Hidden))
+            .id();
+        commands.entity(camera).add_child(grip);
+        commands.entity(grip).with_children(|p| {
+            for (pos, size, color) in [
+                ([0.013 * sign, -0.027, 0.21], [0.113, 0.124, 0.30], &sleeve),
+                ([0., 0., 0.065], [0.122, 0.115, 0.052], &dark),
+                ([0., 0., 0.054], [0.124, 0.117, 0.014], &cuff),
+                ([0., 0., 0.], [0.108, 0.104, 0.103], &glove),
+                (
+                    [-0.046 * sign, 0.025, -0.016],
+                    [0.044, 0.043, 0.074],
+                    &glove,
+                ),
+                ([0., 0.052, 0.], [0.092, 0.01, 0.065], &dark),
+                ([0., 0.058, 0.], [0.051, 0.006, 0.036], &cuff),
+                ([0., 0.036, -0.049], [0.103, 0.023, 0.038], &dark),
+                ([0., 0.010, -0.049], [0.107, 0.023, 0.038], &dark),
+                ([0., -0.016, -0.049], [0.105, 0.023, 0.038], &dark),
+                ([0., -0.042, -0.049], [0.097, 0.023, 0.038], &dark),
+            ] {
+                p.spawn((
+                    Mesh3d(cube.clone()),
+                    MeshMaterial3d(color.clone()),
+                    Transform::from_translation(pos.into()).with_scale(size.into()),
+                    NotShadowCaster,
+                ));
+            }
+            p.spawn((
+                Held(left),
+                Mesh3d::default(),
+                MeshMaterial3d(white.clone()),
+                NotShadowCaster,
+            ));
+        });
+    }
+}
+
+pub(super) fn draw(
+    field: Res<Field>,
+    session: Res<Session>,
+    console: Res<solfall::console_view::ConsoleView>,
+    mut grips: Query<(&Grip, &mut Transform, &mut Visibility), Without<Held>>,
+    mut held: Query<(&Held, &mut Mesh3d, &mut Transform, &mut Visibility)>,
+    mut models: Local<BTreeMap<Item, Handle<Mesh>>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    let l = &field.pack.layout;
+    let active = !session.pack && !session.paused && !console.is_open() && !field.building();
+    let swing = field.swing.map_or(0., |(tick, period)| {
+        let t = (field.works.factory.ticks.saturating_sub(tick) as f32 + field.remainder as f32)
+            / period as f32;
+        (t.min(1.) * std::f32::consts::PI).sin().max(0.)
+    });
+    let zoom = (session.fov.to_radians() * 0.5).tan();
+    let wrist = |sign: f32, reach: f32| {
+        Quat::from_euler(
+            EulerRot::YXZ,
+            sign * (0.39 + reach * 0.23),
+            0.51 + 0.23 * reach,
+            sign * (-0.22 + reach * 0.17),
+        )
+    };
+    for (grip, mut pose, mut visibility) in &mut grips {
+        let left = grip.0;
+        let show = active && (!left || l.stock(OFF).is_some());
+        *visibility = if show {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        if !show {
+            continue;
+        }
+        let sign = if left { -1. } else { 1. };
+        let reach = if left { 0. } else { swing };
+        pose.translation = Vec3::new(
+            (0.548 - 0.339 * reach) * sign * zoom,
+            (-0.357 + 0.184 * reach) * zoom,
+            -0.525 - 0.10 * reach,
+        );
+        pose.rotation = wrist(sign, reach);
+        pose.scale = Vec3::splat(zoom / 0.7);
+    }
+    for (hand, mut mesh, mut pose, mut visibility) in &mut held {
+        let Some(item) = (if hand.0 { l.stock(OFF) } else { l.held() }) else {
+            *visibility = Visibility::Hidden;
+            continue;
+        };
+        *visibility = Visibility::Inherited;
+        let handle = models
+            .entry(item)
+            .or_insert_with(|| meshes.add(solfall::cargo_models::model(item)));
+        if mesh.0 != *handle {
+            mesh.0 = handle.clone();
+        }
+        if layout::limit(item) == 1 {
+            let sign = if hand.0 { -1. } else { 1. };
+            let reach = if hand.0 { 0. } else { swing };
+            let shaft = Vec3::new(
+                sign * (-0.24 - 0.14 * reach),
+                0.95 - 0.56 * reach,
+                -0.27 - 0.64 * reach,
+            )
+            .normalize();
+            let side = shaft.cross(Vec3::new(-0.18 * sign, 0., -1.)).normalize();
+            let rotation = wrist(sign, reach).inverse()
+                * Quat::from_mat3(&Mat3::from_cols(shaft, side.cross(shaft), side));
+            *pose = Transform::from_rotation(rotation)
+                .with_scale(Vec3::splat(0.50))
+                .with_translation(rotation * Vec3::new(0.125, -0.055, 0.));
+        } else {
+            *pose = Transform::from_xyz(0., 0.032, -0.075)
+                .with_rotation(Quat::from_rotation_y(0.55))
+                .with_scale(Vec3::splat(0.24));
+        }
+    }
+}

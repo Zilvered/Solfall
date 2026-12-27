@@ -203,6 +203,79 @@ fn in_flight_stock_has_one_owner_even_across_disconnect_or_dismantle() {
 }
 
 #[test]
+fn reloading_a_steam_cut_preserves_overdue_and_in_flight_cargo() {
+    let mut live = lab();
+    let boiler = hot(&mut live);
+    let start = live.ticks;
+    let a = put(&mut live, K::Crusher, 1, 0);
+    let b = put(&mut live, K::Crusher, -1, 0);
+    let bin = put(&mut live, K::Crate, 6, 0);
+    for mill in [a, b] {
+        wire(&mut live, boiler, mill);
+        live.insert(mill, RawCopper, 2).unwrap();
+    }
+    wire(&mut live, a, bin);
+    let pack = live.inventory.clone();
+
+    // Shared steam finishes the first batch at step 240. Fill the crate
+    // after both items leave, then cut the first mill's pipe mid-batch.
+    run(&mut live, 16);
+    live.insert(bin, CrushedCopper, CRATE_CAPACITY).unwrap();
+    live.disconnect(boiler, a, Steam).unwrap();
+    run(&mut live, 1);
+    assert_eq!(live.ticks, start + 340);
+    // Each batch costs 1,200. Only the other mill drew steam for the last 20 ticks.
+    assert_eq!(live.stations[&a].fraction(), 400. / 1_200.);
+    assert_eq!(live.stations[&b].fraction(), 520. / 1_200.);
+    assert_eq!(live.stations[&a].steam_used, 1_600);
+    assert_eq!(live.stations[&b].steam_used, 1_720);
+    let belt = live.links.iter().find(|l| l.to == bin).unwrap();
+    let schedule: Vec<_> = belt
+        .cargo
+        .iter()
+        .map(|c| (c.dispatched - start, c.arrival - start))
+        .collect();
+    assert_eq!(schedule, [(280, 330), (320, 370)]);
+
+    let mut restored = reload(&live);
+    for f in [&mut live, &mut restored] {
+        f.collect(bin).unwrap();
+        wire(f, boiler, a);
+        f.tick();
+        assert_eq!(f.stations[&a].steam_used, 1_605);
+        assert_eq!(f.stations[&b].steam_used, 1_725);
+        // The overdue item arrives at 341. The second keeps its original deadline.
+        for step in 341..370 {
+            assert_eq!(f.stations[&bin].output.get(CrushedCopper), 1, "step {step}");
+            f.tick();
+        }
+        assert_eq!(f.stations[&bin].output.get(CrushedCopper), 2);
+        assert!(f.links.iter().all(|l| l.cargo.is_empty()));
+
+        // Both second batches finish before the next dispatch at step 520.
+        for _ in 370..500 {
+            f.tick();
+        }
+        assert_eq!(f.ticks, start + 500);
+        assert_eq!(f.inventory, pack);
+        assert_eq!(f.stations[&bin].output.get(CrushedCopper), 2);
+        for (mill, tray) in [(a, 2), (b, 4)] {
+            let s = &f.stations[&mill];
+            assert_eq!(s.steam_used, 2_400);
+            assert_eq!(s.produced, 4);
+            assert!(s.input.is_empty());
+            assert_eq!(s.output.get(CrushedCopper), tray);
+        }
+        let source = &f.stations[&boiler];
+        assert_eq!(source.steam_used, 4_800);
+        assert_eq!(source.water_litres(), 3.6);
+        assert_eq!(source.fuel_coal(), 0.3);
+        assert_eq!(source.input.get(Coal), 7);
+    }
+    assert_eq!(live, restored);
+}
+
+#[test]
 fn fair_split_and_merge_skip_stalled_branches_and_limit_throughput() {
     let mut f = lab();
     let src = put(&mut f, K::Crate, 0, 0);

@@ -4,15 +4,19 @@
 
 ## Powered Lines tester pilot
 
-The [offline Windows benchmark](../README.md#powered-lines-benchmark-pilot) uses the NanoLize simulation with the original renderer and gameplay. The simulation swap applies to this branch. Route powered-v1 uses seed 0. Each line has five processors, three warmed boilers, two turbines, one crate, five belts, three steam links and two power cables. Testing uses preloaded materials, direct placement and a 110-tick head start. Expected measured production for 50, 250, 1,000 and 5,000 processors is 30, 250, 1,000 and 3,000 coils respectively.
+The [offline Windows benchmark](../README.md#powered-lines-benchmark-pilot) and First Shift share the reviewed NanoLize factory simulation. Build `utility-routing-1` uses the integrated Low graphics profile with VSync off. Keep its reports separate from the [original pilot](https://github.com/Zilvered/Solfall/releases/tag/benchmark-v1). Route powered-v1 uses seed 0. Each line has five processors, three warmed boilers, two turbines, one crate, five belts, three steam links and two power cables. Testing uses preloaded materials, direct placement and a 110-tick head start. Expected measured production for 50, 250, 1,000 and 5,000 processors is 30, 250, 1,000 and 3,000 coils respectively.
 
-Phase 0 compared the full rewrite and the simulation-only hybrid against d31038e. In four local pairs with 5,000 powered processors, the hybrid took 21.55 ms per step versus 21.20 ms for the original. Production and end states matched. The earlier speedup on simpler smelters did not carry over. Weekly usage savings remain unproven. Nano Coding adoption remains undecided.
+Phase 0 compared the full rewrite and the simulation-only hybrid against d31038e. In four local pairs with 5,000 powered processors, the hybrid took 21.55 ms per step versus 21.20 ms for the original. Production and end states matched. The earlier speedup on simpler smelters did not carry over. The original whole-game rewrite and the experimental conveyor-only change stay separate from the playable game.
 
-Pending before public release are the [hardware and simulation checks](../design/09-technology.md#public-factory-benchmark), display timing, individual graphics controls and validation of opt-in submission. The pilot uses only manual sharing.
+In six pairs of Nano Coding trials across two Rust test tasks, all 12 new tests passed and caught 36 injected faults. The skill used 14% fewer output tokens and 20% more uncached input tokens in total. Weekly usage savings remain unproven. Nano Coding stays optional.
+
+The public prerelease uses manual sharing. The [hardware and simulation checks](../design/09-technology.md#public-factory-benchmark), display timing, configurable benchmark graphics and opt-in submission still need verification before a wider release.
 
 ## Project identity
 
 **Solfall** is the permanent internal name under [decision 021](decisions.md). The working public title is **Last Light Industries**, with the tagline *Outbuild the Sun.* Both public choices are provisional. Use the [branding plan](../design/09-technology.md#public-branding) for UI and packaging work and [review the name before Steam submission](early-access.md#branding-checkpoint).
+
+The [media launch plan](media-launch.md) proposes channel copy, a four-week gameplay series and a future advertising test.
 
 ## Low-end PC support
 
@@ -22,25 +26,40 @@ Apply [decision 020](decisions.md) from the first workshop onward. For each mile
 
 ## UI and inventory overhaul
 
-Include [Advanced Graphics](../design/09-technology.md#advanced-graphics) in this overhaul. Before handing off to the public factory benchmark, verify that players can change individual settings, restore them after restart and compare runs with one setting changed. Require the [benchmark readiness checks](../design/09-technology.md#graphics-checks-before-the-public-benchmark) on both target PCs. This work is planned.
+The [field pack](../README.md#field-pack) now has counted stacks, real hotbar and offhand slots, tool wear, a searchable catalog and favorites. [Pack checks](../tools/mcp/README.md#field-pack) cover keyboard and pointer transfers within the pack. The [crusher, wiremill and LV bender](../README.md#crusher-wiremill-and-lv-bender) share that grid with their live controls. [Crusher checks](../tools/mcp/README.md#crusher-controls) cover blocked output and steam loss. [Wiremill and bender checks](../tools/mcp/README.md#wiremill-and-bender-controls) cover recipe selection, power use, transfers and pausing across tabs.
+
+The [Advanced Graphics](../design/09-technology.md#advanced-graphics) menu supports individual settings, a 15-second preview and restoring choices after restart. Before handing off to the public factory benchmark, compare runs with one setting changed and complete the [benchmark readiness checks](../design/09-technology.md#graphics-checks-before-the-public-benchmark) on both target PCs.
+
+### Hands-on inventory and tools
+
+Keep the field pack's colors, icons and industrial panels. Give the player direct control over individual stacks, held tools and transfers. Apply [decision 024](decisions.md) to the HUD, storage, machines, input hints and saves together.
+
+- **Hands.** Give the pack five rows of ten slots, a separate ten-slot hotbar and an offhand. Show the selected item in first person. Switching hands or scrolling never opens a menu. Mining, chopping and digging require the appropriate equipped tool. Animate contact, show wear, support stronger tools and replace exhausted equipment from spare stock when enabled. Leave branches, grass and loose stone available by hand.
+- **Transfers.** Support picking up, swapping and merging stacks, splitting, placing one, distributing by drag, collecting matching items, moving multiple stacks, wheel transfers, number swaps, offhand swaps and recoverable drops. Keep equipment, locked slots, machine input rules and item counts intact through sorting, quick deposits and reloads.
+- **Recipes.** Search all items, including undiscovered inventory entries. Browse production and uses, bookmark items, pin a recipe and inspect the ingredient tree, shortages, batch sizes, duration, machine, power tier and fluid requirements. Fill a compatible process from available stock. Support repeating the previous recipe, crafting the maximum and clearing a selection without losing inputs.
+- **Footsteps.** Start quieter, soften attacks, vary successive steps and distinguish natural ground from constructed surfaces. Give footsteps an independent saved volume control down to silence. Keep machine alerts audible.
+- **Acceptance.** Start empty, gather starter supplies, equip a pick, switch away and verify mining stops. Split and recombine stock across the pack and hotbar. Load and empty a machine, recover a dropped item, reload and compare totals and wear. Check recipe navigation with missing materials. Verify footsteps independently of machine audio and check both small and normal windows.
 
 ## Immediate milestone
 
-The optional [field guide](../README.md#field-guide) follows live supplies and nearby resources from the first hand tool through steam crushing. A tracked destination adds a heading and distance to the valley HUD.
+The optional [field guide](../README.md#field-guide) follows live supplies and nearby resources from the first hand tool through steam crushing. Its Industry chapter unlocks after double copper and tracks research, the first electric plate, factory checks and accepted coil deliveries. A tracked destination adds a heading and distance to the valley HUD.
 
-[The Workshop Yard](prototype-0.0.1.md) remains the movement and rendering test scene. The [river valley](../README.md#run-the-game) has three resource layouts, an empty starting pack, food, hand tools and a working [first workshop](../README.md#first-workshop). Use [local saves](../README.md#saving-a-shift) to continue. The live opening test reaches copper production. [Workshop construction](../README.md#build-a-workshop) includes walkable decks, stairs, doors and support checks. Live tests cover dismantling, refunds and restoring a raised machine beside a stair. The full six-coil order still needs a complete in-game playthrough.
+[The Workshop Yard](prototype-0.0.1.md) remains the movement and rendering test scene. The [river valley](../README.md#run-the-game) has three resource layouts, an empty starting pack, hand tools and a working [first workshop](../README.md#first-workshop). Use [local saves](../README.md#saving-a-shift) to continue. [Workshop construction](../README.md#build-a-workshop) includes walkable decks, stairs, doors and support checks. Live tests cover dismantling, refunds and restoring a raised machine beside a stair.
+
+The [First Shift replay](../tools/mcp/README.md#first-shift-progression) now runs from an empty pack through the first solar reading on layout 0. One drill moves between copper and iron. A wiremill and a plate crate feed the assembler by belt. The game restarts at five deliveries, accepts the sixth coil and restores the completed order for a second reading.
 
 ## Primitive Industry opening
 
-**Planned for the UI overhaul.** The current prototype still includes food. Apply [decision 022](decisions.md) before the public benchmark so the HUD, inventory and performance tests all use the same rules.
+[Decision 022](decisions.md) applies from the first gathering trip. The player starts empty, makes tools and builds a workshop without personal upkeep. Water still feeds the boiler. See [controls and older saves](../README.md#saving-a-shift).
 
-- [ ] Remove food drain, eating and its binding, food pickups, hunger warnings, pack icons and guide steps. Remove hunger checks from sprinting and batch gathering. Keep tool wear, resource limits and industrial water use.
-- [ ] Retire berry and root nodes without shifting saved resource IDs or blocking building sites. Migrate old saves on a copy. Ignore legacy hunger and retire food stacks with a clear notice. Preserve all other items, bindings, placements, depleted veins and machine progress.
-- [ ] Update controls, save tests and MCP replays with the implementation. Run all three valley layouts from an empty pack and reload a legacy save at zero food. Check sprinting, 64-unit gathering with a fresh pick, terrace placement and the first electric plate. Verify the guide, HUD and benchmark have no food prompts or penalties.
+- [x] Remove eating, hunger penalties and food items from play. Keep tool wear and finite seams.
+- [x] Preserve resource IDs, placements, existing industrial progress and other bindings. Retire old harvest patches and food stacks during load with a notice. Check the [legacy workshop](../tools/mcp/README.md#legacy-workshop) on a private copy.
+- [x] Test all three layouts from an empty pack, with 64 ore per fresh pick batch. Load a zero-hunger save, sprint and build a hearth on a retired patch. Power a bender, collect one steel plate and restore the machine from a save.
+- [ ] Verify the same rules and HUD in the public benchmark when it is available.
 
 ## Next milestone after the UI and inventory overhaul
 
-Build the [public factory benchmark](../design/09-technology.md#public-factory-benchmark) as the first free Windows release under decision 020. Add frame and simulation measurements, build repeatable factory scenes, then package the standalone run. Use volunteer results to fix bottlenecks and rerun the same scenes before the free playable demo and paid Steam Early Access. The offline tester pilot is available on the benchmark branch. Public release is pending.
+Build the [public factory benchmark](../design/09-technology.md#public-factory-benchmark) as the first free Windows release under decision 020. Add frame and simulation measurements, build repeatable factory scenes, then package the standalone run. Use volunteer results to fix bottlenecks and rerun the same scenes before the free playable demo and paid Steam Early Access. The [Powered Lines pilot](#powered-lines-tester-pilot) covers the first six scenes.
 
 ## First Early Access release
 
@@ -48,7 +67,53 @@ Early Access is approved. Review [The First Shift](early-access.md) for the appr
 
 ## Factory simulation milestone
 
-**Planned alongside the UI and inventory overhaul.** Use the [simulation work plan](../design/09-technology.md#factory-simulation-milestone) to reduce the cost of running thousands of machines. Hold the public benchmark until both milestones pass their checks. Record [simulation results](../design/09-technology.md#simulation-release-checks) here by build, hardware and workload, including any limits reached.
+**In progress.** The [simulation work plan](../design/09-technology.md#factory-simulation-milestone) uses one 20 Hz clock. With at least 160 links, the first utility request each tick indexes incoming water, steam and power links. Smaller layouts keep direct searches. A hot boiler with stored water can skip its service pass when no consumer is ready and its tank is full or its intake is disconnected. Demand is checked after belt transfers each tick, including the first tick after a load or edit.
+
+### Power and steam results
+
+The routing change saved about 20 ms of each 50 ms tick compared with the published pilot on a Ryzen 7 9700X. The game still advances 20 ticks each second. The new lookup records where utility lines end once per busy tick, then charges steam and power on the exact connections that supplied each job. The table stays bounded by live links even when dismantling has left gaps in station IDs.
+
+Four pairs per comparison alternated which build ran first. Both builds loaded the same starting save in each pair. Each stage simulated 30 seconds. All 5,000 processors worked for 600 ticks, all 5,000 belts carried items and the assemblers made 3,000 coils. Timings are the medians of four run means and four 95th percentiles in release builds, excluding setup and file I/O.
+
+| Starting build | Change | Mean ms per tick | p95 ms per tick |
+| --- | --- | ---: | ---: |
+| Published pilot `8fe1c08` | Routing only, `674eee5` | 21.66 → 1.28 | 22.88 → 1.54 |
+| First Shift `626c278`, already indexed | Integrated simulation | 1.60 → 1.34 | 1.95 → 1.69 |
+
+Within each comparison, all 18 normal and 18 interrupted save snapshots matched byte for byte. The interruption run included pauses, steam and power cuts, a reload, reordering and reconnection. Four additional fullscreen pairs at 1920 × 1080 kept the pilot renderer fixed. Median engine updates per second rose from 105.8 to 251.0 and the slowest 1% from 23.9 to 60.7. These local results measure engine cadence. Displayed frame rates and low-end performance still need testing.
+
+Run `cargo test --locked --release --features benchmark --bin solfall shift::benchmark::tests::powered_5000 -- --ignored --exact --nocapture --test-threads=1` for an unpaced check of the same workload. It verifies production, machine activity, turbine loads and transfers. The [tester pilot](#powered-lines-tester-pilot) runs the rendered version.
+
+### Crusher scale tests
+
+Run `cargo test --locked --release -p solfall_sim --lib scale::measure -- --ignored --exact --nocapture --test-threads=1` from the workspace. Set `SOLFALL_SCALE` to an even crusher count from 2 to 50,000 (default 1,000) and `SOLFALL_SCENE` to `busy` (default), `starved`, `blocked`, `restart`, `cut`, `idle`, `wake` or `all`. Substitute `scale::scan` to compare direct searches under the same scheduler.
+
+Each pair of crushers shares a hot boiler and intake and sends crushed copper down two belts to separate crates. The busy 5,000-crusher scene had 15,001 installed stations, an average of 10,019 working per step including utilities and receiving crates, and 12,500 links. It produced 20,000 units in 520 steps, with 10,000 delivered, 5,000 on belts and 5,000 in trays.
+
+Local Windows x64 release tests used Rust 1.101.0 on a shared Ryzen 7 9700X with 61.4 GiB of usable RAM. The first indexed test binary had SHA-256 prefix `f02e8ad7`. Each figure uses the median of three runs per build at 1,000 and 5,000 crushers, then one run per stress size. Worst step and sampled peak working set use the highest observed value. Timing covers only unpaced steps, excluding setup, edits and checks.
+
+| Busy crushers | Build | Steps/s | Median ms | p95 ms | Worst ms | Peak MiB |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | `604342b` | 386.38 | 2.17 | 4.49 | 21.09 | 7.8 |
+| 1,000 | Indexed | 1,368.15 | 0.55 | 1.37 | 17.29 | 7.9 |
+| 5,000 | `604342b` | 18.53 | 53.22 | 68.02 | 141.36 | 19.2 |
+| 5,000 | Indexed | 104.81 | 8.72 | 15.06 | 23.54 | 19.5 |
+| 10,000 | Indexed stress | 50.21 | 19.40 | 26.84 | 43.27 | 33.7 |
+| 25,000 | Indexed stress | 19.04 | 51.91 | 64.23 | 105.78 | 75.0 |
+| 50,000 | Indexed stress | 8.48 | 114.62 | 151.04 | 237.55 | 145.1 |
+
+**Standby and restart.** In `idle`, all 4 L tanks are full and no station works. In `blocked` and `starved`, the intakes still refill half-full tanks. After 40 steps, `wake` feeds every idle crusher and `restart` clears every jam. Both report `wake_ns` for step 41 alone. Each crusher works all 480 remaining steps, producing four units and delivering two.
+
+Local release comparison against `6b5cb85` with the same seven scenes. Times in milliseconds show the indexed build → standby build. Each build ran eight times in balanced order. The first three timings are medians of the run medians. The last two columns use the median of the eight step 41 samples.
+
+| Crushers | Busy | Blocked, refilling | Idle | First step after feeding | First step after collection |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 0.473 → 0.390 | 0.168 → 0.116 | 0.126 → 0.019 | 0.520 → 0.455 | 0.467 → 0.480 |
+| 5,000 | 3.011 → 3.431 | 1.018 → 0.879 | 0.833 → 0.131 | 3.322 → 2.997 | 2.746 → 3.717 |
+
+Idle cost fell at both sizes. At 5,000 crushers the busy result changed direction when run alone for eight more runs per build (3.159 → 2.837 ms). Shared-machine timings varied. After collection every crusher resumed on step 41, even though that step took longer in these runs.
+
+At 5,000 crushers the initial indexed p95 exceeded the 10 ms goal. The 25,000 and 50,000 stress runs fell below 20 steps/s. The integrated simulation passed all seven 5,000-crusher scenarios in a later local check, with a busy p95 of 1.92 ms. The [simulation release checks](../design/09-technology.md#simulation-release-checks) and rendered tests on both target PCs remain open.
 
 ## Processing and metallurgy
 

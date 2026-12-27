@@ -70,7 +70,7 @@ fn surface(item: Item, a: Point, b: Point, c: Point, hex: u32) -> Option<Pixel> 
     let lift = match item {
         Item::Graphite => 0.45,
         Item::Belt if hex == crate::palette::IRON => 0.40,
-        Item::Coal | Item::Berries => 0.33,
+        Item::Coal => 0.33,
         Item::CoalDust | Item::Charcoal => 0.24,
         Item::RawIron | Item::Wood => 0.10,
         _ => 0.,

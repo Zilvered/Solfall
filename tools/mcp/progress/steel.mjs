@@ -19,7 +19,7 @@ export async function steel(game) {
     await press('B');
     const plan = await press('2');
     assert.match(plan.field.workshop.instructions, /Ready to place/);
-    const s = await press('E');
+    const s = await press('C');
     const hearth = s.field.workshop.stations.find(m =>
       m.kind === 'Hearth' && m.pose[0][0] === x && m.pose[0][2] === z);
     assert.ok(hearth, s.field.message);
@@ -59,7 +59,7 @@ export async function steel(game) {
     await press('B');
     const preview = await press('8');
     assert.match(preview.field.workshop.instructions, /Retrofit hearth/);
-    const built = await press('E');
+    const built = await press('C');
     const m = machine(built, id);
     assert.equal(m.kind, 'Firebrick furnace', built.field.message);
     assert.deepEqual(m.pose, machine(before, id).pose);
@@ -88,7 +88,7 @@ export async function steel(game) {
   await collect(tin, 'Tin', 17);
   await collect(copper, 'Copper', 21, false);
   await face(game, bench);
-  await press('F');
+  await press('I');
   await press('PageDown');
   await press('Down'); // Blend bronze
   for (let i = 1; i < 7; ++i) await press('Plus');
@@ -105,7 +105,7 @@ export async function steel(game) {
   // Return the auxiliary hearth, keep one reusable hearth, and bank the
   // copper, tin and bronze needed for wire, pipe and the electrical machines.
   await collect(charcoal, 'Charcoal', 20);
-  await press('Q');
+  await press('K');
   await collect(iron, 'Iron', 24);
   const first = await face(game, second);
   assert.equal(machine(first, second).output.Steel, 1);
@@ -113,7 +113,7 @@ export async function steel(game) {
   await game.capture();
   await checkpoint(game, 'first-steel');
   await collect(copper, 'Copper', 28);
-  await press('Q');
+  await press('K');
   await collect(tin, 'Bronze', 28);
   await collect(kiln, 'Firebrick', 54);
   await retrofit(kiln);
@@ -122,7 +122,7 @@ export async function steel(game) {
   // The first two loadable rows after Fill are charcoal and iron. Split
   // both stacks evenly. A small surplus of iron is reclaimed at the end.
   await face(game, kiln);
-  await press('F');
+  await press('I');
   await press('2');
   for (let i = 0; i < 2; i++) {
     await press('Down');

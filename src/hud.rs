@@ -11,15 +11,15 @@ use bevy::{
     },
 };
 
-const fn rgb(hex: u32) -> Color {
+pub(crate) const fn rgb(hex: u32) -> Color {
     Color::srgb_u8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
 }
-const GOLD: Color = rgb(0xedb367);
-const IVORY: Color = rgb(0xf4f1e8);
-const INK: Color = rgb(0x192328);
-const PALE: Color = rgb(0xafc9c9);
-const STEEL: Color = rgb(0x28383c);
-const SLATE: Color = rgb(0x324247);
+pub(crate) const GOLD: Color = rgb(0xedb367);
+pub(crate) const IVORY: Color = rgb(0xf4f1e8);
+pub(crate) const INK: Color = rgb(0x192328);
+pub(crate) const PALE: Color = rgb(0xafc9c9);
+pub(crate) const STEEL: Color = rgb(0x28383c);
+pub(crate) const SLATE: Color = rgb(0x324247);
 
 #[derive(Component)]
 pub enum Layer {
@@ -32,6 +32,7 @@ pub enum Layer {
 pub enum Readout {
     Fov,
     Sensitivity,
+    Footsteps,
     Telemetry,
 }
 
@@ -110,7 +111,7 @@ impl Fonts {
     }
 }
 
-fn at(x: f32, y: f32, w: f32, h: f32) -> Node {
+pub(crate) fn at(x: f32, y: f32, w: f32, h: f32) -> Node {
     Node {
         position_type: PositionType::Absolute,
         left: Px(x),
@@ -122,7 +123,7 @@ fn at(x: f32, y: f32, w: f32, h: f32) -> Node {
     }
 }
 
-fn centered(x: f32, y: f32, w: f32, h: f32) -> Node {
+pub(crate) fn centered(x: f32, y: f32, w: f32, h: f32) -> Node {
     Node {
         justify_content: JustifyContent::Center,
         ..at(x, y, w, h)
@@ -302,7 +303,8 @@ fn menu(
                     .with_child(f.label(title, 21., true, rgb(0xe4ecea)));
             });
     }
-    for (name, width, y) in [("CAMERA", 77., 363.), ("CONTROLS", 98., 561.)] {
+    crate::graphics::menu::shortcut(panel, f);
+    for (name, width, y) in [("CAMERA", 77., 408.), ("CONTROLS", 98., 561.)] {
         f.heading(
             panel,
             name,
@@ -317,14 +319,14 @@ fn menu(
     }
     for (y, title, field, minus, plus) in [
         (
-            397.,
+            431.,
             "Vertical field of view",
             Readout::Fov,
             Action::Fov(-5.),
             Action::Fov(5.),
         ),
         (
-            461.,
+            486.,
             "Mouse sensitivity",
             Readout::Sensitivity,
             Action::Sensitivity(-0.01),
@@ -348,6 +350,28 @@ fn menu(
                 });
         }
     }
+    panel
+        .spawn(at(38., 686., 166., 40.))
+        .with_child(f.label("Footsteps", 21., false, IVORY));
+    panel
+        .spawn((
+            Button,
+            FootstepSlider,
+            bevy::ui::RelativeCursorPosition::default(),
+            centered(189., 685., 269., 44.),
+            BackgroundColor(SLATE),
+        ))
+        .with_children(|bar| {
+            bar.spawn((
+                FootstepFill,
+                at(0., 17., 0., 10.),
+                BackgroundColor(GOLD),
+                bevy::ui::FocusPolicy::Pass,
+            ));
+        });
+    panel
+        .spawn(centered(461., 686., 85., 40.))
+        .with_child((Readout::Footsteps, f.label("", 21., true, GOLD)));
     for (x, y, width, key, action) in [
         (38., 594., 69., "WASD", "Move"),
         (207., 594., 57., "Shift", "Sprint"),
@@ -355,8 +379,6 @@ fn menu(
         (38., 642., 36., "R", "Reset"),
         (207., 642., 43., "Esc", "Pause"),
         (377., 642., 38., "F3", "Stats"),
-        (38., 690., 38., "F4", "Toggle smoothing"),
-        (303., 690., 38., "F5", "Hold for test pan"),
     ] {
         let keycap = Node {
             border: UiRect::all(Px(2.)),
@@ -514,14 +536,59 @@ pub fn setup(
     commands.insert_resource(f);
 }
 
+#[derive(Component)]
+pub struct FootstepSlider;
+
+#[derive(Component)]
+pub struct FootstepFill;
+
+pub fn load_footsteps(panel: Res<crate::graphics::Panel>, mut session: ResMut<Session>) {
+    if let Some(path) = &panel.root
+        && let Ok(level) = solfall::preferences::video::footsteps(path)
+    {
+        session.footsteps = level;
+    }
+}
+
 pub fn buttons(
+    panel: Option<Res<crate::graphics::Panel>>,
     mut session: ResMut<Session>,
     mut controls: Query<(&Interaction, &Action, &mut BackgroundColor), Changed<Interaction>>,
     mut exit: EventWriter<AppExit>,
+    slider: Query<(&Interaction, &bevy::ui::RelativeCursorPosition), With<FootstepSlider>>,
+    mut fill: Query<&mut Node, With<FootstepFill>>,
+    mut dirty: Local<bool>,
 ) {
+    if session.paused
+        && panel.as_ref().is_none_or(|p| !p.open)
+        && let Ok((Interaction::Pressed, pos)) = slider.single()
+        && let Some(xy) = pos.normalized
+    {
+        let level = ((xy.x * 1.06 - 0.03).clamp(0., 1.) * 100.).round() / 100.;
+        if level != session.footsteps {
+            session.footsteps = level;
+            *dirty = true;
+        }
+    } else if std::mem::take(&mut *dirty)
+        && let Some(path) = panel.as_ref().and_then(|p| p.root.as_ref())
+        && let Err(error) = solfall::preferences::video::save_footsteps(path, session.footsteps)
+    {
+        warn!("Could not save footstep volume: {error}");
+    }
+    if session.paused
+        && let Ok(mut bar) = fill.single_mut()
+    {
+        let width = Percent(session.footsteps * 100.);
+        if bar.width != width {
+            bar.width = width;
+        }
+    }
     for (interaction, action, mut background) in &mut controls {
         background.0 = action.color(*interaction);
-        if !session.paused || *interaction != Interaction::Pressed {
+        if !session.paused
+            || panel.as_ref().is_some_and(|p| p.open)
+            || *interaction != Interaction::Pressed
+        {
             continue;
         }
         match *action {
@@ -543,7 +610,7 @@ pub fn buttons(
 
 #[derive(Default)]
 pub struct HudCache {
-    camera: Option<(f32, f32)>,
+    camera: Option<(f32, f32, f32)>,
     next_sample: Option<f64>,
 }
 
@@ -555,13 +622,16 @@ fn hud_scale(width: f32, height: f32) -> f32 {
 }
 
 pub fn refresh(
-    (session, guide): (Res<Session>, Option<Res<crate::shift::guide::Guide>>),
+    session: Res<Session>,
+    (panel, guide): (
+        Option<Res<crate::graphics::Panel>>,
+        Option<Res<crate::shift::guide::Guide>>,
+    ),
     mut layers: Query<(&Layer, &mut Node)>,
     mut readouts: Query<(&Readout, &mut Text)>,
     window: Single<&Window>,
     scale: Option<ResMut<UiScale>>,
-    time: Res<Time<Real>>,
-    mut cache: Local<HudCache>,
+    (time, mut cache): (Res<Time<Real>>, Local<HudCache>),
 ) {
     if let Some(mut scale) = scale {
         let target = hud_scale(window.width(), window.height());
@@ -575,7 +645,7 @@ pub fn refresh(
         let show = match layer {
             Layer::Aim => visible,
             Layer::Debug => debug,
-            Layer::Menu => session.paused,
+            Layer::Menu => session.paused && panel.as_ref().is_none_or(|p| !p.open),
         };
         let display = if show { Display::Flex } else { Display::None };
         if node.display != display {
@@ -589,7 +659,7 @@ pub fn refresh(
     } else if sample {
         cache.next_sample = Some(now + 0.1);
     }
-    let camera = (session.fov, session.sensitivity);
+    let camera = (session.fov, session.sensitivity, session.footsteps);
     let changed = session.paused && cache.camera != Some(camera);
     if !sample && !changed {
         return;
@@ -599,6 +669,8 @@ pub fn refresh(
     }
     for (field, mut text) in &mut readouts {
         let value = match field {
+            Readout::Footsteps if changed && session.footsteps == 0. => "Muted".into(),
+            Readout::Footsteps if changed => format!("{:.0}%", session.footsteps * 100.),
             Readout::Fov if changed => format!("{:.0}°", session.fov),
             Readout::Sensitivity if changed => format!("{:.2}", session.sensitivity),
             Readout::Telemetry if sample => {

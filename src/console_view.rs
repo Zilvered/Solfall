@@ -81,6 +81,7 @@ impl Plugin for ConsolePlugin {
 #[derive(Default, Resource)]
 pub struct ConsoleView {
     screen: Option<Screen>,
+    custom_station: Option<fn(StationKind) -> bool>,
     dirty: bool,
 }
 
@@ -115,7 +116,87 @@ enum Control {
     Route,
 }
 
+/// Input from the host's replacement for the Station tab. Execution still
+/// returns to the operator for reach checks and feedback.
+pub enum StationInput {
+    Close,
+    Tab(Tab),
+    Execute(Action, &'static str),
+}
+
+// The host checks reach against the open station, so a custom control must
+// never dispatch an action for a different station or another tab.
+fn matches_station(action: Action, station: &solfall_sim::Station) -> bool {
+    use solfall_console::{
+        inventory::{Command as Transfer, Port},
+        station::Command,
+    };
+    match action {
+        Action::Inventory(
+            Transfer::Insert { port, .. }
+            | Transfer::Withdraw { port, .. }
+            | Transfer::CollectAll(port),
+        ) => port == Port::from(station),
+        Action::Station(Command::Pause { id, kind, .. }) => {
+            id == station.id && kind == station.kind
+        }
+        Action::Station(Command::Select {
+            id,
+            expected,
+            recipe,
+        }) => {
+            id == station.id
+                && expected == station.recipe
+                && station.kind.recipes().contains(&recipe)
+        }
+        _ => false,
+    }
+}
+
 impl ConsoleView {
+    /// Replace only the Station tab for kinds supported by the host.
+    pub fn use_custom_station(&mut self, supports: fn(StationKind) -> bool) {
+        self.custom_station = Some(supports);
+    }
+
+    pub fn custom_station_id(&self) -> Option<Id> {
+        let s = self.screen.as_ref()?;
+        let supports = self.custom_station?;
+        (s.tab == Tab::Station && supports(s.kind)).then_some(s.id)
+    }
+
+    pub fn station_input(
+        &mut self,
+        f: &Factory,
+        request: Option<StationInput>,
+        check: impl FnMut(RouteKey) -> Result<(), String>,
+    ) -> Option<Intent> {
+        let id = self.custom_station_id()?;
+        let s = self.screen.as_mut()?;
+        // A replacement can have its own custom controls and reuse this ID.
+        let Some(station) = f.stations.get(&id).filter(|live| live.kind == s.kind) else {
+            self.close();
+            return Some(Intent::Close);
+        };
+        s.pointer = Some(match request? {
+            StationInput::Close => Control::Close,
+            StationInput::Tab(tab) => Control::Tab(tab),
+            StationInput::Execute(action, label) => {
+                if s.pending.is_some() {
+                    return None;
+                }
+                if !matches_station(action, station) {
+                    s.notice = "Station or recipe changed".into();
+                    self.dirty = true;
+                    return None;
+                }
+                s.pending = Some((action, label.into()));
+                return Some(Intent::Execute(action));
+            }
+        });
+        self.input_with(f, &ButtonInput::default(), check)
+    }
+
     pub fn open(&mut self, f: &Factory, id: Id) -> Result<(), String> {
         self.start(f, id, None)
     }
@@ -185,6 +266,7 @@ impl ConsoleView {
     /// Call after committing or rejecting Execute. A successful reading plays
     /// without taking the keyboard away from the operator.
     pub fn feedback(&mut self, f: &Factory, result: Result<(), String>) {
+        let custom = self.custom_station_id().is_some();
         let Some(s) = self.screen.as_mut() else {
             return;
         };
@@ -193,6 +275,7 @@ impl ConsoleView {
         };
         s.notice = match result {
             Err(reason) => reason,
+            Ok(()) if custom => label,
             Ok(()) => {
                 if matches!(
                     action,
@@ -406,7 +489,7 @@ impl Screen {
     fn key(&self, keys: &ButtonInput<KeyCode>) -> Option<Control> {
         use KeyCode::*;
         let hit = |k| keys.just_pressed(k);
-        if hit(Escape) {
+        if hit(Escape) || hit(KeyE) || hit(Tab) {
             return Some(Control::Close);
         }
         for (i, k) in [Digit1, Digit2, Digit3, Digit4, Digit5]

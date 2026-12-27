@@ -36,14 +36,14 @@ At arm's length, inspect a gauge, sample a tank or swing a pick. Across a room, 
 | Action | Proposed default | What the player sees |
 | --- | --- | --- |
 | Move and inspect | WASD, Space, Shift, Ctrl | Walk, jump, sprint, crouch. Optional mantle and auto-step. |
-| Use or inspect | E / hold E | Open the panel or bring up connections, recipe and history. |
+| Use or inspect | Right click | Open the panel or bring up connections, recipe and history. |
 | Build | B, 1–9, R, mouse wheel | Choose a favorite, rotate, cycle port or shape. |
 | Place and cancel | Left / right click | Confirm a clear preview or back out one step. |
 | Extend a run | Drag / Tab | Stretch floors, rails or pipes. Tab switches alignment. |
 | Copy and recover | Middle mouse / hold X | Sample settings or preview a safe dismantle and refund. |
-| Inventory | I, Shift + left drag | Transfer across slots. Filters and locked slots still apply. |
-| Diagnose | Q / hold Q | Pin an item or trace missing input upstream. |
-| Plan | M / J / F | Site map, field journal, work light. |
+| Inventory | E, Shift + left drag | [Move stacks and equip tools](../planning/README.md#hands-on-inventory-and-tools). Filters and locked slots still apply. |
+| Diagnose | R / U over an item | Pin an item or trace missing input upstream. |
+| Plan | M / J | Site map and field journal. |
 
 #### The builder's day
 

@@ -13,7 +13,7 @@ export async function lockedOrder(game) {
   const samples = bench.input['Mechanical sample'];
   assert.ok(samples >= 2);
   await face(game, bench.id);
-  assert.equal((await press('F')).console.id, bench.id);
+  assert.equal((await press('I')).console.id, bench.id);
 
   async function inspect(key, row = 0, hint = 0) {
     const s = await press(key);
@@ -43,7 +43,7 @@ export async function lockedOrder(game) {
   await press('H');
   assert.match((await press('5')).site.instructions, /Roll-up door/);
   assert.deepEqual((await press('Escape')).site, before.site);
-  assert.equal((await press('F')).console.id, bench.id);
+  assert.equal((await press('I')).console.id, bench.id);
   let s = await inspect('5');
   // At 60 Hz even a newly started Basic Mechanics study takes at most 900 frames.
   for (let i = 0; i < 10 && !machine(s, bench.id).produced; i++) s = await game.step(90);

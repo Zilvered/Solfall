@@ -2,9 +2,11 @@
 use bevy::prelude::{ButtonInput, KeyCode, KeyCode::*};
 use serde::{
     Deserialize, Deserializer, Serialize, Serializer,
-    de::{Error, MapAccess, Visitor},
+    de::{Error, MapAccess, Visitor, value::StringDeserializer},
 };
 use std::{fmt, io};
+
+pub mod video;
 
 // One declaration keeps the menu order, input lookup and default keys aligned.
 macro_rules! actions {
@@ -24,7 +26,7 @@ actions! {
     Forward => KeyW, Left => KeyA, Backward => KeyS, Right => KeyD,
     Jump => Space, Sprint => ShiftLeft, Interact => KeyE, Inventory => Tab,
     Build => KeyB, Remove => KeyQ, Rotate => KeyF, Link => KeyX,
-    Journal => KeyJ, GatherGroup => KeyG, Scanner => KeyT, Eat => KeyC,
+    Journal => KeyJ, GatherGroup => KeyG, Scanner => KeyT,
     Recover => KeyR, Debug => F3, Smoothing => F4, TestPan => F5,
 }
 
@@ -123,11 +125,14 @@ pub struct Settings {
     pub toggle_sprint: bool,
     pub low_graphics: bool,
     pub vsync: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub graphics: Option<video::Video>,
     pub fullscreen: bool,
     pub width: u32,
     pub height: u32,
     pub ui_scale: f32,
     pub master_volume: f32,
+    pub footstep_volume: f32,
     pub music_volume: f32,
     pub machinery_volume: f32,
     pub voice_volume: f32,
@@ -145,11 +150,13 @@ impl Default for Settings {
             toggle_sprint: false,
             low_graphics: false,
             vsync: true,
+            graphics: None,
             fullscreen: false,
             width: 1280,
             height: 720,
             ui_scale: 1.,
             master_volume: 0.5,
+            footstep_volume: 0.2,
             music_volume: 0.,
             machinery_volume: 1.,
             voice_volume: 1.,
@@ -203,11 +210,17 @@ impl Settings {
         let defaults = Self::default();
         self.fov = bounded(self.fov, 50., 95., defaults.fov);
         self.sensitivity = bounded(self.sensitivity, 0.03, 0.40, defaults.sensitivity);
+        if let Some(graphics) = &mut self.graphics {
+            graphics.normalize();
+            self.vsync = graphics.vsync;
+            self.low_graphics = !graphics.hdr && graphics.aa == video::Aa::Off;
+        }
         self.width = self.width.clamp(800, 7680);
         self.height = self.height.clamp(500, 4320);
         self.ui_scale = bounded(self.ui_scale, 0.75, 2., defaults.ui_scale);
         for (value, fallback) in [
             (&mut self.master_volume, defaults.master_volume),
+            (&mut self.footstep_volume, defaults.footstep_volume),
             (&mut self.music_volume, defaults.music_volume),
             (&mut self.machinery_volume, defaults.machinery_volume),
             (&mut self.voice_volume, defaults.voice_volume),
@@ -266,21 +279,31 @@ fn load_bindings<'de, D: Deserializer<'de>>(
         fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
             let mut bindings = DEFAULT_KEYS;
             let mut seen = [false; Action::ALL.len()];
-            while let Some((action, label)) = map.next_entry::<Action, String>()? {
+            // Old settings can bind Eat to any key. Validate it with the other
+            // bindings, then omit it from the active controls and future saves.
+            let mut retired_key = None;
+            while let Some((name, label)) = map.next_entry::<String, String>()? {
+                let &(key, _) = MAPPABLE_KEYS
+                    .iter()
+                    .find(|(_, s)| *s == label)
+                    .ok_or_else(|| M::Error::custom(format!("unsupported key {label}")))?;
+                if name == "Eat" {
+                    if retired_key.replace(key).is_some() {
+                        return Err(M::Error::custom("duplicate action Eat"));
+                    }
+                    continue;
+                }
+                let action = Action::deserialize(StringDeserializer::<M::Error>::new(name))?;
                 let i = action as usize;
                 if seen[i] {
                     return Err(M::Error::custom(format!("duplicate action {action:?}")));
                 }
                 seen[i] = true;
-                let &(key, _) = MAPPABLE_KEYS
-                    .iter()
-                    .find(|(_, s)| *s == label)
-                    .ok_or_else(|| M::Error::custom(format!("unsupported key {label}")))?;
                 bindings[i] = key;
             }
             // Check the final assignment to allow valid swaps in a saved file.
             for (i, key) in bindings.iter().enumerate() {
-                if bindings[..i].contains(key) {
+                if bindings[..i].contains(key) || retired_key == Some(*key) {
                     return Err(M::Error::custom(format!(
                         "duplicate key {}",
                         key_label(*key)
@@ -372,6 +395,25 @@ mod tests {
     }
 
     #[test]
+    fn legacy_eat_binding_retires_without_moving_other_controls() {
+        let mut defaults = Settings::decode(br#"{"bindings":{"Eat":"C"}}"#).unwrap();
+        assert_eq!(defaults, Settings::default());
+        defaults.rebind(Interact, KeyC).unwrap();
+
+        let settings = Settings::decode(
+            br#"{"fov":81,"bindings":{"Eat":"R","Recover":"C","Debug":"F4","Smoothing":"F3"}}"#,
+        )
+        .unwrap();
+        assert_eq!(settings.fov, 81.);
+        assert_eq!(settings.key(Recover), KeyC);
+        assert_eq!(settings.key(Debug), F4);
+        assert_eq!(settings.key(Smoothing), F3);
+        let saved = settings.encode().unwrap();
+        assert!(!std::str::from_utf8(&saved).unwrap().contains("Eat"));
+        assert_eq!(Settings::decode(&saved).unwrap(), settings);
+    }
+
+    #[test]
     fn malformed_settings_cannot_take_over_controls() {
         for bad in [
             "{",
@@ -380,6 +422,9 @@ mod tests {
             r#"{"bindings":{"Jump":"Esc"}}"#,
             r#"{"bindings":{"Jump":"B"}}"#,
             r#"{"bindings":{"Jump":"U","Jump":"Y"}}"#,
+            r#"{"bindings":{"Eat":"Esc"}}"#,
+            r#"{"bindings":{"Eat":"C","Eat":"U"}}"#,
+            r#"{"bindings":{"Eat":"R"}}"#,
             r#"{"bindings":{"Wrong":"W"}}"#,
             r#"{"fov":null}"#,
             r#"{"vsync":false,"vsync":true}"#,
