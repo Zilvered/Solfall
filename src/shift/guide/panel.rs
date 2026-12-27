@@ -397,6 +397,7 @@ fn paint(guide: &Guide, choice: Choice, interaction: Interaction) -> (Color, Col
 fn destination_name(target: Destination) -> String {
     match target {
         Destination::Resource(item) => item.name().into(),
+        Destination::DroppedCopper => "Dropped copper".into(),
         Destination::Station(kind) => kind.name().into(),
         Destination::Unit(id) => format!("Station #{id}"),
     }

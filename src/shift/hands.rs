@@ -17,6 +17,10 @@ pub(super) struct Drop {
     position: [f32; 3],
 }
 
+pub(super) fn can_recover(feet: Vec3, pile: Vec3) -> bool {
+    feet.distance_squared(pile) < 2.5 * 2.5
+}
+
 impl Drop {
     pub(super) fn valid(&self) -> bool {
         let p = Vec3::from_array(self.position);
@@ -167,7 +171,7 @@ impl Field {
         let Some(index) = self
             .drops
             .iter()
-            .rposition(|d| feet.distance_squared(d.position.into()) < 2.5 * 2.5)
+            .rposition(|d| can_recover(feet, d.position.into()))
         else {
             return false;
         };

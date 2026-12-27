@@ -112,7 +112,10 @@ Run the [steam workshop playtest](#steam-workshop-playtest) and replace the exam
 $env:SOLFALL_CRUSHER_SAVE = "captures/mcp-EXAMPLE/saves/manual-1.sav"
 node tools/mcp/crusher.mjs
 node tools/mcp/crusher.mjs --full-output
+node tools/mcp/copper-receipt.mjs
 ~~~
+
+The copper receipt replay separates the two pieces, drops one under another pile, collects the first ingot, saves and reloads. Check the **1/2** message, the guide destination, recovery of both piles, the paused hearth and the research unlock. Reloading a second time should leave research unlocked without repeating the notice.
 
 The short replay loads one ore, checks a rejected recipe change during a batch, pauses, inspects the other tabs and collects two crushed copper exactly once. It also checks keyboard and pointer transfers, an invalid drop, Shift-click, a disconnected pipe and saving with a held stack. Repeat with `$env:SOLFALL_MCP_SMALL = "1"` to inspect the layout at 800×500. The longer check lets 64 crushed copper accumulate, verifies that no additional ore is spent while output is blocked, then collects and confirms the machine restarts.
 

@@ -59,6 +59,26 @@ pub struct Progress {
 }
 
 impl Progress {
+    /// The largest number collected from any one ore. Two unmatched
+    /// receipts from different runs still count as one.
+    pub fn paired_ingots(&self) -> u8 {
+        if self.copper_trial {
+            2
+        } else {
+            u8::from(!self.halves.is_empty())
+        }
+    }
+
+    /// Keep the serials private. A matching part can still be crushed
+    /// material or an ingot sitting in a tray.
+    pub fn other_half(&self, stock: &Inventory, item: Item) -> bool {
+        !self.halves.is_empty()
+            && stock.proofs().any(|(i, proof)| {
+                i == item
+                    && matches!(proof, inventory::Proof::Pair(id) if self.halves.contains(&id))
+            })
+    }
+
     pub fn researched(&self, s: Study) -> bool {
         self.studies.contains(&s)
     }

@@ -397,6 +397,9 @@ pub(super) fn objective(field: &Field) -> String {
         }
         return "The research bench takes samples".into();
     }
+    if f.progress.paired_ingots() == 1 {
+        return "1/2 collected   ·   J to find the other piece".into();
+    }
     if station(Crusher) {
         return "Crush ore, then smelt both halves".into();
     }
