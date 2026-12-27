@@ -6,7 +6,7 @@ use super::{Field, Gameplay, HZ, PICK_USES, Player, Session, pack::layout::Layou
 use crate::{
     building::{hits_player, overlaps},
     checkpoint::{self, Checkpoints, Event, Slot},
-    install::{Area, Installations},
+    install::{Area, Installations, LegacyRuns},
     motion::{Motion, RADIUS},
     plant::Plant,
     site::{Ghost, Site},
@@ -94,7 +94,7 @@ struct Snapshot {
     // The worker validates and reconstructs all claims. Transfer that exact
     // terrain to the game thread instead of rebuilding it during a frame.
     #[serde(skip)]
-    checked: OnceLock<Valley>,
+    checked: OnceLock<(Valley, LegacyRuns)>,
 }
 
 // An invalid display preference must not prevent loading a valid factory.
@@ -164,7 +164,7 @@ impl Snapshot {
         if pieces.occupies_player(feet) {
             return Err("Player intersects a building".into());
         }
-        self.works.validate(
+        let legacy = self.works.validate(
             &mut region,
             Area {
                 feet,
@@ -179,8 +179,9 @@ impl Snapshot {
         }
         self.site
             .validate(&self.works.factory, valley::height, |b| {
+                // works.validate already checked every station and run
+                // against these pieces, including older support layouts.
                 if crate::install::blocks_spawn(b)
-                    || self.works.blocked(b)
                     || super::construction::reserved_seam(&self.works, &region, b)
                 {
                     return true;
@@ -193,7 +194,7 @@ impl Snapshot {
                 nearby.iter().any(|&other| overlaps(b, other))
             })
             .map_err(|err| err.to_string())?;
-        let _ = self.checked.set(region);
+        let _ = self.checked.set((region, legacy));
         Ok(())
     }
 }
@@ -217,10 +218,11 @@ impl Live<'_> {
         report: &mut Report,
         files: &mut Files,
     ) -> Result<String, String> {
-        let region = snapshot
+        let (region, legacy) = snapshot
             .checked
             .into_inner()
             .ok_or("Save validation incomplete")?;
+        snapshot.works.legacy_runs = legacy;
         // Valley restoration also discards changes to retired food nodes.
         let notice = if snapshot.retired_goods || region.state() != &snapshot.harvest {
             "   ·   Food removed"

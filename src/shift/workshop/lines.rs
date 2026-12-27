@@ -26,7 +26,7 @@ impl Field {
             plant.preview_link(None);
             self.workshop.meter = default();
             self.workshop.connected = false;
-            self.note("Aim at a destination".into());
+            self.note("Aim at the receiving machine".into());
             return;
         };
         if keys.just_pressed(KeyX) {
@@ -35,7 +35,7 @@ impl Field {
             self.workshop.meter = default();
             self.workshop.connected = false;
             plant.preview_link(None);
-            self.note("Aim at a destination".into());
+            self.note("Aim at the receiving machine".into());
             self.revision += 1;
             return;
         }
@@ -88,6 +88,10 @@ impl Field {
                     .map(|(a, b)| (kind, a, b, quote.is_ok())),
             );
             match quote {
+                Ok((item, n)) if kind == LinkKind::Belt => format!(
+                    "Ready   ·   OUT #{from}  →  IN #{to}   ·   {n} of {} sections",
+                    f.inventory.get(item)
+                ),
                 Ok((item, n)) => format!(
                     "Ready  ·  {n} {}  ·  {} in pack",
                     item.name(),

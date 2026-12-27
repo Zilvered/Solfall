@@ -10,7 +10,7 @@ The long-term goal is to grow a riverside steam workshop into an industrial netw
 
 ## Powered Lines benchmark pilot
 
-The [published v1 pilot](https://github.com/Zilvered/Solfall/releases/tag/benchmark-v1) predates the utility index and the integrated graphics controls. Current builds label their reports `utility-routing-1`. Compare runs from the same build, scene, resolution and graphics settings.
+The [published v1 pilot](https://github.com/Zilvered/Solfall/releases/tag/benchmark-v1) predates the utility index and the integrated graphics controls. New local builds use route `powered-v2` and build `clearance-1`. The factory layout gives steam pipes and power cables clear lanes. Compare runs from the same route, build, scene, resolution and graphics settings.
 
 Extract the complete Windows ZIP and open **Solfall Benchmark.exe**. Choose Quick or Full and press Enter. The optional extreme stage adds a 5,000-machine test. Each scene fills the primary screen at the Windows desktop resolution. Stay in focus or press Escape to stop. The final scene shows **Benchmark completed** for three seconds before closing automatically. Review the newest Results folder and share only report.json if desired. See the [tester guide](tools/benchmark/Tester%20Guide.txt).
 
@@ -19,7 +19,7 @@ Build with PowerShell 7 in a fresh output directory. Keep these dedicated benchm
 ```powershell
 $env:CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/build"+[char]31+"--remap-path-prefix="+$HOME.Replace('\','/')+"=/build"
 cargo build --locked --release --features benchmark --bins
-./tools/benchmark/package.ps1 -ReleaseDir ./target/release -OutputDir './build/Solfall Powered Lines utility-routing-1'
+./tools/benchmark/package.ps1 -ReleaseDir ./target/release -OutputDir './build/Solfall Powered Lines clearance-1'
 ```
 
 Adjust ReleaseDir if CARGO_TARGET_DIR is set. Run the extracted launcher with `--hidden-test` for a six-stage diagnostic or `--quick` for one visible fullscreen stage. Hidden scores are unsuitable for comparisons. The JSON fields `engine_fps` and `low_1_fps` measure game-loop updates. Displayed FPS remains unmeasured.
@@ -116,6 +116,8 @@ Run tin in a second hearth while the copper smelts. Right-click a hearth and tak
 To build a row of tin hearths, select the tin recipe on one hearth. Aim at it and press T. Use Shift+E on each clear site and E for the last one. Each machine has its own supply, job progress and connections. Changing machine type drops the copied recipe. To retrofit a hearth, start with B. Choose the boiler or furnace card and aim at the hearth. A retrofit always closes the tool.
 
 To supply two steam machines, aim at the boiler and press X. Follow the arrows toward the first machine. The preview shows the price and stock or the reason a line cannot fit. Press Shift+E for the first branch, then aim at the second and press E. Each branch needs its own free inlet.
+
+Check the **OUT → IN** numbers before connecting a belt. Yellow arrows on the deck and both rails point toward the receiver, even when the belt is stopped. Pipes and cables need clearance from other lines, supports, terrain and machines. If a route is blocked, move an obstacle or reconnect from another position. You can still open an older workshop with crossing lines and recover them with Q.
 
 To check a line, press X at the source and keep aiming at the receiver. After ten seconds of simulation, belts show deliveries per minute and utilities show the percentage of steps with flow. The readout also shows pauses and blocked belt deliveries. Shift+Q recovers the parts and any cargo in transit while keeping the source selected for a new destination.
 

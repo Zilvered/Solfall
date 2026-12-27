@@ -193,6 +193,53 @@ fn routed_cargo_follows_a_bend_and_stops_at_a_blocked_receiver() {
 }
 
 #[test]
+fn service_fittings_stay_outside_rotated_casings_on_hills_and_tight_bays() {
+    use StationKind::*;
+    for (source, target, kind) in [
+        (Boiler, Wiremill, LinkKind::Steam),
+        (Intake, Boiler, LinkKind::Water),
+        (Turbine, Assembler, LinkKind::Power),
+    ] {
+        for turns in 0..4 {
+            for delta in [Vec3::X * 2., Vec3::new(2., 1., 2.), Vec3::new(-4., -1., 2.)] {
+                let a = Preview {
+                    kind: source,
+                    base: Vec3::ZERO,
+                    turns,
+                    valid: true,
+                };
+                let b = Preview {
+                    kind: target,
+                    base: delta,
+                    turns: (turns + 1) % 4,
+                    valid: true,
+                };
+                let (start, end) = endpoints(a, b, kind);
+                let dir = delta.with_y(0.).normalize();
+                assert!((end - start).dot(dir) > 0.);
+                let line = links::build(kind, &[start, end]);
+                for (station, outward) in [(a, dir), (b, -dir)] {
+                    let bounds = hitbox(station.kind, station.base, station.turns);
+                    let extent = (bounds.max - station.base).dot(outward.abs());
+                    for (triangle, _) in &line.frame.triangles {
+                        for point in *triangle {
+                            // The mounting foot is fastened to the plinth.
+                            let local = point - station.base;
+                            if local.y > 0.18 {
+                                assert!(
+                                    local.dot(outward) >= extent - 0.0001,
+                                    "{kind:?} {turns} {delta} {point}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn utility_risers_meet_the_plinth_and_live_flow_moves_the_needle() {
     use StationKind::*;
     let mut f = factory();
@@ -204,7 +251,7 @@ fn utility_risers_meet_the_plinth_and_live_flow_moves_the_needle() {
     let mut plant = Plant::default();
     plant.sync(&f);
     let (steam, _) = plant.endpoints(boiler, turbine, LinkKind::Steam).unwrap();
-    assert!(steam.x <= 0.713 && steam.x >= 0.64);
+    assert!(steam.x > size(Boiler).x * 0.5 && steam.x < 1.);
     let (a, b) = plant.endpoints(turbine, drill, LinkKind::Power).unwrap();
     let line = links::build(LinkKind::Power, &[a, b]);
     let base = plant.station(drill).unwrap().base;

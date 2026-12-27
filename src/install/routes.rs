@@ -11,6 +11,7 @@ pub(super) struct Run {
     pub(super) a: Vec3,
     pub(super) b: Vec3,
     rise: f32,
+    legacy: bool,
 }
 
 impl Run {
@@ -38,6 +39,37 @@ impl Run {
         // Use the same sampled boxes here and in check_run. A wall that just
         // misses a diagonal line must not invalidate a previously playable save.
         overlap(self.envelope(), b) && self.near(b).any(|part| overlap(part, b))
+    }
+
+    // Compare only the portion inside the other run's envelope. Test posts
+    // as well as spans, in either construction order, even for shared ports.
+    fn crosses(self, other: Run) -> bool {
+        let bounds = other.envelope();
+        overlap(self.envelope(), bounds)
+            && (self.near(bounds).any(|part| other.obstructs(part))
+                || (self.belt() && self.terminals().any(|p| other.obstructs(p)))
+                || (other.belt() && other.terminals().any(|p| self.obstructs(p))))
+    }
+
+    fn terminals(self) -> impl Iterator<Item = Block> {
+        let radius = if self.belt() { 0.112 } else { 0.10 };
+        [self.a, self.b].into_iter().map(move |p| Block {
+            min: p - Vec3::new(radius, self.rise - EPS, radius),
+            max: p + Vec3::new(radius, 0., radius),
+        })
+    }
+
+    fn clear_of_ground(self) -> bool {
+        let delta = self.b - self.a;
+        let count = (delta.xz().length() / 0.2).ceil().max(1.) as u32;
+        let radius = self.radius().y;
+        let side = Vec3::Y.cross(delta).normalize_or_zero() * radius;
+        (0..=count).all(|i| {
+            let point = self.a.lerp(self.b, i as f32 / count as f32);
+            [point, point + side, point - side]
+                .into_iter()
+                .all(|p| valley::height(p.x, p.z) <= point.y - radius)
+        })
     }
 
     fn posts(self, lo: f32, hi: f32) -> impl Iterator<Item = Block> {
@@ -84,6 +116,10 @@ impl Run {
                 }
             })
             .chain(self.posts(lo, hi))
+            .chain(
+                self.terminals()
+                    .filter(move |_| !self.belt() && !self.legacy),
+            )
     }
 
     pub(super) fn belt(&self) -> bool {
@@ -93,6 +129,10 @@ impl Run {
 
 impl Installations {
     fn run(&self, from: Id, to: Id, kind: LinkKind) -> Option<Run> {
+        self.span(from, to, kind, false)
+    }
+
+    fn span(&self, from: Id, to: Id, kind: LinkKind, legacy: bool) -> Option<Run> {
         let view = |id| {
             let (base, turns) = self.pose(id)?;
             Some(Preview {
@@ -107,8 +147,9 @@ impl Installations {
         if source.base.xz() == target.base.xz() {
             return None;
         }
-        let (a, b) = plant::endpoints(source, target, kind);
+        let (a, b) = plant::sockets(source, target, kind, legacy || kind == LinkKind::Belt);
         Some(Run {
+            legacy,
             from,
             to,
             kind,
@@ -134,16 +175,42 @@ impl Installations {
             .links
             .iter()
             .filter_map(|l| self.run(l.from, l.to, l.kind))
+            .chain(
+                self.legacy_runs
+                    .iter()
+                    .filter_map(|&(from, to, kind)| self.span(from, to, kind, true)),
+            )
     }
 
-    pub(super) fn check_run(
+    /// True only when this line needs the old envelope to remain clear.
+    pub(super) fn check_saved_run(
         &self,
         valley: &Valley,
         area: Area,
         from: Id,
         to: Id,
         kind: LinkKind,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
+        let r = self
+            .run(from, to, kind)
+            .ok_or("Connect two different horizontal bays")?;
+        self.check_run(valley, area, r)
+            .map(|_| false)
+            .or_else(|reason| {
+                if r.belt() {
+                    return Err(reason);
+                }
+                // A railing under an old high pipe, for example, may now be
+                // where the external riser sits. Still check the whole old run.
+                let old = self.span(from, to, kind, true).ok_or("Missing route")?;
+                self.check_run(valley, area, old)
+                    .map(|_| true)
+                    .map_err(|_| reason)
+            })
+    }
+
+    fn check_run(&self, valley: &Valley, area: Area, r: Run) -> Result<(), String> {
+        let Run { from, to, kind, .. } = r;
         // Splitters and mergers may share a terminal but a second belt
         // cannot run backward down the same physical deck.
         if kind == LinkKind::Belt
@@ -155,9 +222,6 @@ impl Installations {
         {
             return Err("A belt already occupies this span".into());
         }
-        let r = self
-            .run(from, to, kind)
-            .ok_or("Connect two different horizontal bays")?;
         for &id in self.factory.stations.keys() {
             if id != from && id != to && self.bounds(id).is_some_and(|b| r.obstructs(b)) {
                 return Err("A station blocks this route".into());
@@ -229,7 +293,24 @@ impl Installations {
         if !self.reachable(area.feet, to) {
             return Err("Move closer to the destination".into());
         }
-        self.check_run(valley, area, from, to, kind)?;
+        let run = self
+            .run(from, to, kind)
+            .ok_or("Connect two different horizontal bays")?;
+        self.check_run(valley, area, run)?;
+        // Enforce new utility clearance at placement, not on restore. Older
+        // workshops could cross lines and must still open for rerouting.
+        // Belt-to-belt rules (including junctions) live in check_run.
+        if !run.belt() && !run.clear_of_ground() {
+            return Err("Terrain blocks this route".into());
+        }
+        for other in self.runs() {
+            if !(run.belt() && other.belt()) && run.crosses(other) {
+                return Err(format!(
+                    "{} blocks this route · Change the path",
+                    other.kind.name()
+                ));
+            }
+        }
         let have = self.factory.inventory.get(item);
         if have < n {
             return Err(format!("Need {} more {}", n - have, item.name()));
@@ -270,6 +351,8 @@ impl Installations {
         if !self.reachable(feet, from) && !self.reachable(feet, to) {
             return Err("Move closer to either station".into());
         }
-        self.factory.disconnect(from, to, kind)
+        self.factory.disconnect(from, to, kind)?;
+        self.legacy_runs.remove(&(from, to, kind));
+        Ok(())
     }
 }

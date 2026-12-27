@@ -12,6 +12,8 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+#[cfg(feature = "benchmark")]
+pub(crate) use geography::GRID;
 pub use geography::{LIMIT, SPAWN, WATER_Y, height, in_bounds, water};
 #[cfg(feature = "dev-mcp")]
 pub(crate) use render::VegetationStats;
