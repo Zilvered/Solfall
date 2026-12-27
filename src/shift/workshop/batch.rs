@@ -25,6 +25,14 @@ impl Field {
         let (r, target) = recipe
             .and_then(|r| batch_target(f, s, r).map(|n| (r, n)))
             .ok_or("No workshop batch for this recipe")?;
+        // A stopped machine needs attention even when the line already has
+        // enough material. Never suggest bulk loading to resolve a fault.
+        if s.kind != Kind::Workbench && s.paused {
+            return Err("P · Resume before loading a workshop batch".into());
+        }
+        if s.blocked_vent {
+            return Err(f.status(s.id));
+        }
         if target == 0
             && r == Recipe::CrushedCopper
             && let Some(other) = f.stations.values().find(|m| {
@@ -55,12 +63,6 @@ impl Field {
                 mixes,
                 hint: format!("G   Mix {} for steam", mixes * r.output().1),
             });
-        }
-        if s.paused {
-            return Err("P · Resume before loading a workshop batch".into());
-        }
-        if s.blocked_vent {
-            return Err(f.status(s.id));
         }
         // All supported machine recipes take one non-fuel ingredient per run.
         let item = r.inputs()[0].0;
