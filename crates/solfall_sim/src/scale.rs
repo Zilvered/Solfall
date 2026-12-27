@@ -13,14 +13,18 @@ enum Scene {
     Blocked,
     Restart,
     Cut,
+    Idle,
+    Wake,
 }
 
-const SCENES: [Scene; 5] = [
+const SCENES: [Scene; 7] = [
     Scene::Busy,
     Scene::Starved,
     Scene::Blocked,
     Scene::Restart,
     Scene::Cut,
+    Scene::Idle,
+    Scene::Wake,
 ];
 
 fn workshop(crushers: u32, scene: Scene) -> Factory {
@@ -38,16 +42,22 @@ fn workshop(crushers: u32, scene: Scene) -> Factory {
     let boiler = f.place(Boiler, Tile::default()).unwrap();
     f.connect(pump, boiler, LinkKind::Water).unwrap();
     f.insert(boiler, Item::Coal, 1).unwrap();
-    for _ in 0..WARMUP {
+    // A hot tank is still half empty on the last warmup tick. Only a
+    // full tank with no jobs permits both boiler and intake to rest.
+    let fill = matches!(scene, Scene::Idle | Scene::Wake);
+    for _ in 0..if fill { 2 * WARMUP } else { WARMUP } {
         f.tick();
     }
     assert!(f.stations[&boiler].hot());
+    if fill {
+        assert_eq!(f.stations[&boiler].water, 4 * LITRE);
+    }
     for z in [-1, 1] {
         let mill = f.place(Crusher, Tile::new(0, 0, z)).unwrap();
         let bin = f.place(Crate, Tile::new(1, 0, z)).unwrap();
         f.connect(boiler, mill, LinkKind::Steam).unwrap();
         f.connect(mill, bin, LinkKind::Belt).unwrap();
-        if scene != Scene::Starved {
+        if !fill && scene != Scene::Starved {
             f.insert(mill, Item::RawCopper, 8).unwrap();
         }
         if matches!(scene, Scene::Blocked | Scene::Restart) {
@@ -89,6 +99,18 @@ fn workshop(crushers: u32, scene: Scene) -> Factory {
 
 fn edit(f: &mut Factory, scene: Scene, elapsed: u64) {
     match (scene, elapsed) {
+        (Scene::Wake, STOP) => {
+            let mills: Vec<_> = f
+                .stations
+                .values()
+                .filter(|s| s.kind == StationKind::Crusher)
+                .map(|s| s.id)
+                .collect();
+            f.inventory.add(Item::RawCopper, 8 * mills.len() as u32);
+            for id in mills {
+                f.insert(id, Item::RawCopper, 8).unwrap();
+            }
+        }
         (Scene::Restart, STOP) => {
             let full: Vec<_> = f
                 .stations
@@ -134,9 +156,17 @@ fn check(f: &Factory, n: u32, scene: Scene) -> serde_json::Value {
     let n = u64::from(n);
     let (active, interrupted) = match scene {
         Scene::Busy => (n, 0),
-        Scene::Starved | Scene::Blocked => (0, 0),
-        Scene::Restart => (n, n),
+        Scene::Starved | Scene::Blocked | Scene::Idle => (0, 0),
+        Scene::Restart | Scene::Wake => (n, n),
         Scene::Cut => (n, 2),
+    };
+    let warmup = u64::from(WARMUP);
+    // Refilling precedes consumption. The first job on a full tank uses
+    // stored water, and pumping starts a step later.
+    let (start, pumped) = match scene {
+        Scene::Idle => (2 * warmup, 0),
+        Scene::Wake => (2 * warmup, STEPS - STOP - 1),
+        _ => (warmup, STEPS),
     };
     let mut working = 0;
     let mut work = 0;
@@ -158,14 +188,18 @@ fn check(f: &Factory, n: u32, scene: Scene) -> serde_json::Value {
                 };
                 assert_eq!(s.output.get(Item::CrushedCopper), tray);
                 assert_eq!(s.produced, if active == 0 { 0 } else { 4 });
-                let ore = if scene == Scene::Starved { 0 } else { 8 };
+                let ore = if matches!(scene, Scene::Starved | Scene::Idle) {
+                    0
+                } else {
+                    8
+                };
                 assert_eq!(
                     u64::from(s.input.get(Item::RawCopper)) + s.produced / 2,
                     ore
                 );
             }
             StationKind::Boiler => {
-                assert_eq!(u64::from(s.water) + s.steam_used, 10 * f.ticks);
+                assert_eq!(u64::from(s.water) + s.steam_used, 10 * (start + pumped));
                 assert_eq!(
                     u64::from(s.fuel) + s.steam_used,
                     u64::from(COAL - 5 * WARMUP)
@@ -178,7 +212,7 @@ fn check(f: &Factory, n: u32, scene: Scene) -> serde_json::Value {
     let mut in_flight = 0;
     for l in &f.links {
         match l.kind {
-            LinkKind::Water => assert_eq!(l.transfers, f.ticks),
+            LinkKind::Water => assert_eq!(l.transfers, start + pumped),
             LinkKind::Steam => {
                 let paid = f.stations[&l.to].steps_running;
                 // Reconnecting starts the link meter over, not the job.
@@ -199,7 +233,7 @@ fn check(f: &Factory, n: u32, scene: Scene) -> serde_json::Value {
             LinkKind::Power => unreachable!(),
         }
     }
-    assert_eq!(f.ticks, u64::from(WARMUP) + STEPS);
+    assert_eq!(f.ticks, start + STEPS);
     assert_eq!(working, active);
     assert_eq!(work, active * STEPS - interrupted * STOP);
     assert_eq!(in_flight as u64, active - interrupted);
@@ -211,10 +245,10 @@ fn check(f: &Factory, n: u32, scene: Scene) -> serde_json::Value {
         };
     assert_eq!(delivered, 2 * active);
 
-    // Every intake and boiler worked through warmup before measurement.
+    // The intake may run beyond boiler warmup to fill the tank.
     let station_steps =
-        f.stations.values().map(|s| s.steps_running).sum::<u64>() - n * u64::from(WARMUP);
-    assert_eq!(station_steps, n / 2 * STEPS + work + work / 2 + delivered);
+        f.stations.values().map(|s| s.steps_running).sum::<u64>() - n / 2 * (start + warmup);
+    assert_eq!(station_steps, n / 2 * pumped + work + work / 2 + delivered);
     serde_json::json!({
         "scene": format!("{scene:?}"), "steps": STEPS, "stations": f.stations.len(),
         "links": f.links.len(), "crushers": n, "working_crushers": working,
@@ -246,8 +280,8 @@ fn steps_survive_mid_cycle_reload() {
             let elapsed = t + 1;
             let paid = match scene {
                 Scene::Busy => elapsed,
-                Scene::Starved | Scene::Blocked => 0,
-                Scene::Restart => elapsed.saturating_sub(STOP),
+                Scene::Starved | Scene::Blocked | Scene::Idle => 0,
+                Scene::Restart | Scene::Wake => elapsed.saturating_sub(STOP),
                 Scene::Cut => elapsed - elapsed.saturating_sub(120).min(STOP),
             };
             assert_eq!(f.stations[&mill].steps_running, paid);
@@ -259,7 +293,7 @@ fn steps_survive_mid_cycle_reload() {
                     u32::from(paid >= 290)
                 );
             }
-            if matches!(elapsed, 140 | 285 | 325) {
+            if matches!(elapsed, STOP | 140 | 285 | 325) {
                 f = serde_json::from_slice(&serde_json::to_vec(&f).unwrap()).unwrap();
                 f.validate().unwrap();
             }
@@ -315,6 +349,9 @@ fn measure_steps(lookup: &str, tick: impl Fn(&mut Factory)) {
         }
         let mut report = check(&f, n, scene);
         report["lookup"] = lookup.into();
+        if matches!(scene, Scene::Restart | Scene::Wake) {
+            report["wake_ns"] = (samples[STOP as usize].as_nanos() as u64).into();
+        }
         samples.sort_unstable();
         let total: Duration = samples.iter().sum();
         report["steps_per_second"] = (STEPS as f64 / total.as_secs_f64()).into();
@@ -326,6 +363,6 @@ fn measure_steps(lookup: &str, tick: impl Fn(&mut Factory)) {
     }
     assert!(
         ran,
-        "SOLFALL_SCENE must be busy, starved, blocked, restart, cut or all"
+        "SOLFALL_SCENE must be busy, starved, blocked, restart, cut, idle, wake or all"
     );
 }
