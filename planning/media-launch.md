@@ -1,10 +1,12 @@
 # Last Light Industries · First Shift media plan
 
+**Hold all posts until the playtest is ready.** Keep videos local. Do not upload, schedule or publish them. Start the calendar only after the owner confirms readiness and approves posting.
+
 **Proposal for TikTok and YouTube Shorts.** Start with two short videos a week, edited once for both channels. Spend $0 during the first month. Find out which workshop decisions make factory players want to see the next build.
 
 ## Set up the profiles
 
-Use the [working title](README.md#project-identity) as the display name when available. Keep the existing TikTok handle. Check the [YouTube channel list](https://www.youtube.com/channel_switcher) under the project account before creating a channel. Match the TikTok handle where possible. Verify both public URLs before cross-linking.
+The [TikTok](https://www.tiktok.com/@playlastlight4) and [YouTube](https://www.youtube.com/@PlayLastLight4) profiles share a handle. Use the [working title](README.md#project-identity) as the display name when available.
 
 Use the orange square avatar on both profiles. On YouTube, preview the orange banner with the tagline inside the mobile crop. Check the avatar in a circle and both profiles on a phone. Keep sign-in details and recovery information private.
 
@@ -55,7 +57,7 @@ Record each post's platform, date, opening line, length, views, average watch ti
 
 | Milestone | Ask the viewer to do one thing | Evidence needed first |
 | --- | --- | --- |
-| Internal prototype | Follow the next build | The feature works on camera |
+| Playtest ready | Follow the next build | Owner clearance and footage verified against the playtest |
 | [Public benchmark](README.md#next-milestone-after-the-ui-and-inventory-overhaul) | Test the factory on their Windows PC | Verified public download and result instructions |
 | Live Steam page | Wishlist the game | [Branding check](early-access.md#branding-checkpoint) and tested public store link |
 | Playable demo | Try doubling copper | Public demo verified from a clean install |
