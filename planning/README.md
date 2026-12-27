@@ -50,6 +50,8 @@ The [First Shift replay](../tools/mcp/README.md#first-shift-progression) now run
 
 ### Phase 1 playtest
 
+Try the [workshop batch](../README.md#first-workshop) with 13 copper ore, 4 tin ore, 3 iron ore and 6 coal. Run two hearths together, retrofit one and check that the other can smelt the crushed pair. Compare the displayed cost with the actual transfer after locking a stack or pausing a machine.
+
 The [opening route](../README.md#field-guide) now follows missing materials, tool selection, placement and ingot collection. Test the first 30 minutes with a new player. Can they recover from spending the last wood, using the wrong tool, choosing the wrong recipe or pausing the hearth? Check whether they can explain how one ore becomes two ingots after crushing. Keep time to first copper and points of confusion separate from scripted replay results.
 
 ## Primitive Industry opening

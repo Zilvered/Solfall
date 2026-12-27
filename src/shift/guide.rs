@@ -5,6 +5,7 @@ mod navigation;
 mod order;
 mod panel;
 mod steps;
+pub(super) use steps::batch_target;
 #[cfg(test)]
 mod tests;
 

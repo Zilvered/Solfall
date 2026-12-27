@@ -1,7 +1,7 @@
 use super::*;
 use StationKind::*;
 const GONE: &str = "Station no longer exists";
-pub(super) const FUELS: [Item; 3] = [Item::Coal, Item::Charcoal, Item::Wood];
+pub const FUELS: [Item; 3] = [Item::Coal, Item::Charcoal, Item::Wood];
 pub(super) const TRIAL: &str = "Collect both ingots from one crushed ore";
 impl Recipe {
     fn uses(self, item: Item) -> bool {

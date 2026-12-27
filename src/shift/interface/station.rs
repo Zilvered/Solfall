@@ -5,6 +5,7 @@ use solfall_sim::{Factory, Inventory, Station, StationKind as Kind, StationState
 #[derive(Component)]
 pub(in crate::shift) enum Part {
     Card,
+    Panel,
     Rate,
     Fill,
     Load,
@@ -22,6 +23,7 @@ pub(in crate::shift) enum Caption {
     Input,
     Output,
     Switch,
+    Batch,
 }
 
 fn target(f: &Field) -> Option<&Station> {
@@ -54,6 +56,7 @@ pub(super) fn spawn(parent: &mut ChildSpawnerCommands, fonts: &Fonts) {
         ))
         .with_children(|row| {
             row.spawn((
+                Part::Panel,
                 Node {
                     width: Px(790.),
                     height: Px(155.),
@@ -76,6 +79,7 @@ pub(super) fn spawn(parent: &mut ChildSpawnerCommands, fonts: &Fonts) {
                     (Caption::Progress, end(at(701., 41., 68., 32.)), 22.),
                     (Caption::Input, at(17., 73., 370., 28.), 19.),
                     (Caption::Output, end(at(390., 73., 379., 28.)), 19.),
+                    (Caption::Batch, at(17., 146., 752., 28.), 19.),
                 ] {
                     p.spawn(node)
                         .with_child((caption, fonts.label("", size, true, CREAM)));
@@ -228,10 +232,18 @@ pub(in crate::shift) fn refresh(
     *last = Some(f.revision);
     let station = target(&f);
     let rate = station.and_then(rated);
+    let batch = station.and_then(|s| f.batch_hint(s));
     for (part, mut node) in &mut parts {
         let show = match (part, station) {
             (Part::Card, _) => station.is_some(),
             (_, None) => continue,
+            (Part::Panel, _) => {
+                let height = Px(if batch.is_some() { 182. } else { 155. });
+                if node.height != height {
+                    node.height = height;
+                }
+                continue;
+            }
             (Part::Fill, Some(s)) => {
                 let width = Percent(s.fraction() * 100.);
                 if node.width != width {
@@ -278,6 +290,7 @@ pub(in crate::shift) fn refresh(
                 if s.output.is_empty() { MUTED } else { TEAL },
             ),
             Caption::Switch => (if s.paused { "Resume" } else { "Pause" }.into(), CREAM),
+            Caption::Batch => (batch.clone().unwrap_or_default(), GOLD),
         };
         if text.0 != value {
             text.0 = value;

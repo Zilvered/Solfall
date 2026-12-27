@@ -334,3 +334,129 @@ fn crusher_rechecks_reach_before_a_transfer() {
     assert_eq!(field.works, before);
     assert!(field.pack.request.is_none());
 }
+
+fn opening_batch(stock: &[(Item, u32)]) -> (Field, Id, Id, Id) {
+    let mut field = Field::default();
+    let f = &mut field.works.factory;
+    f.inventory.add(Item::Stone, 16);
+    f.inventory.add(Item::Wood, 4);
+    let bench = f.place(Kind::Workbench, Tile::default()).unwrap();
+    let a = f.place(Kind::Hearth, Tile::new(1, 0, 0)).unwrap();
+    let b = f.place(Kind::Hearth, Tile::new(-1, 0, 0)).unwrap();
+    for &(i, n) in stock {
+        f.inventory.add(i, n);
+    }
+    field.pack.layout.reconcile(&f.inventory);
+    (field, bench, a, b)
+}
+
+#[test]
+fn workshop_batch_accounts_for_both_hearths_heat_and_uncollected_output() {
+    use Item::*;
+    let (mut field, _, a, b) =
+        opening_batch(&[(RawCopper, 13), (Coal, 6), (RawTin, 4), (RawIron, 3)]);
+    let g = input(KeyCode::KeyG);
+    let original = field.works.factory.clone();
+    let hint = field.batch_hint(&original.stations[&a]).unwrap();
+    assert!(
+        hint.contains("12 Copper ore") && hint.contains("2 Coal") && hint.contains("1 ore left")
+    );
+    assert_eq!(original, field.works.factory);
+    field.operate(a, &g).unwrap();
+    let f = &mut field.works.factory;
+    assert_eq!(f.inventory.get(RawCopper), 1);
+    assert_eq!(f.inventory.get(Coal), 4);
+    for _ in 0..HZ * 7 {
+        f.tick()
+    }
+    let after = f.clone();
+    assert!(field.operate(a, &g).is_err());
+    assert!(field.operate(b, &g).is_err());
+    assert_eq!(field.works.factory, after);
+    field.works.factory.select(b, Recipe::Tin).unwrap();
+    field.operate(b, &g).unwrap();
+    let f = &mut field.works.factory;
+    for _ in 0..HZ * 20 {
+        f.tick()
+    }
+    assert_eq!(f.stations[&b].smelts_left(), 4);
+    f.select(b, Recipe::Iron).unwrap();
+    field.operate(b, &g).unwrap();
+    let f = &field.works.factory;
+    assert_eq!(f.inventory.get(Coal), 3);
+    assert_eq!(f.stations[&b].input.get(RawIron), 3);
+}
+
+#[test]
+fn batch_skips_locked_fuel_and_recovers_an_unfueled_load_without_extra_ore() {
+    use Item::*;
+    let (mut field, _, id, _) =
+        opening_batch(&[(RawCopper, 13), (Coal, 2), (Charcoal, 1), (Wood, 1)]);
+    let slot = field.pack.layout.find(Coal).unwrap();
+    field.pack.layout.toggle_lock(slot);
+    let g = input(KeyCode::KeyG);
+    field.operate(id, &g).unwrap();
+    let f = &mut field.works.factory;
+    assert_eq!(f.stations[&id].input.get(RawCopper), 6);
+    assert_eq!(f.inventory.get(Coal), 2);
+    assert_eq!(field.pack.layout.count(slot), 2);
+    for _ in 0..HZ * 30 {
+        f.tick()
+    }
+    f.insert(id, RawCopper, 6).unwrap();
+    field.pack.layout.reconcile(&f.inventory);
+    let before = f.clone();
+    assert!(field.operate(id, &g).unwrap_err().contains("fuel"));
+    assert_eq!(field.works.factory, before);
+    field.pack.layout.toggle_lock(slot);
+    field.operate(id, &g).unwrap();
+    assert_eq!(field.works.factory.inventory.get(RawCopper), 1);
+    assert_eq!(field.works.factory.inventory.get(Coal), 1);
+}
+
+#[test]
+fn mixing_and_casting_stop_at_four_batches_with_extra_stock() {
+    use Item::*;
+    let (mut field, bench, hearth, _) = opening_batch(&[(Copper, 15), (Tin, 5), (Coal, 2)]);
+    field.workshop.bench = Kind::Workbench
+        .recipes()
+        .iter()
+        .position(|&r| r == Recipe::BronzeBlend)
+        .unwrap();
+    let g = input(KeyCode::KeyG);
+    field.operate(bench, &g).unwrap();
+    let f = &mut field.works.factory;
+    assert_eq!(f.inventory.get(BronzeBlend), 16);
+    assert_eq!(f.inventory.get(Copper), 3);
+    assert_eq!(f.inventory.get(Tin), 1);
+    f.select(hearth, Recipe::Bronze).unwrap();
+    field.pack.layout.reconcile(&f.inventory);
+    assert!(field.operate(bench, &g).is_err());
+    field.operate(hearth, &g).unwrap();
+    assert_eq!(
+        field.works.factory.stations[&hearth].input.get(BronzeBlend),
+        16
+    );
+    assert!(field.operate(bench, &g).is_err());
+}
+
+#[test]
+fn batch_never_switches_recipe_or_loads_a_stopped_hearth_and_bulk_still_works() {
+    use Item::*;
+    let (mut field, _, a, _) = opening_batch(&[(RawCopper, 20), (Coal, 9), (Wood, 5)]);
+    let g = input(KeyCode::KeyG);
+    field.works.factory.select(a, Recipe::Tin).unwrap();
+    let before = field.works.factory.clone();
+    assert!(field.operate(a, &g).unwrap_err().contains("Tin ore"));
+    assert_eq!(field.works.factory, before);
+    field.works.factory.select(a, Recipe::Copper).unwrap();
+    field.works.factory.set_paused(a, true).unwrap();
+    let before = field.works.factory.clone();
+    assert!(field.operate(a, &g).unwrap_err().contains("Resume"));
+    assert_eq!(field.works.factory, before);
+    field.works.factory.set_paused(a, false).unwrap();
+    field.operate(a, &input(KeyCode::KeyC)).unwrap();
+    let machine = &field.works.factory.stations[&a];
+    assert_eq!(machine.input.get(RawCopper), 20);
+    assert_eq!(machine.input.get(Coal), 8);
+}

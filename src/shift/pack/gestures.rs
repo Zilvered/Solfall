@@ -143,7 +143,7 @@ impl Pack {
         }
     }
 
-    pub(super) fn unlocked_count(&self, item: Item) -> u32 {
+    pub(in crate::shift) fn unlocked_count(&self, item: Item) -> u32 {
         (0..self.layout.pages() * super::PAGE_SIZE)
             .chain(BAR..=OFF)
             .filter(|&i| !self.layout.locked(i) && self.layout.stock(i) == Some(item))
