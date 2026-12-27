@@ -28,7 +28,7 @@ Include [Advanced Graphics](../design/09-technology.md#advanced-graphics) in thi
 
 ## Immediate milestone
 
-The optional [field guide](../README.md#field-guide) follows live supplies and nearby resources from the first hand tool through steam crushing. A tracked destination adds a heading and distance to the valley HUD.
+The optional [field guide](../README.md#field-guide) follows live supplies and nearby resources from the first hand tool through steam crushing. Its Industry chapter unlocks after double copper and tracks research, the first electric plate, factory checks and accepted coil deliveries. A tracked destination adds a heading and distance to the valley HUD.
 
 [The Workshop Yard](prototype-0.0.1.md) remains the movement and rendering test scene. The [river valley](../README.md#run-the-game) has three resource layouts, an empty starting pack, hand tools and a working [first workshop](../README.md#first-workshop). Use [local saves](../README.md#saving-a-shift) to continue. The live opening test reaches steam crushing and research. The [electric plate replay](../tools/mcp/README.md#first-shift-progression) continues from a workshop with 32 steel. [Workshop construction](../README.md#build-a-workshop) includes walkable decks, stairs, doors and support checks. Live tests cover dismantling, refunds and restoring a raised machine beside a stair. The full six-coil order still needs a complete in-game playthrough.
 

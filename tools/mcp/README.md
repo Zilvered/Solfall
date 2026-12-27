@@ -44,6 +44,10 @@ Run `node tools/mcp/guide.mjs` to start with an empty pack, follow the field gui
 
 Add `--small` to assert 800×500 PNG dimensions or `--default-graphics` to check the normal rendering preset. The small-window option sets `SOLFALL_MCP_SMALL=1` for the development client only.
 
+Run `node tools/mcp/industry-guide.mjs <electric.sav> --small` with the plate checkpoint from [First Shift progression](#first-shift-progression). The guide opens on Material Handling. Check the costs, the workbench pin and the return to the Workshop chapter in `industry-guide.json` and its screenshots. Omit `--small` for the standard window.
+
+For the remaining checks, [the coil-order replay](https://github.com/Zilvered/Solfall/pull/55) provides three more checkpoints. Append the paths to `automation.sav`, `five.sav` and `complete.sav` in that order after `electric.sav`. You can stop after any checkpoint. With all four, the test also verifies the factory checks, the sixth delivery while reading the guide and the completed order after loading. Use the original checkpoint names.
+
 Inspect captures for clipped text, overlap and compass visibility. The `guide.visible` flag means the compass is eligible to draw. The renderer hides it during F3 diagnostics or if both positions would cover machine status plates.
 
 Run `node tools/mcp/copy.mjs` to gather one stone batch, rotate a hearth and set it to tin. The test copies the paused machine, checks a blocked attempt, places two paid copies with different orientations and reloads the row while a preview is open. Compare `copy.json` and its two screenshots.

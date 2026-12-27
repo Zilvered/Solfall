@@ -24,9 +24,11 @@ The default is `--valley=0`. Use 1 or 2 for different ore locations on the same 
 
 ### Field guide
 
-Press **J** while exploring to open the field guide. It starts on a suggested next step, from making a stone pick to smelting two copper ingots from one ore. Check the live supply counts and missing ingredients before leaving the workshop. Machines keep running while you read.
+Press **J** while exploring to open the field guide. The Workshop chapter starts with a stone pick and leads to two copper ingots from one ore. Check the live supply counts and missing ingredients before leaving the workshop. Machines keep running while you read.
 
-Use **↑ / ↓** to select a step and **← / →** to cycle through its destinations. **Home** returns to the suggested step. Press **Enter** to track the displayed destination and return to the valley. You can also click the rows and controls.
+After you double copper, **J** opens the Industry chapter. It follows the seven studies, your first electrically pressed plate, the factory checks and the six-coil order. A plate made by hand or a coil sitting in your pack won’t count. Use **Page Up** for Workshop and **Page Down** for Industry.
+
+Use **↑ / ↓** to select a step and **← / →** to cycle through its destinations. **Home** returns to the suggested step in the latest chapter. Press **Enter** to track the displayed destination and return to the valley. You can also click the rows and controls.
 
 Follow the heading and distance, then aim at the object for its controls. The compass points straight toward the target, so walk around obstacles. Open the guide and press **Backspace** to clear tracking. **J** or **Escape** closes the guide. Before opening it, close other panels and press **Escape** to put away any active B, H or X tool. Save shortcuts close the guide. Loading a save clears the pin.
 
