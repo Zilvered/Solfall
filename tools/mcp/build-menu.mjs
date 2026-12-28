@@ -30,6 +30,9 @@ await withGame(async game => {
   if (start.smooth) await press('F4');
   await aim(1.72, 0.16, -3.3);
   await take('Wood', 4, 'C');
+  await press('Tab');
+  assert.deepEqual((await press('L')).field.pack.slots, [[0, 'Wood', true]]);
+  await press('Escape');
   await aim(-4, 0, 0);
   const open = await press('B');
   assert.ok(shop(open).buildMenu && !open.pack && !open.field.hud.visible);
@@ -44,6 +47,16 @@ await withGame(async game => {
   assert.equal(bar(both)[9].build, 'Hearth');
   assert.deepEqual(both.field.items, open.field.items);
   await capture();
+  // Browsing must never commit a pending assignment. Repeating the same
+  // assignment keeps the shortcut until the player explicitly clears it.
+  await tap(slot(8));
+  const browsing = await press('Next');
+  assert.ok(shop(browsing).buildMenu);
+  assert.equal(bar(browsing)[8].build, 'Workbench');
+  assert.equal(bar(await tap(card(0)))[8].build, 'Workbench');
+  assert.equal(bar(await tap(card(1), { keys: ['Shift', '0'] }))[9].build, 'Hearth');
+  assert.equal(bar(await tap(card(1), { keys: ['Ctrl', '0'] }))[9], null);
+  await tap(card(1), { keys: ['Shift', '0'] });
   const metal = await tap(at(634, 41));
   assert.ok(shop(metal).buildMenu);
   await tap(card(3), { keys: ['Shift', '7'] });
@@ -76,6 +89,15 @@ await withGame(async game => {
   assert.equal(shop(preview).building, 'Workbench');
   assert.equal(shop(preview).stations.length, 0);
   assert.deepEqual(preview.field.items, open.field.items);
+  const locked = await press('E');
+  assert.match(shop(locked).instructions, /Unlock Wood/);
+  assert.equal(shop(locked).stations.length, 0);
+  assert.deepEqual(locked.field.items, open.field.items);
+  await capture();
+  await press('Escape');
+  await press('Tab');
+  await tap([0.085, 0.235], {});
+  assert.deepEqual((await press('L')).field.pack.slots, [[0, 'Wood', false]]);
   await press('Escape');
   const ready = await press('9');
   assert.match(shop(ready).instructions, /Ready to place/);

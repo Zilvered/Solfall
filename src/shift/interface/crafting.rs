@@ -146,7 +146,10 @@ impl Field {
                 m.cursor = 0;
                 self.message.clear();
             }
-            Action::Back | Action::Next => m.page_by(action == Action::Next),
+            Action::Back | Action::Next => {
+                m.page_by(action == Action::Next);
+                self.message.clear();
+            }
             Action::Select(n) => {
                 if let Some(recipe) = m.card(n) {
                     m.select(recipe);
@@ -205,6 +208,7 @@ pub(in crate::shift) fn input(
     let wheel = wheel.map_or(0., |w| w.delta.y);
     if wheel != 0. {
         f.crafting.page_by(wheel < 0.);
+        f.message.clear();
         f.revision += 1;
         return;
     }
@@ -217,6 +221,7 @@ pub(in crate::shift) fn input(
         if keys.just_pressed(key) {
             let m = &mut f.crafting;
             m.cursor = (m.cursor as isize + delta).rem_euclid(m.recipes().len() as isize) as usize;
+            f.message.clear();
             f.revision += 1;
             return;
         }

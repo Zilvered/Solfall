@@ -104,7 +104,7 @@ pub(in crate::shift) fn setup(commands: &mut Commands, fonts: &Fonts) {
                 cell(p,[136.,14.,312.,62.], label(Label::Output,29.));
                 cell(p,[136.,78.,300.,33.], label(Label::Stock,20.));
                 cell(p,[22.,135.,272.,28.], fonts.label("MATERIALS",18.,true,MUTED));
-                cell(p,[314.,135.,140.,28.], fonts.label("HAVE / NEED",18.,true,MUTED));
+                cell(p,[314.,135.,140.,28.], fonts.label("FREE / NEED",18.,true,MUTED));
                 for n in 0..4 {
                     let y = 172. + n as f32 * 48.;
                     picture(p,Art::Ingredient(n),22.,y,42.);
@@ -133,8 +133,7 @@ fn available(f: &Field, recipe: Recipe, bench: bool) -> Result<u32, String> {
     if !recipe.by_hand() && !bench {
         return Err("Move closer to a workbench".into());
     }
-    f.works.factory.can_craft(recipe, 1)?;
-    Ok(f.craft_limit(recipe))
+    f.craft_limit(recipe)
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
@@ -257,6 +256,12 @@ pub(in crate::shift) fn refresh(
                 match available(f, r, bench) {
                     Ok(count) => (format!("Can make {}", count * r.output().1), TEAL),
                     Err(_) if m.bench && !bench => ("Workbench needed".into(), MUTED),
+                    Err(_)
+                        if bag.has(r.inputs(), 1)
+                            && f.locked_ingredient(r.inputs(), 1).is_some() =>
+                    {
+                        ("Locked supplies".into(), GOLD)
+                    }
                     Err(_) => ("Missing materials".into(), BAD),
                 }
             }),
@@ -278,7 +283,7 @@ pub(in crate::shift) fn refresh(
                 .get(n)
                 .map_or_else(empty, |(i, _)| (i.name().into(), CREAM)),
             Label::Cost(n) => recipe.inputs().get(n).map_or_else(empty, |&(i, q)| {
-                let n = bag.get(i);
+                let n = f.spendable(i);
                 (format!("{n}  /  {q}"), if n >= q { TEAL } else { BAD })
             }),
             Label::Status => match &selected {
@@ -313,14 +318,37 @@ pub(in crate::shift) fn refresh(
                     FRAME
                 },
             ),
-            Label::Location => {
-                if bench {
-                    ("Workbench in reach".into(), TEAL)
-                } else {
-                    ("Hand tools can be made anywhere".into(), MUTED)
-                }
+            Label::Location if bench => ("Workbench in reach".into(), TEAL),
+            Label::Location
+                if m.bench
+                    && f.works
+                        .factory
+                        .stations
+                        .values()
+                        .any(|s| s.kind == StationKind::Workbench) =>
+            {
+                ("Return to your workbench".into(), MUTED)
             }
-            Label::Notice if !f.message.is_empty() => (f.message.clone(), GOLD),
+            Label::Location if m.bench => ("B then 1   ·   Place a workbench".into(), MUTED),
+            Label::Location => ("Hand tools can be made anywhere".into(), MUTED),
+            Label::Notice
+                if !f.message.is_empty() && selected.as_ref().err() != Some(&f.message) =>
+            {
+                (f.message.clone(), GOLD)
+            }
+            Label::Notice
+                if bag.has(recipe.inputs(), 1)
+                    && let Some(i) = f.locked_ingredient(recipe.inputs(), 1) =>
+            {
+                (
+                    format!(
+                        "{} {} locked   ·   Only unlocked supplies can be used",
+                        f.pack.layout.locked_count(i),
+                        i.name()
+                    ),
+                    GOLD,
+                )
+            }
             Label::Notice => (
                 f.pack.previous.map_or_else(
                     || "Select a recipe to see what you need.".into(),

@@ -296,6 +296,11 @@ impl super::Pack {
             } else if machine.kind == StationKind::ResearchBench {
                 self.request = Some(StationInput::Message("Open Research to return samples"));
             } else {
+                self.source = Some(if machine.kind == StationKind::Crate {
+                    super::Source::Output
+                } else {
+                    super::Source::Input
+                });
                 self.transfer(Op::Withdraw(item));
             }
         } else {
@@ -673,6 +678,76 @@ mod tests {
         assert!(!view.slots[0].fuel);
         act(&mut f, id, Op::Return).unwrap();
         assert_eq!(f.inventory.get(Wood), 2);
+    }
+
+    #[test]
+    fn a_charcoal_hearth_never_withdraws_from_the_other_side_of_the_machine() {
+        use super::super::{Action as Button, Pack, StationInput};
+        let mut f = Factory::default();
+        f.inventory.add(Stone, 8);
+        f.inventory.add(Wood, 1);
+        f.inventory.add(Item::Charcoal, 2);
+        let id = f.place(StationKind::Hearth, Tile::default()).unwrap();
+        f.select(id, Recipe::Charcoal).unwrap();
+        f.insert(id, Item::Charcoal, 2).unwrap();
+        let mut p = Pack {
+            machine: Snapshot::read(&f, id),
+            ..Default::default()
+        };
+        let take = |p: &mut Pack, f: &mut Factory, button| {
+            p.choose(button, true);
+            let Some(StationInput::Execute(Action::Inventory(command), _)) = p.request.take()
+            else {
+                panic!()
+            };
+            p.inventory_action(f, command)
+        };
+        assert!(take(&mut p, &mut f, Button::Collect).is_err());
+        assert_eq!(f.stations[&id].input.get(Item::Charcoal), 2);
+        f.insert(id, Wood, 1).unwrap();
+        run(&mut f, 5);
+        p.machine = Snapshot::read(&f, id);
+        assert_eq!(p.supply(2).unwrap().item, Item::Charcoal);
+        assert!(take(&mut p, &mut f, Button::Supply(2)).is_err());
+        assert_eq!(f.stations[&id].output.get(Item::Charcoal), 1);
+        assert!(!f.progress.collected_output);
+        // A belt or a prior click can empty the outlet before the next refresh.
+        f.collect(id).unwrap();
+        assert!(take(&mut p, &mut f, Button::Collect).is_err());
+        assert_eq!(f.stations[&id].input.get(Item::Charcoal), 1);
+        take(&mut p, &mut f, Button::Supply(2)).unwrap();
+        assert_eq!(f.inventory.get(Item::Charcoal), 2);
+    }
+
+    #[test]
+    fn locking_a_drag_or_shift_double_clicking_a_lock_never_loads_a_spare_stack() {
+        use super::super::{Action as Button, Pack, StationInput};
+        use bevy::prelude::{ButtonInput, MouseButton};
+        let (mut f, _, id) = rig();
+        let mut p = Pack {
+            machine: Snapshot::read(&f, id),
+            ..Default::default()
+        };
+        p.layout.reconcile(&f.inventory);
+        let slot = p.layout.find(RawCopper).unwrap();
+        p.pickup(slot, false, true);
+        p.layout.toggle_lock(slot);
+        p.drop_at(Some(Button::Load));
+        let Some(StationInput::Execute(Action::Inventory(command), _)) = p.request.take() else {
+            panic!()
+        };
+        assert!(p.inventory_action(&mut f, command).is_err());
+        p.grab = None;
+        let mut mouse = ButtonInput::default();
+        mouse.press(MouseButton::Left);
+        for tick in 1..=2 {
+            p.pointer(Some(Button::Slot(slot)), &mouse, true, tick);
+            assert!(
+                matches!(p.request.take(), Some(StationInput::Message(msg)) if msg.contains("unlock"))
+            );
+        }
+        assert_eq!(f.inventory.get(RawCopper), BUFFER + 1);
+        assert!(f.stations[&id].input.is_empty());
     }
 
     #[test]

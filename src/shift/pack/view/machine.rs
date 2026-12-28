@@ -155,16 +155,24 @@ impl Readout {
                 format!("Collect all   ({})", m.output_total),
                 if m.output_total > 0 { GOLD } else { MUTED },
             ),
-            PortAction(action) => (
-                match (m.kind, action) {
+            PortAction(action) => {
+                let Some(item) = p.input_item(action) else {
+                    return ("Drag a stack here".into(), MUTED);
+                };
+                if s.space(item) == 0 {
+                    return ("Full".into(), MUTED);
+                }
+                if bag.get(item) > 0 && f.spendable(item) == 0 {
+                    return ("Locked in pack".into(), GOLD);
+                }
+                let label = match (m.kind, action) {
                     (Crate, _) => "Store item",
                     (Boiler, Action::Load) => "Add 1 litre",
                     (Boiler, _) => "Add fuel",
                     _ => "Add one",
-                }
-                .into(),
-                GOLD,
-            ),
+                };
+                (label.into(), if bag.get(item) > 0 { GOLD } else { MUTED })
+            }
             Status
                 if m.kind == Crate
                     && [Item::Coil, Item::RawCopper, Item::RawIron]
@@ -199,7 +207,50 @@ impl Readout {
                     ),
                     TEAL,
                 ),
-                StationState::Paused => (format!("Paused    {:.0}%", m.progress * 100.), GOLD),
+                StationState::Paused if m.recipe.is_some() && m.progress > 0. => (
+                    format!(
+                        "Paused {:.0}%   ·   Resume or cancel batch",
+                        m.progress * 100.
+                    ),
+                    GOLD,
+                ),
+                StationState::Paused => ("Paused   ·   Resume to continue".into(), GOLD),
+                StationState::NeedsInput if m.output_total > 0 => (
+                    format!("Output ready   ·   {} in tray", m.output_total),
+                    TEAL,
+                ),
+                StationState::NeedsInput
+                    if m.recipe == Some(solfall_sim::Recipe::Copper)
+                        && bag.get(Item::RawCopper) == 1
+                        && crate::shift::guide::batch_target(
+                            &f.works.factory,
+                            s,
+                            solfall_sim::Recipe::Copper,
+                        ) == Some(0) =>
+                {
+                    ("1 ore left for the crusher".into(), TEAL)
+                }
+                StationState::NeedsInput => {
+                    if let Some(&(item, cost)) = m
+                        .recipe
+                        .and_then(|r| r.inputs().iter().find(|&&(i, n)| s.input.get(i) < n))
+                    {
+                        let need = cost - s.input.get(item);
+                        if f.spendable(item) >= need {
+                            return (format!("Add {need} {}", item.name()), GOLD);
+                        }
+                        if bag.get(item) >= need {
+                            return (format!("Unlock {} with L", item.name()), GOLD);
+                        }
+                    }
+                    (m.status.clone(), BAD)
+                }
+                StationState::NeedsService if m.kind == Hearth && f.fuel_locked() => {
+                    ("Unlock fuel in your pack with L".into(), GOLD)
+                }
+                StationState::NeedsService if m.kind == Hearth => {
+                    ("Add fuel   ·   Coal, charcoal or wood".into(), GOLD)
+                }
                 StationState::OutputFull if m.kind != Crate => {
                     ("Output full   ·   Collect to continue".into(), BAD)
                 }
@@ -208,6 +259,20 @@ impl Readout {
             },
             Supply => match (&m.warning, m.supply) {
                 (Some(reason), _) => (reason.clone(), BAD),
+                _ if m.kind == Hearth => {
+                    let mut heat = s.smelts_left();
+                    for item in solfall_sim::FUELS {
+                        // The charcoal recipe keeps one wood as the ingredient.
+                        let keep =
+                            item == Item::Wood && m.recipe == Some(solfall_sim::Recipe::Charcoal);
+                        heat += s.input.get(item).saturating_sub(u32::from(keep)) * item.smelts();
+                    }
+                    match heat {
+                        0 => ("No fuel".into(), GOLD),
+                        1 => ("Fuel for 1 smelt".into(), TEAL),
+                        _ => (format!("Fuel for {heat} smelts"), TEAL),
+                    }
+                }
                 (None, Some(id)) if m.kind.can_receive(LinkKind::Power) => {
                     (format!("LV   /   Turbine #{id}"), TEAL)
                 }
@@ -215,7 +280,6 @@ impl Readout {
                 _ => (
                     match m.kind {
                         Boiler => format!("{:.2} coal equivalent", s.fuel_coal()),
-                        Hearth => format!("{} smelts on charge", s.smelts_left()),
                         ResearchBench => "Sample storage".into(),
                         Crate => "Belt storage".into(),
                         _ => "Self-powered".into(),
@@ -263,11 +327,20 @@ impl Readout {
                     return (String::new(), MUTED);
                 };
                 let stock = bag.get(slot.item);
+                let free = f.spendable(slot.item);
                 let stored = if slot.item == Item::Water {
                     format!("{:.2} L", s.water_litres())
                 } else {
                     slot.count.to_string()
                 };
+                if free < stock {
+                    let label = if free == 0 {
+                        format!("Locked {stock}")
+                    } else {
+                        format!("Free {free}/{stock}")
+                    };
+                    return (format!("{label}   ·   Here {stored}"), GOLD);
+                }
                 (
                     format!("Pack  {stock}     ·     Here  {stored}"),
                     if stock > 0 || slot.count > 0 {
@@ -588,6 +661,67 @@ pub(super) fn supplies(p: &mut ChildSpawnerCommands, fonts: &Fonts) {
                 control(p, fonts, Action::Order, "5    Order", 139., None);
             });
     });
+}
+
+#[test]
+fn a_supplied_hearth_does_not_ask_for_the_crushers_last_ore() {
+    use crate::shift::pack::machine::Snapshot;
+    use solfall_sim::{HZ, Tile};
+    let mut field = Field::default();
+    let f = &mut field.works.factory;
+    f.inventory.add(Item::Stone, 8);
+    let id = f.place(StationKind::Hearth, Tile::default()).unwrap();
+    f.inventory.add(Item::Copper, 11);
+    f.inventory.add(Item::RawCopper, 2);
+    f.inventory.add(Item::Coal, 1);
+    f.insert(id, Item::RawCopper, 1).unwrap();
+    f.insert(id, Item::Coal, 1).unwrap();
+    for _ in 0..=Recipe::Copper.seconds() * HZ {
+        f.tick();
+    }
+    field.pack.machine = Snapshot::read(f, id);
+    assert!(Readout::Status.text(&field).0.contains("Output ready"));
+    let f = &mut field.works.factory;
+    f.collect(id).unwrap();
+    field.pack.machine = Snapshot::read(f, id);
+    assert_eq!(Readout::Status.text(&field).0, "1 ore left for the crusher");
+    field.works.factory.progress.copper_trial = true;
+    assert_eq!(Readout::Status.text(&field).0, "Add 1 Copper ore");
+}
+
+#[test]
+fn hearth_controls_explain_locks_and_count_only_wood_available_as_fuel() {
+    use crate::shift::pack::machine::Snapshot;
+    use solfall_sim::{Recipe, Tile};
+    let mut field = Field::default();
+    let f = &mut field.works.factory;
+    f.inventory.add(Item::Stone, 8);
+    f.inventory.add(Item::RawCopper, 1);
+    f.inventory.add(Item::Wood, 2);
+    let id = f.place(StationKind::Hearth, Tile::default()).unwrap();
+    field.pack.machine = Snapshot::read(f, id);
+    field.pack.layout.reconcile(&f.inventory);
+    let slot = field.pack.layout.find(Item::RawCopper).unwrap();
+    field.pack.layout.toggle_lock(slot);
+    assert_eq!(Readout::Status.text(&field).0, "Unlock Copper ore with L");
+    assert!(Readout::Counts(0).text(&field).0.contains("Locked 1"));
+    assert_eq!(
+        Readout::PortAction(Action::Load).text(&field).0,
+        "Locked in pack"
+    );
+    field.pack.layout.toggle_lock(slot);
+    assert_eq!(Readout::Status.text(&field).0, "Add 1 Copper ore");
+
+    let f = &mut field.works.factory;
+    f.select(id, Recipe::Charcoal).unwrap();
+    f.insert(id, Item::Wood, 1).unwrap();
+    field.pack.machine = Snapshot::read(f, id);
+    assert_eq!(Readout::Supply.text(&field).0, "No fuel");
+    assert!(Readout::Status.text(&field).0.contains("Add fuel"));
+    let f = &mut field.works.factory;
+    f.insert(id, Item::Wood, 1).unwrap();
+    field.pack.machine = Snapshot::read(f, id);
+    assert_eq!(Readout::Supply.text(&field).0, "Fuel for 2 smelts");
 }
 
 #[test]

@@ -59,7 +59,9 @@ For a private test run, `cargo run --locked --profile prototype --features playt
 
 The five rows hold 50 stacks per page, with **[ ]** for overflow. Most stacks hold 64. Tools have individual slots and wear bars. The ten hotbar slots can hold real items or [building shortcuts](#first-workshop). The offhand holds items. The gold outline marks your active slot. [Saving a shift](#saving-a-shift) keeps these positions, locks, favorites, recipe pin, tool wear and dropped piles.
 
-**B** opens the item catalog inside the pack. **Ctrl+F** searches even for items you have never held. Press Enter to finish typing. Hover and press **R** for production, **U** for uses or **A** to bookmark. Repeat R or U to cycle alternatives. Click an ingredient or product to follow its recipe. Backspace goes back or clears the search. **P** pins a recipe on the HUD. Ingredient counts compare what you carry with the cost of a batch.
+**Reserve a stack** by hovering over it in the pack and pressing **L**. Crafting, machine loading, placement, retrofits and connections leave those units alone. A bill shows how many units you can use. Press **L** again to free the stack. You can still equip and wear down a locked tool already on your hotbar.
+
+**B** opens the item catalog inside the pack. **Ctrl+F** searches even for items you have never held. Press Enter to finish typing. Hover and press **R** for production, **U** for uses or **A** to bookmark. Repeat R or U to cycle alternatives. Click an ingredient or product to follow its recipe. Backspace goes back or clears the search. **P** pins a recipe on the HUD. Ingredient counts compare unlocked stock with the cost of a batch.
 
 ### Crafting
 
@@ -87,9 +89,9 @@ Follow the heading and distance, then aim at the object for its controls. The co
 
 ### First workshop
 
-Press **B** to open the build menu. Choose **Machines**, **Timber** or **Metal** with a click or Tab. Click a card, select with arrows and Enter, or use a number for the first ten choices. The preview is free. **F** rotates and **E** places. Escape cancels.
+Press **B** in the world to open the build menu. Choose **Machines**, **Timber** or **Metal** with a click or Tab. Browse with arrows or **[ ]**, then press Enter. You can also click a card or use a number for the first ten choices. **0** selects the tenth machine, including during placement. The preview is free. **F** rotates and **E** places. Escape cancels.
 
-To save a shortcut, click a hotbar slot in the menu and then a card, or highlight a card and press **Shift+1–0**. An unlocked item moves back into the pack. Right-click a shortcut in this menu to clear it. In the world select its number or scroll to it for another preview. Each placement still costs materials. Shortcuts survive a save and reload.
+To save a shortcut, click a hotbar slot in the menu and then a card, or highlight a card and press **Shift+1–0**. An unlocked item moves back into the pack. Assigning the same shortcut again keeps it. Right-click the slot or press **Ctrl+1–0** in this menu to clear it. In the world select its number or scroll to it for another preview. Each placement still costs materials. Shortcuts survive a save and reload.
 
 Gather at least 4 wood and 8 stone in addition to the pick materials. Mine the green copper seam and the dark coal seam. Press B, choose 1 for a workbench or 2 for a hearth, aim at clear ground and press E. After placement, aim at the actual station to see its controls and any missing materials.
 
@@ -136,7 +138,7 @@ In a list, click a button or use ↑ and ↓ to pick a row, ← and → to choos
 * **3 Routes** shows connected equipment and cargo in transit. Press R here to choose a destination, aim at it and press I to inspect the route before connecting.
 * **4 Research** and **5 Order** appear at the research bench. Check the sample wells, start or cancel a study, inspect the delivery record and take the solar reading here.
 
-To watch the instrument, aim at the research bench and press **I** then **5**. Select the first row and press **Enter** to start the order. When the bench shows six coils received and four line records, choose **Read trace** and keep the panel open for four seconds. Use **Read again** to replay the reading without spending more coils.
+To watch the instrument, right-click the research bench and click **5 Order**. Move the pointer off the pack slots before using numbered tab shortcuts, as those keys swap a hovered stack with the hotbar. Select the first row and press **Enter** to start the order. When the bench shows six coils received and four line records, choose **Read trace** and keep the panel open for four seconds. Use **Read again** to replay the reading without spending more coils.
 
 #### Crusher, wiremill and LV bender
 

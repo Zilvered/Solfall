@@ -338,7 +338,9 @@ fn prompt(field: &Field, valley: &Valley, hint: &mut GatherHint) {
                     group("Batch"),
                 ),
                 Method::Needs(tool) => {
-                    if tool.available(field) {
+                    if let Some(blocker) = tool.equip_blocker(field) {
+                        hint.blocked(&title, blocker)
+                    } else if tool.available(field) {
                         hint.show(&title, "T", &format!("Equip {}", tool.label()), None)
                     } else {
                         hint.blocked(&title, &format!("[V] Craft {}", tool.label()))
@@ -388,6 +390,9 @@ pub(super) fn objective(field: &Field) -> String {
             let material = item.name().to_lowercase();
             return format!("Gather {n} more {material} for a {name}");
         }
+        if let Some(item) = field.locked_ingredient(kind.cost(), 1) {
+            return Field::unlock_hint(item);
+        }
         format!("B    Build a {name}")
     };
     if f.progress.order_active {
@@ -406,15 +411,23 @@ pub(super) fn objective(field: &Field) -> String {
     if f.progress.paired_ingots() == 1 {
         return "1/2 collected   ·   J to find the other piece".into();
     }
+    if let Some((station, (item, count))) = f
+        .stations
+        .values()
+        .filter(|s| !s.kind.staging())
+        .find_map(|s| s.output.iter().next().map(|stack| (s, stack)))
+    {
+        if !f.progress.collected_output {
+            return "Right-click the machine and take its output".into();
+        }
+        return format!(
+            "{count} {} ready at the {}",
+            item.name(),
+            station.kind.name().to_lowercase()
+        );
+    }
     if station(Crusher) {
         return "Crush ore, then smelt both halves".into();
-    }
-    if !f.progress.collected_output
-        && f.stations
-            .values()
-            .any(|s| !s.kind.staging() && !s.output.is_empty())
-    {
-        return "Right-click the machine and take its output".into();
     }
     if f.progress.bronze > 0 || has(Item::Bronze) {
         return "Steam needs a boiler and a crusher".into();
@@ -438,6 +451,9 @@ pub(super) fn objective(field: &Field) -> String {
         if !station(Workbench) {
             return build(Workbench);
         }
+        if let Some(item) = field.locked_ingredient(Recipe::BronzeBlend.inputs(), 1) {
+            return Field::unlock_hint(item);
+        }
         return "Blend bronze at the workbench".into();
     }
     if !blended {
@@ -460,12 +476,28 @@ pub(super) fn objective(field: &Field) -> String {
         if hearths().all(|s| s.blocked_vent || s.paused) {
             return "Clear the hearth vent".into();
         }
-        if !hearths().any(|s| s.smelts_left() > 0)
-            && ![Item::Coal, Item::Charcoal, Item::Wood]
-                .into_iter()
-                .any(supplied)
+        let material = if blended {
+            Item::BronzeBlend
+        } else if matches!(blend, Some((Item::Tin, _))) || !supplied(Item::RawCopper) {
+            Item::RawTin
+        } else {
+            Item::RawCopper
+        };
+        if !hearths().any(|s| s.input.get(material) > 0)
+            && has(material)
+            && field.spendable(material) == 0
         {
-            return "Gather wood or coal for the hearth".into();
+            return Field::unlock_hint(material);
+        }
+        if !hearths()
+            .any(|s| s.smelts_left() > 0 || solfall_sim::FUELS.iter().any(|&i| s.input.get(i) > 0))
+        {
+            if field.fuel_locked() {
+                return "Tab · Unlock some fuel with L".into();
+            }
+            if !solfall_sim::FUELS.into_iter().any(has) {
+                return "Gather wood or coal for the hearth".into();
+            }
         }
         if blended {
             return "Smelt the bronze blend".into();
@@ -476,13 +508,18 @@ pub(super) fn objective(field: &Field) -> String {
         return "Right-click the hearth to load it".into();
     }
     if has(Item::Pick) || has(Item::IronPick) {
+        if let Some(blocker) = super::hands::Tool::Pick.equip_blocker(field) {
+            return blocker.into();
+        }
         return "Copper lies in the green seams".into();
     }
     if bag.is_empty() {
         return "Gather fallen wood · J then T for guidance".into();
     }
     match missing(Recipe::Pick.inputs()) {
-        None => "V    Craft a stone pick".into(),
+        None => field
+            .locked_ingredient(Recipe::Pick.inputs(), 1)
+            .map_or_else(|| "V    Craft a stone pick".into(), Field::unlock_hint),
         Some((Item::Fiber, _)) => "Tall grass yields fiber".into(),
         Some((item, n)) => format!("Gather {n} more {} for a pick", item.name().to_lowercase()),
     }

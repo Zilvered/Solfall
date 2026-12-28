@@ -4,6 +4,7 @@ use solfall_sim::Item;
 
 #[test]
 fn one_boiler_can_serve_two_crushers_without_charging_twice() {
+    use crate::shift::pack::layout::BAR;
     use Item::{Bronze, Pipe, Stone, Wood};
     use KeyCode::*;
 
@@ -16,7 +17,7 @@ fn one_boiler_can_serve_two_crushers_without_charging_twice() {
         ground: &ground,
         blocked: &blocks_spawn,
     };
-    for (item, count) in [(Wood, 4), (Stone, 12), (Bronze, 18), (Pipe, 4)] {
+    for (item, count) in [(Wood, 4), (Stone, 12), (Bronze, 18), (Pipe, 64)] {
         field.works.factory.inventory.add(item, count);
     }
     let mut place = |kind, x, z| {
@@ -41,10 +42,28 @@ fn one_boiler_can_serve_two_crushers_without_charging_twice() {
         assert_eq!(field.workshop.source, Some(boiler));
     };
     press(&mut field, boiler, &[KeyX]);
+    let layout = &mut field.pack.layout;
+    layout.reconcile(&field.works.factory.inventory);
+    let reserved = layout.find(Pipe).unwrap();
+    layout.toggle_lock(reserved);
+    press(&mut field, far, &[]);
+    assert!(field.workshop.note.contains("Unlock Bronze pipe"));
+    press(&mut field, far, &[KeyE]);
+    assert!(field.works.factory.links.is_empty());
+    assert_eq!(field.works.factory.inventory.get(Pipe), 64);
+    field.works.factory.inventory.add(Pipe, 4);
+    let layout = &mut field.pack.layout;
+    layout.reconcile(&field.works.factory.inventory);
+    let spare = (0..50)
+        .find(|&i| layout.stock(i) == Some(Pipe) && i != reserved)
+        .unwrap();
+    assert!(layout.move_slot(spare, BAR));
     for (target, remaining) in [(far, 2), (near, 1)] {
         press(&mut field, target, &[ShiftLeft, KeyE]);
         let f = &field.works.factory;
-        assert_eq!(f.inventory.get(Pipe), remaining);
+        assert_eq!(f.inventory.get(Pipe), 64 + remaining);
+        assert_eq!(field.pack.layout.count(reserved), 64);
+        assert_eq!(field.pack.layout.count(BAR), remaining);
         assert!(
             f.links
                 .iter()

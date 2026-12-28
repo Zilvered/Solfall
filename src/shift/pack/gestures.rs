@@ -1,7 +1,7 @@
 //! The cursor reserves part of a real stack. Closing a window or cancelling
 //! midway leaves the unplaced remainder at its origin.
 use super::{
-    Action, Grab, Op, Pack, Quantity,
+    Action, Grab, Op, Pack, Quantity, Source, StationInput,
     layout::{BAR, OFF, limit},
 };
 use bevy::prelude::*;
@@ -89,12 +89,10 @@ impl Pack {
             // A large inlet accepts any matching material. A named row
             // accepts only the item shown, never a different valid input.
             if port != Action::Load && self.input_item(port) != Some(g.item) {
-                self.request = Some(solfall::console_view::StationInput::Message(
-                    "Drop on the matching material",
-                ));
+                self.request = Some(StationInput::Message("Drop on the matching material"));
                 return;
             }
-            self.source = Some(g.slot);
+            self.source = Some(Source::Pack(g.slot));
             self.transfer(Op::Load(
                 g.item,
                 Quantity::Stack(if one { 1 } else { g.amount }),
@@ -111,7 +109,7 @@ impl Pack {
         }
         let mut n = count.min(self.layout.count(from));
         if self.machine.is_some() {
-            self.source = Some(from);
+            self.source = Some(Source::Pack(from));
             self.transfer(Op::Load(item, Quantity::Stack(n)));
             return;
         }
@@ -256,6 +254,13 @@ impl Pack {
                 }
                 self.uses = false;
                 self.variant = 0;
+                if self.machine.is_some() && self.layout.locked(n) && self.layout.item(n).is_some()
+                {
+                    self.last_click = None;
+                    self.stroke = None;
+                    self.request = Some(StationInput::Message("Stack locked   ·   L to unlock"));
+                    return;
+                }
                 if !right
                     && let Some((last, item, was_shift, when)) = self.last_click.take()
                     && n == last

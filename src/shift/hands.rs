@@ -77,6 +77,30 @@ impl Tool {
             .iter()
             .any(|&item| field.works.factory.inventory.get(item) > 0)
     }
+
+    // A locked tool already on the bar can be selected without moving it.
+    // Only a transfer from the pack or offhand needs an unlocked source and
+    // an empty, unreserved slot. Missing tools get a separate crafting hint.
+    pub(super) fn equip_blocker(self, field: &Field) -> Option<&'static str> {
+        if !self.available(field) || self.hotbar(field).is_some() {
+            return None;
+        }
+        if self
+            .tiers()
+            .into_iter()
+            .all(|item| field.spendable(item) == 0)
+        {
+            return Some("Tab · Unlock tool with L");
+        }
+        let bar = &field.pack.layout;
+        if (layout::BAR..OFF).any(|slot| bar.item(slot).is_none() && !bar.locked(slot)) {
+            None
+        } else if bar.builds.iter().all(Option::is_some) {
+            Some("B · Clear a build shortcut")
+        } else {
+            Some("Tab · Free a hotbar slot")
+        }
+    }
 }
 
 impl Field {
@@ -122,8 +146,8 @@ impl Field {
             if let Some(item) = self.pack.layout.held().filter(|i| tool.tiers().contains(i)) {
                 let left = item.durability() - self.pack.layout.wear(self.pack.layout.hand());
                 Ok(format!("{} equipped · {left} uses left", item.name()))
-            } else if tool.available(self) {
-                Err("Tab · Free a hotbar slot or unlock your tool".into())
+            } else if let Some(reason) = tool.equip_blocker(self) {
+                Err(reason.into())
             } else {
                 Err(format!("V · Craft {}", tool.label()))
             };
@@ -444,6 +468,68 @@ pub(super) fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unlocking_is_only_needed_when_the_tool_must_move() {
+        let mut field = Field::default();
+        assert_eq!(Tool::Pick.equip_blocker(&field), None);
+        field.works.factory.inventory.add(Item::IronPick, 1);
+        let bar = &mut field.pack.layout;
+        bar.reconcile(&field.works.factory.inventory);
+        let source = bar.find(Item::IronPick).unwrap();
+        bar.toggle_lock(source);
+        let warning = Tool::Pick.equip_blocker(&field).unwrap();
+        assert_eq!(warning, "Tab · Unlock tool with L");
+        field.select_tool(Tool::Pick);
+        assert_eq!(field.message, warning);
+        assert_eq!(field.pack.layout.held(), None);
+
+        // A lower tier in the offhand is still a valid alternative.
+        field.works.factory.inventory.add(Item::Pick, 1);
+        let bar = &mut field.pack.layout;
+        bar.reconcile(&field.works.factory.inventory);
+        assert!(bar.move_slot(bar.find(Item::Pick).unwrap(), OFF));
+        bar.damage(OFF, 17);
+        assert_eq!(Tool::Pick.equip_blocker(&field), None);
+        field.select_tool(Tool::Pick);
+        let bar = &mut field.pack.layout;
+        assert_eq!(bar.held(), Some(Item::Pick));
+        assert_eq!(bar.wear(bar.hand()), 17);
+        assert!(bar.locked(source));
+        bar.toggle_lock(bar.hand());
+        bar.selected = 1;
+        assert_eq!(Tool::Pick.equip_blocker(&field), None);
+        field.select_tool(Tool::Pick);
+        assert_eq!(field.pack.layout.held(), Some(Item::Pick));
+        assert!(field.pack.layout.locked(field.pack.layout.hand()));
+    }
+
+    #[test]
+    fn build_shortcuts_reserve_space_until_one_is_cleared() {
+        use crate::shift::build_menu::Blueprint;
+        use solfall_sim::StationKind;
+        let mut field = Field::default();
+        field.works.factory.inventory.add(Item::Axe, 1);
+        let bar = &mut field.pack.layout;
+        bar.reconcile(&field.works.factory.inventory);
+        let build = Blueprint::Station(StationKind::Workbench);
+        for i in 0..10 {
+            bar.bind(i, Some(build)).unwrap();
+        }
+        let before = bar.clone();
+        assert_eq!(
+            Tool::Axe.equip_blocker(&field),
+            Some("B · Clear a build shortcut")
+        );
+        field.select_tool(Tool::Axe);
+        assert_eq!(field.message, "B · Clear a build shortcut");
+        assert_eq!(field.pack.layout, before);
+        field.pack.layout.bind(5, None).unwrap();
+        assert_eq!(Tool::Axe.equip_blocker(&field), None);
+        field.select_tool(Tool::Axe);
+        assert_eq!(field.pack.layout.selected, 5);
+        assert_eq!(field.pack.layout.held(), Some(Item::Axe));
+    }
 
     #[test]
     fn pick_strikes_point_first_and_returns_to_the_same_grip() {

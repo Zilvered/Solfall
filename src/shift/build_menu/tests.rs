@@ -55,7 +55,9 @@ fn slot_assignment_persists_worn_tools_and_never_steals_a_locked_slot() {
     l.toggle_lock(BAR + 1);
     assert!(f.build_input(&keys(&[KeyB]), true));
     click(&mut f, Action::Slot(1));
-    click(&mut f, Action::Card(3));
+    assert!(f.build_menu.binding.is_none());
+    assert!(f.build_menu.notice.contains("unlock"));
+    f.build_input(&keys(&[ShiftRight, Digit2]), true);
     assert!(f.build_menu.notice.contains("Unlock"));
     assert_eq!(f.pack.layout.blueprint(1), None);
     click(&mut f, Action::Slot(0));
@@ -76,6 +78,31 @@ fn slot_assignment_persists_worn_tools_and_never_steals_a_locked_slot() {
     click(&mut f, Action::Clear(0));
     assert_eq!(f.pack.layout.blueprint(0), None);
     assert_eq!(f.works.factory.inventory.get(Item::Pick), 1);
+}
+
+#[test]
+fn browsing_never_assigns_and_repeated_bindings_keep_the_shortcut() {
+    let mut f = Field::default();
+    assert!(f.build_input(&keys(&[KeyB]), true));
+    click(&mut f, Action::Slot(0));
+    assert!(f.build_input(&keys(&[BracketRight]), true));
+    assert_eq!(f.build_menu.binding, Some(0));
+    assert_eq!(f.pack.layout.blueprint(0), None);
+    let hearth = Some(Blueprint::Station(Hearth));
+    assert!(f.build_input(&keys(&[Enter]), true));
+    assert_eq!(f.pack.layout.blueprint(0), hearth);
+    click(&mut f, Action::Slot(0));
+    click(&mut f, Action::Card(1));
+    assert_eq!(f.pack.layout.blueprint(0), hearth);
+    assert!(f.build_input(&keys(&[ShiftLeft, Digit1]), true));
+    assert_eq!(f.pack.layout.blueprint(0), hearth);
+    assert!(f.build_input(&keys(&[BracketLeft]), true));
+    assert!(f.build_menu_open());
+    assert_eq!(f.build_menu.selected(), Blueprint::Station(Workbench));
+    assert!(f.build_input(&keys(&[ControlRight, Digit1]), true));
+    assert_eq!(f.pack.layout.blueprint(0), None);
+    assert!(f.build_menu_open());
+    assert!(f.workshop.objective().is_none());
 }
 
 #[test]

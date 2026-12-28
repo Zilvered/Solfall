@@ -806,7 +806,7 @@ fn caption(f: &Field, label: Label) -> (String, Color) {
                 };
                 (label, MUTED)
             } else if let Some(&(k, n)) = recipe.and_then(|r| r.inputs().get(i)) {
-                let have = bag.get(k);
+                let have = f.spendable(k);
                 (
                     format!("{}     {have} / {n}", k.name()),
                     if have >= n { TEAL } else { BAD },

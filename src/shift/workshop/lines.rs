@@ -7,6 +7,35 @@ use solfall_console::routing::{self, Rate, RouteKey};
 mod operator_tests;
 
 impl Field {
+    pub(super) fn quote_line(
+        &self,
+        valley: &Valley,
+        area: Area,
+        key: RouteKey,
+    ) -> Result<(solfall_sim::Item, u32), String> {
+        let bill = self
+            .works
+            .quote_link(valley, area, key.from, key.to, key.kind)?;
+        self.check_payment(&[bill])?;
+        Ok(bill)
+    }
+
+    // Both the panel and the field tool must recheck at confirmation. The
+    // player can change a lock or spend stock after seeing a valid preview.
+    pub(super) fn connect_line(
+        &mut self,
+        valley: &Valley,
+        area: Area,
+        key: RouteKey,
+    ) -> Result<(), String> {
+        let bill = self.works.factory.link_cost(key.from, key.to, key.kind)?;
+        self.check_payment(&[bill])?;
+        self.works
+            .connect(valley, area, key.from, key.to, key.kind)?;
+        self.paid(&[bill], 1);
+        Ok(())
+    }
+
     pub(super) fn route(
         &mut self,
         keys: &ButtonInput<KeyCode>,
@@ -58,9 +87,9 @@ impl Field {
         self.workshop.connected = link.is_some();
         let source = &f.stations[&from];
         let receiver = &f.stations[&to];
+        let key = RouteKey::new(source, receiver, kind);
         let detail = if let Some(link) = link {
             plant.preview_link(None);
-            let key = RouteKey::new(source, receiver, kind);
             let rate = match self.workshop.meter.sample(f, key) {
                 None => "Measuring 10 s".to_owned(),
                 Some(Rate::ItemsPerMinute(n)) => format!("{n:.0}/min"),
@@ -81,7 +110,7 @@ impl Field {
             }
         } else {
             self.workshop.meter = default();
-            let quote = self.works.quote_link(valley, area, from, to, kind);
+            let quote = self.quote_line(valley, area, key);
             plant.preview_link(
                 plant
                     .endpoints(from, to, kind)
@@ -90,12 +119,12 @@ impl Field {
             match quote {
                 Ok((item, n)) if kind == LinkKind::Belt => format!(
                     "Ready   ·   OUT #{from}  →  IN #{to}   ·   {n} of {} sections",
-                    f.inventory.get(item)
+                    self.spendable(item)
                 ),
                 Ok((item, n)) => format!(
-                    "Ready  ·  {n} {}  ·  {} in pack",
+                    "Ready  ·  {n} {}  ·  {} available",
                     item.name(),
-                    f.inventory.get(item)
+                    self.spendable(item)
                 ),
                 Err(_)
                     if self.workshop.service.is_none()
@@ -117,8 +146,7 @@ impl Field {
                 .disconnect(area.feet, from, to, kind)
                 .map(|_| "Line recovered".into())
         } else if keys.just_pressed(KeyE) && !self.workshop.connected {
-            self.works
-                .connect(valley, area, from, to, kind)
+            self.connect_line(valley, area, key)
                 .map(|_| format!("{} connected", kind.name()))
         } else {
             return;

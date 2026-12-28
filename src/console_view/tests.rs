@@ -272,6 +272,47 @@ fn returning_from_custom_station_checks_the_retained_route_before_showing_it() {
 }
 
 #[test]
+fn workbench_costs_use_only_unlocked_supplies_on_every_batch_change() {
+    let mut f = Factory::default();
+    let id = install(&mut f, K::Workbench);
+    for &(item, units) in Recipe::Pick.inputs() {
+        f.inventory.add(item, units * 2);
+    }
+    let mut view = ConsoleView::default();
+    view.open(&f, id).unwrap();
+    let free = |item| {
+        if item == Item::Wood {
+            2
+        } else {
+            f.inventory.get(item)
+        }
+    };
+    view.input(&f, &hit(Equal));
+    view.restrict_pack_costs(free);
+    let screen = view.screen.as_ref().unwrap();
+    let row = screen.selected().unwrap();
+    assert_eq!(
+        row.costs
+            .iter()
+            .find(|c| c.item == Item::Wood)
+            .unwrap()
+            .have,
+        2
+    );
+    assert_eq!(view.input(&f, &hit(Enter)), None);
+    assert!(view.notice().contains("Unlock Wood"));
+    view.input(&f, &hit(Minus));
+    view.restrict_pack_costs(free);
+    assert!(matches!(
+        view.input(&f, &hit(Enter)),
+        Some(Intent::Execute(Action::Station(station::Command::Craft {
+            recipe: Recipe::Pick,
+            batches: 1
+        })))
+    ));
+}
+
+#[test]
 fn workbench_batch_keys_change_the_dispatched_bill() {
     let mut f = Factory::default();
     let id = install(&mut f, K::Workbench);

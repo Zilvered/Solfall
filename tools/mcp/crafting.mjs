@@ -29,6 +29,19 @@ await withGame(async game => {
   await press('Tab');
   assert.equal((await press('1')).field.crafting, null);
   assert.deepEqual((await press('Space')).field.items, bill.field.items);
+  // A locked stack must survive every spend path, even when it is the
+  // only stack of that item in a new player's pack.
+  const lock = await press('L');
+  const protectedStack = lock.field.pack.slots.find(([, , locked]) => locked);
+  assert.ok(protectedStack, 'expected a locked ingredient');
+  await press('V');
+  const refused = await press('1');
+  assert.deepEqual(refused.field.items, bill.field.items);
+  assert.ok(refused.field.message.includes('Unlock ' + protectedStack[1]), refused.field.message);
+  assert.deepEqual((await click(1100, 554)).field.items, bill.field.items);
+  await capture();
+  await press('Tab');
+  assert.ok(!(await press('L')).field.pack.slots.some(([, , locked]) => locked));
   const opened = await press('V');
   assert.equal(opened.field.crafting.recipe, 'Stone pick');
   assert.deepEqual((await click(509, 143)).field.items, bill.field.items);
@@ -68,5 +81,5 @@ await withGame(async game => {
   const closed = await click(1128, 44);
   assert.ok(!closed.pack && !closed.paused && !closed.field.crafting);
   assert.deepEqual(closed.field.items, max.field.items);
-  console.log('Crafting passed. Pack isolation, click, tool, bench range, pages, pin, repeat, maximum, close.');
+  console.log('Crafting passed. Locked ingredients, pack isolation, tool, bench range, pages, pin, repeat, maximum, close.');
 }, { layout: 0 });

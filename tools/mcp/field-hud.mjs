@@ -119,7 +119,12 @@ await withGame(async game => {
   assert.ok(!preview.pack && preview.field.hud.visible);
   await press('1');
   await press('E');
-  assert.equal((await aim(-4,0.7,0)).field.items.Wood, undefined);
+  const placedBench = await aim(-4, 0.7, 0);
+  assert.equal(placedBench.field.items.Wood, undefined);
+  const [title, cost, shortcuts] = placedBench.field.workshop.instructions.split('\n');
+  assert.match(title, /^Workbench +\/ +4 Plank +· +Need 1 more Wood$/);
+  assert.match(cost, /Cost +1 Wood/);
+  assert.match(shortcuts, /right-click.*Crafting.*Move/);
   await capture();
   const bench = await game.perform({op:'step',frames:2,pointer:[0.5,0.5],right:true});
   assert.ok(bench.console.open && !bench.field.hud.visible && !bench.field.hud.packVisible);
@@ -184,6 +189,7 @@ await withGame(async game => {
   await capture();
   const later = await step(310);
   assert.ok(hearth(later).output.Copper > 0);
+  assert.equal(later.field.objective, hearth(later).output.Copper + ' Copper ready at the hearth');
   assert.match(later.guide.following, /Copper ready at the hearth/);
   assert.doesNotMatch(later.guide.following, /Right-click|\bZ\b/);
   await capture();

@@ -13,7 +13,7 @@ use layout::{Layout, PAGE_SIZE};
 use machine::{Op, Snapshot};
 use solfall::console_view::{ConsoleView, StationInput, Tab as StationTab};
 use solfall_console::inventory::Quantity;
-use solfall_sim::{Item, Recipe};
+use solfall_sim::{Factory, Id, Item, Recipe};
 
 pub(super) use view::{refresh, setup};
 
@@ -32,7 +32,7 @@ pub(super) struct Pack {
     grab: Option<Grab>,
     stroke: Option<gestures::Stroke>,
     last_click: Option<(usize, Item, bool, u64)>,
-    source: Option<usize>,
+    source: Option<Source>,
     book: bool,
     starred: bool,
     history: Vec<Item>,
@@ -42,6 +42,13 @@ pub(super) struct Pack {
     machine: Option<Snapshot>,
     stock_page: usize,
     pub(super) request: Option<StationInput>,
+}
+
+#[derive(Clone, Copy)]
+enum Source {
+    Pack(usize),
+    Input,
+    Output,
 }
 
 #[derive(Clone, Copy)]
@@ -245,6 +252,7 @@ impl Pack {
             Op::Pause if machine.paused => "Machine resumed",
             Op::Pause => "Machine paused",
             Op::Collect => "All output collected",
+            Op::Withdraw(_) if matches!(self.source, Some(Source::Output)) => "Collected one",
             Op::Withdraw(_) => "One returned to pack",
             Op::Select(_) => "Recipe changed",
             Op::Return => "Unspent inputs returned",
@@ -315,7 +323,10 @@ impl Pack {
             Action::Close => self.request = Some(StationInput::Close),
             Action::Collect if right => {
                 if let Some(item) = self.machine.as_ref().and_then(|m| m.output) {
+                    self.source = Some(Source::Output);
                     self.transfer(Op::Withdraw(item));
+                } else {
+                    self.request = Some(StationInput::Message("Nothing ready to collect"));
                 }
             }
             Action::Collect if self.machine.as_ref().is_some_and(Snapshot::has_output) => {
@@ -504,33 +515,74 @@ impl Pack {
         }
     }
 
+    // World C can choose another recipe when the current one has no stock.
+    // The panel's Fill command stays on the explicitly selected recipe.
+    pub(in crate::shift) fn feed_machine(&mut self, f: &mut Factory, id: Id) -> Result<(), String> {
+        self.layout.reconcile(&f.inventory);
+        self.bulk_transfer(f, |f, p| f.auto_feed_available(id, |i| p.unlocked_count(i)))
+    }
+
     pub(in crate::shift) fn inventory_action(
         &mut self,
-        f: &mut solfall_sim::Factory,
+        f: &mut Factory,
         command: solfall_console::inventory::Command,
     ) -> Result<(), String> {
         use solfall_console::inventory::{Command, apply_available};
         // Classic inventory and recipe pages can add goods without visiting
         // the slot grid. Reconcile before checking what is really unlocked.
         if self.machine.is_none() {
+            self.source = None;
             self.layout.reconcile(&f.inventory);
+        }
+        // Withdraw normally prefers finished goods and falls back to input.
+        // A belt may have moved the last unit since the player saw this slot.
+        if let Command::Withdraw { port, item } = command
+            && let Some(s) = f.stations.get(&port.id)
+        {
+            match self.source {
+                Some(Source::Output) if s.output.get(item) == 0 => {
+                    return Err("Nothing ready to collect".into());
+                }
+                Some(Source::Input) if s.output.get(item) > 0 => {
+                    return Err(format!("Collect {} output first", item.name()));
+                }
+                _ => {}
+            }
         }
         // A direct click or drag can only spend one item type.
         if let Command::Insert { item, .. } = command {
+            if let Some(Source::Pack(slot)) = self.source {
+                if self.layout.locked(slot) {
+                    return Err("Stack locked   ·   L to unlock".into());
+                }
+                if self.layout.stock(slot) != Some(item) {
+                    return Err("Stack changed   ·   Pick it up again".into());
+                }
+            }
             let old = f.inventory.get(item);
             apply_available(f, command, |i| self.unlocked_count(i))?;
             self.spent(item, old - f.inventory.get(item));
             return Ok(());
         }
-        let track = matches!(command, Command::AutoFeed(_) | Command::DepositMatching(_));
-        let before = track.then(|| f.inventory.iter().collect::<Vec<_>>());
-        apply_available(f, command, |item| self.unlocked_count(item))?;
-        if let Some(before) = before {
-            for (item, old) in before {
-                let n = old.saturating_sub(f.inventory.get(item));
-                if n > 0 {
-                    self.spent_unlocked(item, n);
-                }
+        if matches!(command, Command::AutoFeed(_) | Command::DepositMatching(_)) {
+            return self.bulk_transfer(f, |f, p| {
+                apply_available(f, command, |i| p.unlocked_count(i))
+            });
+        }
+        apply_available(f, command, |item| self.unlocked_count(item))
+    }
+
+    fn bulk_transfer(
+        &mut self,
+        f: &mut Factory,
+        apply: impl FnOnce(&mut Factory, &Self) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let before = f.inventory.iter().collect::<Vec<_>>();
+        apply(f, self)?;
+        for (item, old) in before {
+            let n = old.saturating_sub(f.inventory.get(item));
+            if n > 0 {
+                self.spent_unlocked(item, n);
             }
         }
         Ok(())
@@ -552,7 +604,7 @@ impl Pack {
     }
 
     fn spent(&mut self, item: Item, amount: u32) {
-        let Some(from) = self.source.take() else {
+        let Some(Source::Pack(from)) = self.source.take() else {
             self.spent_unlocked(item, amount);
             return;
         };

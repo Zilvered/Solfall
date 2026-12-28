@@ -272,6 +272,12 @@ pub(crate) fn reserved_seam(works: &Installations, valley: &Valley, b: Block) ->
     })
 }
 
+impl Field {
+    pub(super) fn locked_supply(&self, plan: &Plan) -> Option<solfall_sim::Item> {
+        site::bill(plan).find_map(|line| self.locked_ingredient(&[line], 1))
+    }
+}
+
 fn quote(
     field: &Field,
     site: &Site,
@@ -306,6 +312,11 @@ fn quote(
             preview.result = Err(SiteError::SpawnBlocked);
         }
     });
+    if preview.result.is_ok()
+        && let Some(item) = field.locked_supply(&preview.piece.plan)
+    {
+        preview.result = Err(SiteError::Locked(item));
+    }
     preview
 }
 
@@ -430,6 +441,7 @@ fn update(
         // same exclusive Field borrow. Only inventory changes during payment.
         let plan = preview.piece.plan;
         let name = plan.shape.name();
+        let bill = site::bill(&plan);
         let outcome = preview
             .result
             .and_then(|_| {
@@ -437,7 +449,12 @@ fn update(
                     false
                 })
             })
-            .map(|_| format!("Placed    {name}"))
+            .map(|_| {
+                for line in bill {
+                    field.paid(&[line], 1);
+                }
+                format!("Placed    {name}")
+            })
             .map_err(|e| e.to_string());
         field.tell_as(outcome, super::Cue::Place);
     }
@@ -501,6 +518,58 @@ mod tests {
                 &mut self.ghost,
             )
         }
+    }
+
+    #[test]
+    fn a_locked_second_material_blocks_the_whole_purchase() {
+        let mut r = Rig::new();
+        let inventory = r.field.works.factory.inventory.clone();
+        let layout = &mut r.field.pack.layout;
+        layout.reconcile(&inventory);
+        layout.toggle_lock(layout.find(Item::Stone).unwrap());
+        let before = layout.clone();
+        let generation = r.site.generation();
+        assert!(r.press(&[KeyH]));
+        assert_eq!(
+            r.field.build.prompt,
+            Prompt::Refused(SiteError::Locked(Item::Stone))
+        );
+        assert!(r.press(&[KeyE]));
+        assert_eq!(r.field.message, Field::unlock_hint(Item::Stone));
+        assert_eq!(r.site.generation(), generation);
+        assert_eq!(r.site.buildings().iter().len(), 0);
+        assert_eq!(r.field.works.factory.inventory, inventory);
+        assert_eq!(r.field.pack.layout, before);
+    }
+
+    #[test]
+    fn placing_a_foundation_charges_unlocked_hotbar_planks_before_reserved_stock() {
+        use crate::shift::pack::layout::{BAR, PAGE_SIZE};
+        let mut r = Rig::new();
+        let inventory = &mut r.field.works.factory.inventory;
+        inventory.add(Item::Plank, 56);
+        let layout = &mut r.field.pack.layout;
+        layout.reconcile(inventory);
+        let reserved = layout.find(Item::Plank).unwrap();
+        assert_eq!(layout.count(reserved), 64);
+        layout.toggle_lock(reserved);
+        let spare = (0..PAGE_SIZE)
+            .find(|&i| layout.stock(i) == Some(Item::Plank) && layout.count(i) == 2)
+            .unwrap();
+        assert!(layout.move_slot(spare, BAR));
+        assert!(r.press(&[KeyH]));
+        assert_eq!(r.field.build.prompt, Prompt::Ready);
+        assert_eq!(r.field.pack.layout.count(BAR), 2);
+        assert!(r.press(&[KeyE]));
+        assert_eq!(r.site.buildings().iter().len(), 1);
+        let inventory = &r.field.works.factory.inventory;
+        assert_eq!(inventory.get(Item::Plank), 64);
+        assert_eq!(inventory.get(Item::Stone), 8);
+        let layout = &mut r.field.pack.layout;
+        layout.reconcile(inventory);
+        assert_eq!(layout.stock(BAR), None);
+        assert!(layout.locked(reserved));
+        assert_eq!(layout.count(reserved), 64);
     }
 
     #[test]

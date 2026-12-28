@@ -57,7 +57,11 @@ async function start(game, layout, batch, spares = batch) {
       await game.step(35, ['W']);
     }
     await aim(x + offset, y, z);
-    await take(name, batch ? count : 4, batch ? 'G' : 'C');
+    if (batch && s.field.quick_gather) {
+      await take(name, count);
+    } else {
+      for (let n = 4; n <= (batch ? count : 4); n += 4) await take(name, n, 'C');
+    }
   }
   await press('V');
   await take('Stone pick', 1, '1');

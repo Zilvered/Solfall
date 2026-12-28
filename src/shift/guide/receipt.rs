@@ -72,7 +72,7 @@ pub(super) fn update_entry(field: &Field, mut e: Entry) -> Entry {
         )
     } else if p.other_half(&f.inventory, CrushedCopper) {
         // Another ore may already have produced a different pair in a second hearth.
-        e = steps::smelt(f, e.title, solfall_sim::Recipe::SmeltCrushed, 1);
+        e = steps::smelt(field, e.title, solfall_sim::Recipe::SmeltCrushed, 1);
         e.costs.clear();
         e.detail = "1/2 collected · The matching piece is in your pack.".into();
         return e;

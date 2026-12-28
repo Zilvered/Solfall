@@ -201,7 +201,7 @@ fn details(p: &mut ChildSpawnerCommands, fonts: &Fonts) {
         cell(
             d,
             [235., 52., 145., 28.],
-            fonts.label("HAVE / NEED", 17., true, MUTED),
+            fonts.label("USABLE / NEED", 17., true, MUTED),
         );
         for i in 0..MATERIALS {
             let y = 83. + i as f32 * 34.;
@@ -276,39 +276,53 @@ fn pointer(
     }
 }
 
+enum Blocker {
+    Requirement(String),
+    Locked(Item),
+}
+
 impl Blueprint {
-    fn reason(self, f: &solfall_sim::Factory) -> Result<(), String> {
-        match self {
-            Self::Station(k) => f.can_build(k),
+    fn check(self, field: &Field) -> Result<(), Blocker> {
+        let f = &field.works.factory;
+        let locked = match self {
+            Self::Station(k) => {
+                f.can_build(k).map_err(Blocker::Requirement)?;
+                field.locked_ingredient(k.cost(), 1)
+            }
             Self::Structure(s, finish) => {
                 let p = Plan::new(s, finish, 0, 0, 0, 0);
-                crate::site::afford(f, &p).map_err(|e| e.to_string())
+                crate::site::afford(f, &p).map_err(|e| Blocker::Requirement(e.to_string()))?;
+                field.locked_supply(&p)
             }
+        };
+        match locked {
+            Some(item) => Err(Blocker::Locked(item)),
+            None => Ok(()),
         }
     }
 
-    fn status(self, f: &solfall_sim::Factory) -> (&'static str, Color) {
+    fn status(self, field: &Field) -> (&'static str, Color) {
         if let Self::Station(k) = self
             && k.unlock()
-                .is_some_and(|study| !f.progress.researched(study))
+                .is_some_and(|study| !field.works.factory.progress.researched(study))
         {
-            ("Research", MUTED)
-        } else if self.reason(f).is_ok() {
-            ("Ready", TEAL)
-        } else {
-            ("Missing", BAD)
+            return ("Research", MUTED);
+        }
+        match self.check(field) {
+            Ok(()) => ("Ready", TEAL),
+            Err(Blocker::Locked(_)) => ("Locked", GOLD),
+            Err(Blocker::Requirement(_)) => ("Missing", BAD),
         }
     }
 }
 
-const BIND_HELP: &str = "Click a slot, then a card to assign    /    Shift + 1–0   Bind highlighted    /    Right-click slot   Clear";
+const BIND_HELP: &str = "Click a slot, then a card    /    Shift + 1–0   Bind highlighted    /    Right-click or Ctrl + 1–0   Clear";
 const SLOT_HELP: &str = "An item in this slot moves back to the pack. Locked items stay put.";
 const WORLD_HELP: &str =
     "In the world, use a numbered shortcut to build again. Materials are spent when you place it.";
 
 fn caption(label: Label, field: &Field, bill: &[(Item, u32)]) -> (String, Color) {
     let m = &field.build_menu;
-    let f = &field.works.factory;
     let layout = &field.pack.layout;
     match label {
         Label::Name(i) | Label::Status(i) => {
@@ -318,13 +332,14 @@ fn caption(label: Label, field: &Field, bill: &[(Item, u32)]) -> (String, Color)
             if matches!(label, Label::Name(_)) {
                 (b.name().into(), CREAM)
             } else {
-                let (s, c) = b.status(f);
+                let (s, c) = b.status(field);
                 (s.into(), c)
             }
         }
         Label::Title => (m.selected().name().into(), GOLD),
-        Label::Reason => match m.selected().reason(f) {
-            Err(reason) => (reason, BAD),
+        Label::Reason => match m.selected().check(field) {
+            Err(Blocker::Requirement(reason)) => (reason, BAD),
+            Err(Blocker::Locked(item)) => (Field::unlock_hint(item), GOLD),
             Ok(()) => ("Materials ready   ·   Choose a site".into(), TEAL),
         },
         Label::Material(i) | Label::Amount(i) => {
@@ -334,7 +349,7 @@ fn caption(label: Label, field: &Field, bill: &[(Item, u32)]) -> (String, Color)
             if matches!(label, Label::Material(_)) {
                 (item.name().into(), CREAM)
             } else {
-                let have = f.inventory.get(item);
+                let have = field.spendable(item);
                 (
                     format!("{have}  /  {need}"),
                     if have >= need { TEAL } else { BAD },
@@ -363,8 +378,16 @@ fn caption(label: Label, field: &Field, bill: &[(Item, u32)]) -> (String, Color)
                 "Choose"
             } else if layout.blueprint(i).is_some() {
                 "Build"
-            } else if layout.shortcuts[i].is_some() {
-                return (format!("× {}", layout.count(pack::layout::BAR + i)), CREAM);
+            } else if locked_stack(layout, i) {
+                return ("Locked".into(), GOLD);
+            } else if let Some(item) = layout.shortcuts[i] {
+                let slot = pack::layout::BAR + i;
+                let uses = item.durability().saturating_sub(layout.wear(slot));
+                if uses > 0 {
+                    let unit = if uses == 1 { "use" } else { "uses" };
+                    return (format!("{uses} {unit}"), CREAM);
+                }
+                return (format!("× {}", layout.count(slot)), CREAM);
             } else {
                 "+  Bind"
             };
@@ -490,5 +513,63 @@ fn refresh(
         } else {
             image.color = Color::NONE;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_card_types_count_only_usable_materials_and_allow_free_previews() {
+        use bevy::input::keyboard::KeyCode::KeyB;
+        for (page, item, cost) in [
+            (None, Item::Wood, 4),
+            (Some(Finish::Timber), Item::Plank, 2),
+        ] {
+            let mut field = Field::default();
+            field.works.factory.inventory.add(item, cost);
+            field.works.factory.inventory.add(Item::Stone, 2);
+            let layout = &mut field.pack.layout;
+            layout.reconcile(&field.works.factory.inventory);
+            let slot = layout.find(item).unwrap();
+            layout.toggle_lock(slot);
+            let before = field.works.factory.inventory.clone();
+            let mut keys = ButtonInput::default();
+            keys.press(KeyB);
+            field.build_input(&keys, true);
+            field.build_menu.page = page;
+            let b = field.build_menu.selected();
+            let bill = b.cost();
+            assert_eq!(b.status(&field).0, "Locked");
+            assert_eq!(
+                caption(Label::Reason, &field, &bill).0,
+                Field::unlock_hint(item)
+            );
+            assert_eq!(
+                caption(Label::Amount(0), &field, &bill).0,
+                format!("0  /  {cost}")
+            );
+            field.build_menu.click = Some(Action::Card(0));
+            field.build_input(&default(), true);
+            assert!(!field.build_menu_open() && field.building());
+            assert_eq!(field.works.factory.inventory, before);
+            assert!(field.pack.layout.locked(slot));
+            field.pack.layout.toggle_lock(slot);
+            assert_eq!(b.status(&field).0, "Ready");
+        }
+    }
+
+    #[test]
+    fn worn_tool_and_locked_stack_are_identifiable_before_binding() {
+        let mut field = Field::default();
+        field.works.factory.inventory.add(Item::Pick, 1);
+        let layout = &mut field.pack.layout;
+        layout.reconcile(&field.works.factory.inventory);
+        layout.equip(Item::Pick);
+        layout.damage(pack::layout::BAR, Item::Pick.durability() - 1);
+        assert_eq!(caption(Label::Slot(0), &field, &[]).0, "1 use");
+        field.pack.layout.toggle_lock(pack::layout::BAR);
+        assert_eq!(caption(Label::Slot(0), &field, &[]).0, "Locked");
     }
 }

@@ -11,6 +11,12 @@ use serde::{Deserialize, Serialize};
 use solfall_sim::{Item, StationKind};
 pub(super) use view::install;
 
+// Blueprints also reserve their slots against inventory transfers, but they
+// can always be reassigned in this menu. Only a locked item prevents binding.
+fn locked_stack(layout: &pack::layout::Layout, i: usize) -> bool {
+    layout.shortcuts[i].is_some() && layout.locked(pack::layout::BAR + i)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(super) enum Blueprint {
     Station(StationKind),
@@ -91,6 +97,9 @@ impl Menu {
                 self.binding = Some(n);
                 return Some(Action::Confirm);
             }
+            if keys.any_pressed([ControlLeft, ControlRight]) {
+                return Some(Action::Clear(n));
+            }
             return Some(Action::Card(n));
         }
         if keys.any_just_pressed([Enter, NumpadEnter]) {
@@ -113,9 +122,6 @@ impl Menu {
         .find(|(key, _)| keys.just_pressed(*key))
         {
             self.selected = (self.selected as i32 + delta).rem_euclid(count as i32) as usize;
-            if keys.any_just_pressed([BracketLeft, BracketRight]) {
-                return Some(Action::Confirm);
-            }
         }
         None
     }
@@ -158,6 +164,12 @@ impl Field {
                 m.notice.clear();
             }
             Some(Action::Close) => m.open = false,
+            Some(Action::Slot(i)) if locked_stack(&self.pack.layout, i) => {
+                m.binding = None;
+                m.notice =
+                    "Locked slot   ·   Hover over this stack in the pack and press L to unlock"
+                        .into();
+            }
             Some(Action::Slot(i)) => {
                 m.notice.clear();
                 m.binding = (m.binding != Some(i)).then_some(i);
@@ -192,7 +204,6 @@ impl Field {
         let layout = &mut self.pack.layout;
         let m = &mut self.build_menu;
         m.binding = None;
-        let choice = choice.filter(|&b| layout.blueprint(i) != Some(b));
         let slot = (i + 1) % 10;
         let displaced = layout.shortcuts[i];
         m.notice = match layout.bind(i, choice) {

@@ -46,9 +46,9 @@ For a valley check, run `node tools/mcp/valley.mjs 0` and repeat with 1 and 2. E
 
 ## Field pack
 
-Run `node tools/mcp/crafting.mjs --private` after the development build above. Check that inventory keys spend nothing, the craft button equips a pick, and the other page requires a nearby workbench. The replay exercises direct crafting, page controls, pinning, repeat, maximum and closing. To verify the gathering rules in a public playtest, build with `cargo build --locked --profile prototype --features dev-mcp` alone and run `node tools/mcp/crafting.mjs` without the flag. G must give nothing when aiming at a branch. Rebuild with both features before tests that gather whole batches. Neither test executable is for distribution.
+Run `node tools/mcp/crafting.mjs --private` after the development build above. Check that inventory keys spend nothing, locked wood blocks quick craft and Max, the craft button equips a pick after unlocking, and the other page requires a nearby workbench. The replay also covers page controls, pinning, repeat and closing. To verify the gathering rules in a public playtest, build with `cargo build --locked --profile prototype --features dev-mcp` alone and run `node tools/mcp/crafting.mjs` without the flag. G must give nothing when aiming at a branch. Rebuild with both features before tests that gather whole batches. Neither test executable is for distribution.
 
-Run `node tools/mcp/build-menu.mjs` for pointer and keyboard assignment, switching between machines and structures, clearing a shortcut, persistence, wheel selection and paid placement. Both this and the crafting replay also support `$env:SOLFALL_MCP_SMALL = "1"`.
+Run `node tools/mcp/build-menu.mjs` for pointer and keyboard assignment, browsing with a pending slot, repeating a binding, clearing by right-click or Ctrl+number, persistence, wheel selection and paid placement. A locked stack must allow a preview but prevent payment until unlocked. Both this and the crafting replay also support `$env:SOLFALL_MCP_SMALL = "1"`.
 
 Run `node tools/mcp/pack.mjs` to gather and craft, split and distribute stacks, test locks, hover swaps, matching collection, wheel transfers, the offhand, recipe search, favorites, pins and reload. Repeat with `$env:SOLFALL_MCP_SMALL = "1"` in PowerShell to check the minimum window.
 
@@ -62,7 +62,9 @@ The existing `step` request also accepts `pointer: [x, y]` in normalized window 
 
 ## First production and saves
 
-Run `node tools/mcp/first-batch.mjs 0` from an empty valley. Repeat with layout 1 or 2 and optionally `--small`. This mines 13 copper, 4 tin, 3 iron and 6 coal, checks repeated and paused loads, runs parallel hearths, mixes and casts 16 bronze, retrofits a boiler and verifies the Industry chapter after collecting both ingots. Inspect the batch costs and remaining ore in the private frames.
+Run `node tools/mcp/first-batch.mjs 0` from an empty valley. With only `dev-mcp` enabled it gathers the starter materials four at a time. The private build can gather these in batches. Both builds mine 13 copper, 4 tin, 3 iron and 6 coal one unit at a time. Check the first hearth panel for 12 ore loaded, one ore left in the pack and 11 ingots left after taking one.
+
+The replay checks repeated and paused loads, runs parallel hearths and casts 16 bronze. Check the refused retrofit with locked bronze. The original hearth should still be visible under a red marker. The replay unlocks the bronze, installs the boiler and verifies the Industry chapter after collecting both ingots from the crushed ore. Repeat with layout 1 or 2 and optionally `--small`.
 
 Run `node tools/mcp/guide.mjs` to start with an empty pack, follow the field guide to supplies, craft a pick and place a workbench. The scenario also checks switching between Follow steps and a manual pin, panel focus, depleted nodes, station tracking and restoring a save. Compare the private captures listed in `guide.json` with their recorded costs and targets.
 
@@ -112,7 +114,7 @@ Press F9 to load the operating crusher. Right-click it and click the output. Clo
 
 ### Crusher controls
 
-Set `$env:SOLFALL_CRUSHER_SAVE` to the full path of `captures/mcp-*/saves/manual-1.sav` from the layout 1 steam replay and run `node tools/mcp/station-slots.mjs` at the default test size. It opens a private copy, collects one and then the remaining crusher output, loads the hearth, returns fuel, checks active batch protection, supplies the boiler and uses the workbench by pointer.
+Set `$env:SOLFALL_CRUSHER_SAVE` to the full path of `captures/mcp-*/saves/manual-1.sav` from the layout 1 steam replay and run `node tools/mcp/station-slots.mjs` at the default test size. It opens a private copy, collects one and then the remaining crusher output, checks that locked ore stays in the pack, unlocks and loads it, returns fuel, checks active batch protection, supplies the boiler and uses the workbench by pointer.
 
 Run the [steam workshop playtest](#steam-workshop-playtest) and replace the example directory below with the test directory it prints. The replay copies that game-generated checkpoint into a new hidden session. Use the test copy only.
 

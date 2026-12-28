@@ -17,9 +17,9 @@ pub(super) fn entries(f: &Factory) -> [Entry; 4] {
         } else if bench.is_none() {
             "Build a research bench near the coil line."
         } else if !p.researched(Study::AutomatedAssembly) {
-            "I at the research bench · 4 Research · Finish Automated Assembly."
+            "Right-click the bench · Click 4 Research · Finish Automated Assembly."
         } else {
-            "I at the research bench · 5 Order · Choose Start order."
+            "Right-click the research bench · Click 5 Order · Choose Start order."
         }
         .into(),
         detail: "The bench records deliveries. Factory checks also count before you start.".into(),
@@ -34,13 +34,13 @@ pub(super) fn entries(f: &Factory) -> [Entry; 4] {
         } else if bench.is_none() {
             "Build a research bench for the instrument."
         } else if p.ready_to_read() {
-            "I at the research bench · 5 Order · Select Read trace and press Enter."
+            "Click 5 Order at the bench · Select Read trace and press Enter."
         } else {
             p.order_hint()
         }
         .into(),
         detail: format!(
-            "{} / {ORDER_SIZE} coils received · I then 5 shows the four factory checks.",
+            "{} / {ORDER_SIZE} coils received · Order shows the four factory checks.",
             p.coils
         ),
         done: p.complete,

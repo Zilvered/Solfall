@@ -131,6 +131,16 @@ impl Workshop {
     pub(super) fn selected(&self) -> Kind {
         Kind::ALL[self.kind]
     }
+
+    fn retrofit_target(&self, field: &Field) -> Option<Id> {
+        let Target::Station(id) = field.target else {
+            return None;
+        };
+        (!self.selected().upgrade_cost().is_empty()
+            && field.works.factory.stations.get(&id)?.kind == Kind::Hearth)
+            .then_some(id)
+    }
+
     fn bench_job(&self) -> Recipe {
         Kind::Workbench.recipes()[self.bench]
     }
@@ -154,6 +164,14 @@ impl Workshop {
                 return Some(format!(
                     "Move {} #{id}    ·    Keeps contents and work\n{}\nF Rotate    E Move    Esc Cancel",
                     k.name(),
+                    self.note
+                ));
+            }
+            if self.copied.is_none() && self.retrofit_target(field).is_some() {
+                return Some(format!(
+                    "{}    /    Retrofit hearth    ·    {}\n{}\n[  ] Change    E Retrofit    Esc Cancel",
+                    k.name(),
+                    bill(k.upgrade_cost()),
                     self.note
                 ));
             }
@@ -188,6 +206,23 @@ impl Workshop {
         };
         let f = &works.factory;
         let s = f.stations.get(&id)?;
+        if s.kind == Kind::Workbench {
+            let recipe = self.bench_job();
+            let (item, count) = recipe.output();
+            let need = field
+                .craft_limit(recipe)
+                .err()
+                .unwrap_or_else(|| "Ready".into());
+            let batch = field
+                .batch_hint(s)
+                .map(|text| format!("     {text}"))
+                .unwrap_or_default();
+            return Some(format!(
+                "Workbench   /   {count} {}   ·   {need}\nCost   {}     [  ] Recipe     C Craft{batch}\nI or right-click   Open     V Crafting     T Copy     M Move     K Remove",
+                item.name(),
+                bill(recipe.inputs())
+            ));
+        }
         let name = format!(
             "{}   [I] or right-click   [T] Copy   [M] Move",
             s.kind.name()
@@ -198,20 +233,6 @@ impl Workshop {
             output = format!("   /   {output} ready");
         }
         Some(match s.kind {
-            Kind::Workbench => {
-                let r = self.bench_job();
-                let (i, n) = r.output();
-                let need = f.can_craft(r, 1).err().unwrap_or_else(|| "Ready".into());
-                let batch = field
-                    .batch_hint(s)
-                    .map(|text| format!("     {text}"))
-                    .unwrap_or_default();
-                format!(
-                    "{name}    /    {n} {}    ·    {need}\n{}\nV   Crafting{batch}     K   Dismantle",
-                    i.name(),
-                    bill(r.inputs())
-                )
-            }
             Kind::ResearchBench => {
                 let study = Study::ALL[self.study];
                 let selection = if order_ready(f) {
@@ -532,12 +553,7 @@ impl Field {
             return;
         }
         let previous_kind = w.kind;
-        if let Some(i) = [
-            Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9,
-        ]
-        .iter()
-        .position(|&k| keys.just_pressed(k))
-        {
+        if let Some(i) = super::pack::number(keys) {
             w.kind = i;
         } else if keys.any_just_pressed([BracketLeft, BracketRight]) {
             w.kind = cycle(w.kind, Kind::ALL.len(), keys.just_pressed(BracketLeft));
@@ -549,33 +565,54 @@ impl Field {
         let kind = w.selected();
         let turns = w.turns;
         let copied = w.copied;
-        let upgrade = if let Target::Station(id) = self.target
-            && !kind.upgrade_cost().is_empty()
-            && self.works.factory.stations[&id].kind == Kind::Hearth
-        {
-            // Copying must never replace a running hearth or detach its lines.
-            if copied.is_some() {
-                plant.preview(None);
-                self.note("Aim at a free site to place a copy".into());
-                return;
-            }
-            Some(id)
-        } else {
-            None
-        };
-        let hint = if let Some(id) = upgrade {
+        let upgrade = self.workshop.retrofit_target(self);
+        // Copying must never replace a running hearth or detach its lines.
+        if copied.is_some() && upgrade.is_some() {
             plant.preview(None);
-            match solfall_console::station::retrofit_ready(&self.works.factory.stations[&id]) {
-                Ok(()) => format!("E   Retrofit hearth    /    {}", bill(kind.upgrade_cost())),
-                Err(reason) => reason,
-            }
-        } else {
-            let (ghost, check) = self.works.preview(valley, area, kind, point, turns);
-            plant.preview(Some(ghost));
-            check.err().unwrap_or_else(|| "Ready to place".to_owned())
+            self.note("Aim at a free site to place a copy".into());
+            return;
+        }
+        let (cost, check) =
+            if let Some(id) = upgrade {
+                let cost = kind.upgrade_cost();
+                let check = self
+                    .works
+                    .check_upgrade(valley, area, id, kind)
+                    .and_then(|()| self.check_payment(cost));
+                // Mark the existing hearth red on refusal, without drawing a
+                // second machine through it.
+                plant.preview(self.works.pose(id).filter(|_| check.is_err()).map(
+                    |(base, turns)| crate::plant::Preview {
+                        kind: Kind::Hearth,
+                        base,
+                        turns,
+                        valid: false,
+                    },
+                ));
+                (cost, check)
+            } else {
+                let cost = kind.cost();
+                let (mut ghost, check) = self.works.preview(valley, area, kind, point, turns);
+                let check = check.and_then(|()| self.check_payment(cost));
+                ghost.valid = check.is_ok();
+                plant.preview(Some(ghost));
+                (cost, check)
+            };
+        let hint = match &check {
+            Err(reason) => reason.as_str(),
+            Ok(()) if upgrade.is_some() => "Ready to retrofit",
+            Ok(()) => "Ready to place",
         };
-        self.note(format!("{}    ·    {hint}", FACING[turns as usize]));
+        self.note(if upgrade.is_some() {
+            hint.to_owned()
+        } else {
+            format!("{}    ·    {hint}", FACING[turns as usize])
+        });
         if !keys.just_pressed(KeyE) {
+            return;
+        }
+        if let Err(reason) = check {
+            self.tell_tool(Err(reason));
             return;
         }
         let result = if let Some(id) = upgrade {
@@ -584,6 +621,7 @@ impl Field {
             self.works.place(valley, area, kind, point, turns)
         };
         if let Ok(id) = result {
+            self.paid(cost, 1);
             if let Some(job) = copied.and_then(|s| s.recipe) {
                 // A new station has no partial job. Research never decreases
                 // during placement and loading a save discards the tool.
@@ -641,14 +679,17 @@ impl Field {
                 return Ok(String::new());
             }
             Kind::Crate if keys.just_pressed(KeyC) => {
+                use solfall_console::inventory::{Command, Quantity};
                 let (item, n) = w
                     .cargo(&f.inventory)
                     .ok_or("Choose an item from your pack")?;
-                let count = n.min(s.space(item)).min(64);
-                if count == 0 {
-                    return Err("Storage full".into());
-                }
-                f.insert(id, item, count)?;
+                let command = Command::Insert {
+                    port: s.into(),
+                    item,
+                    quantity: Quantity::Stack(64),
+                };
+                self.pack.inventory_action(f, command)?;
+                let count = n - f.inventory.get(item);
                 w.stock = 0;
                 return Ok(format!("Stored {count} {}", item.name()));
             }
@@ -661,7 +702,19 @@ impl Field {
                 f.select(id, next)?;
                 return Ok(String::new());
             }
-            _ if keys.just_pressed(KeyC) => f.auto_feed(id)?,
+            _ if keys.just_pressed(KeyC) => {
+                if let Err(reason) = self.pack.feed_machine(f, id) {
+                    let station = &f.stations[&id];
+                    if let Some((item, _)) = f.inventory.iter().find(|&(i, n)| {
+                        station.accepts(i)
+                            && station.space(i) > 0
+                            && self.pack.layout.locked_count(i) >= n
+                    }) {
+                        return Err(Self::unlock_hint(item));
+                    }
+                    return Err(reason);
+                }
+            }
             _ if keys.just_pressed(KeyZ) => {
                 let label = summary(&s.output);
                 f.collect(id)?;

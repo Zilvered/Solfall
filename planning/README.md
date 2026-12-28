@@ -58,6 +58,8 @@ Before sending a playtest to other people, build without `playtest-tools` or `de
 
 Try the [workshop batch](../README.md#first-workshop) with 13 copper ore, 4 tin ore, 3 iron ore and 6 coal. Run two hearths together, retrofit one and check that the other can smelt the crushed pair. Compare the displayed cost with the actual transfer after locking a stack or pausing a machine.
 
+Try reserving your last wood with **L** in the [field pack](../README.md#field-pack). Check the pick and workbench bills, try paying with a different stack and verify the reserved stack stays put. Try a full hotbar and a locked pick. Check that the guidance tells you how to recover. Take just one ingot from a finished batch and compare the remaining count with the HUD. Keep one ore for crushing.
+
 The [opening route](../README.md#field-guide) now follows missing materials, tool selection, placement and ingot collection. Test the first 30 minutes with a new player. Can they recover from spending the last wood, using the wrong tool, choosing the wrong recipe or pausing the hearth? Check whether they can explain how one ore becomes two ingots after crushing. Keep time to first copper and points of confusion separate from scripted replay results.
 
 The [double copper check](../tools/mcp/README.md#crusher-controls) covers a split pair, a dropped piece under another pile, reloading and resuming a paused hearth. In a playtest, check whether the player understands that the first ingot still counts after they spend it.

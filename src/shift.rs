@@ -191,22 +191,84 @@ impl Field {
         }
     }
 
-    fn craft_limit(&self, recipe: Recipe) -> u32 {
-        recipe
-            .inputs()
+    // Gathering updates the ledger before the pack is opened. Only the
+    // reserved quantities need a lookup in the physical slots.
+    fn spendable(&self, item: Item) -> u32 {
+        self.works
+            .factory
+            .inventory
+            .get(item)
+            .saturating_sub(self.pack.layout.locked_count(item))
+    }
+
+    fn unlock_hint(item: Item) -> String {
+        crate::site::SiteError::Locked(item).to_string()
+    }
+
+    fn fuel_locked(&self) -> bool {
+        solfall_sim::FUELS
             .iter()
-            .map(|&(k, n)| self.works.factory.inventory.get(k) / n)
-            .min()
-            .unwrap_or(1)
+            .any(|&i| self.works.factory.inventory.get(i) > 0)
+            && solfall_sim::FUELS.iter().all(|&i| self.spendable(i) == 0)
+    }
+
+    fn locked_ingredient(&self, bill: &[(Item, u32)], batches: u32) -> Option<Item> {
+        bill.iter().find_map(|&(item, cost)| {
+            let total = self.works.factory.inventory.get(item);
+            let need = cost.saturating_mul(batches);
+            (total >= need && self.spendable(item) < need).then_some(item)
+        })
+    }
+
+    // The simulation owns the bill and the inventory ledger. The player's
+    // physical stack locks are the one extra condition on a purchase.
+    fn check_payment(&self, bill: &[(Item, u32)]) -> Result<(), String> {
+        match self.locked_ingredient(bill, 1) {
+            Some(item) => Err(Self::unlock_hint(item)),
+            None => Ok(()),
+        }
+    }
+
+    fn paid(&mut self, bill: &[(Item, u32)], batches: u32) {
+        // Reconciliation normally preserves the hotbar first. Deduct from
+        // the free stack instead when the pack contains reserved stock.
+        for &(item, cost) in bill {
+            if self.pack.layout.locked_count(item) > 0 {
+                self.pack.spent_unlocked(item, cost * batches);
+            }
+        }
+    }
+
+    fn craft_limit(&self, recipe: Recipe) -> Result<u32, String> {
+        let factory = &self.works.factory;
+        factory.can_craft(recipe, 1)?;
+        let (output, units) = recipe.output();
+        let mut limit = (u32::MAX - factory.inventory.get(output)) / units;
+        for &(item, cost) in recipe.inputs() {
+            let available = self.spendable(item);
+            if available < cost {
+                return Err(Self::unlock_hint(item));
+            }
+            limit = limit.min(available / cost);
+        }
+        Ok(limit)
     }
 
     fn craft(&mut self, recipe: Recipe, maximum: bool) -> Result<String, String> {
         let batches = if maximum {
-            self.craft_limit(recipe).max(1)
+            self.craft_limit(recipe)?
         } else {
             1
         };
+        self.craft_batches(recipe, batches)
+    }
+
+    fn craft_batches(&mut self, recipe: Recipe, batches: u32) -> Result<String, String> {
+        if let Some(item) = self.locked_ingredient(recipe.inputs(), batches) {
+            return Err(Self::unlock_hint(item));
+        }
         self.works.factory.craft(recipe, batches)?;
+        self.paid(recipe.inputs(), batches);
         self.pack.remember(recipe);
         let item = recipe.output().0;
         self.pack.layout.reconcile(&self.works.factory.inventory);
@@ -250,6 +312,9 @@ impl Field {
         let item = node.kind.item();
         let method = self.method(node);
         if let Method::Needs(tool) = method {
+            if let Some(reason) = tool.equip_blocker(self) {
+                return Err(reason.into());
+            }
             let next = if tool.available(self) {
                 "Middle-click to equip"
             } else {
@@ -505,6 +570,7 @@ fn play(
             &mut plant,
             site.buildings(),
         ) {
+            console.restrict_pack_costs(|item| f.spendable(item));
             f.next_take = None;
             return;
         }
@@ -724,6 +790,47 @@ mod tests {
         assert!(f.drops.is_empty());
         assert!(f.water().is_err());
         assert_eq!(f.works.factory.inventory.get(Item::Water), 4);
+    }
+
+    #[test]
+    fn hand_and_workbench_batches_leave_the_locked_stack_in_place() {
+        use pack::layout::BAR;
+        let mut field = Field::default();
+        let bag = &mut field.works.factory.inventory;
+        bag.add(Item::Wood, 68);
+        bag.add(Item::Fiber, 6);
+        let layout = &mut field.pack.layout;
+        layout.reconcile(bag);
+        let locked = layout.find(Item::Wood).unwrap();
+        layout.toggle_lock(locked);
+        let spare = (0..50)
+            .find(|&i| layout.stock(i) == Some(Item::Wood) && i != locked)
+            .unwrap();
+        assert!(layout.move_slot(spare, BAR));
+        let before = bag.clone();
+        assert_eq!(field.craft_limit(Recipe::Hammer), Ok(2));
+        assert!(
+            field
+                .craft_batches(Recipe::Hammer, 3)
+                .unwrap_err()
+                .contains("Unlock Wood")
+        );
+        assert_eq!(field.works.factory.inventory, before);
+        assert_eq!(field.pack.previous, None);
+        field.craft(Recipe::Hammer, true).unwrap();
+        assert_eq!(field.works.factory.inventory.get(Item::Hammer), 2);
+        assert_eq!(field.works.factory.inventory.get(Item::Wood), 64);
+        assert_eq!(field.pack.layout.count(locked), 64);
+        assert!(field.pack.layout.locked(locked));
+        assert_eq!(field.spendable(Item::Wood), 0);
+        assert_eq!(
+            field.craft(Recipe::Hammer, false),
+            field.craft(Recipe::Hammer, true)
+        );
+        assert_eq!(field.works.factory.inventory.get(Item::Wood), 64);
+        field.pack.layout.toggle_lock(locked);
+        field.craft(Recipe::Hammer, false).unwrap();
+        assert_eq!(field.works.factory.inventory.get(Item::Wood), 62);
     }
 
     #[test]

@@ -308,18 +308,20 @@ impl Factory {
         unlocked: impl Fn(Item) -> u32,
     ) -> Result<(), String> {
         let m = self.get(id)?;
-        let stocked = |r: Recipe| {
-            r.inputs()
-                .iter()
-                .any(|&(i, _)| m.input.get(i) != 0 || self.inventory.get(i) != 0)
+        // A reserved stack can keep the current recipe selected, but it
+        // cannot justify switching to a recipe we cannot actually load.
+        let stocked = |r: Recipe, current: bool| {
+            r.inputs().iter().any(|&(i, _)| {
+                m.input.get(i) != 0 || (self.inventory.get(i) != 0 && (current || unlocked(i) > 0))
+            })
         };
         if m.work == 0
-            && m.recipe.is_some_and(|r| !stocked(r))
+            && m.recipe.is_some_and(|r| !stocked(r, true))
             && let Some(&r) = m
                 .kind
                 .recipes()
                 .iter()
-                .find(|&&r| stocked(r) && self.gate(r.unlock()).is_ok())
+                .find(|&&r| stocked(r, false) && self.gate(r.unlock()).is_ok())
         {
             self.select(id, r)?
         }

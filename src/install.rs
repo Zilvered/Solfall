@@ -323,8 +323,8 @@ impl Installations {
         Ok(id)
     }
 
-    pub fn upgrade(
-        &mut self,
+    pub(crate) fn check_upgrade(
+        &self,
         valley: &Valley,
         area: Area,
         id: Id,
@@ -347,6 +347,17 @@ impl Installations {
             seam: None,
         };
         self.check_site(valley, area, &fit, Some(id))?;
+        Ok(())
+    }
+
+    pub fn upgrade(
+        &mut self,
+        valley: &Valley,
+        area: Area,
+        id: Id,
+        kind: StationKind,
+    ) -> Result<(), String> {
+        self.check_upgrade(valley, area, id, kind)?;
         self.factory.upgrade(id, kind)
     }
 

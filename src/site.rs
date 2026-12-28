@@ -21,6 +21,7 @@ use std::{
 pub enum SiteError {
     Layout(BuildError),
     Need(Item, u32),
+    Locked(Item),
     NoRoom(Item),
     FirstPlateLocked,
     StampLocked,
@@ -40,6 +41,7 @@ impl fmt::Display for SiteError {
         match *self {
             Self::Layout(e) => e.fmt(f),
             Self::Need(item, n) => write!(f, "Need {n} more {}", item.name()),
+            Self::Locked(item) => write!(f, "Unlock {} with L in the pack", item.name()),
             Self::NoRoom(item) => write!(f, "Make room for the recovered {}", item.name()),
             Self::FirstPlateLocked => f.write_str("Press an electric steel plate first"),
             Self::StampLocked => f.write_str("Read the first solar trace to unlock this stamp"),
@@ -53,7 +55,9 @@ impl fmt::Display for SiteError {
 impl std::error::Error for SiteError {}
 
 /// The same conversion feeds cost previews, payment and full recovery.
-pub fn bill(plan: &Plan) -> impl ExactSizeIterator<Item = (Item, u32)> {
+/// Only the static material list is borrowed, so a caller can keep the
+/// iterator while moving the plan into the site.
+pub fn bill(plan: &Plan) -> impl ExactSizeIterator<Item = (Item, u32)> + use<> {
     plan.bill().iter().map(|&(supply, count)| {
         let item = match supply {
             Supply::Timber => Item::Plank,

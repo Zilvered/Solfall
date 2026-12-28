@@ -20,10 +20,10 @@ impl Field {
             ground: &|p| buildings.support_height(p, ground(p)),
             blocked: &|b| blocks_spawn(b) || buildings.intersects(b),
         };
-        let check = |key: solfall_console::routing::RouteKey| {
-            self.works
-                .can_connect(valley, area, key.from, key.to, key.kind)
-        };
+        let request = view
+            .custom_station_id()
+            .and_then(|_| self.pack.request.take());
+        let check = |key| self.quote_line(valley, area, key).map(|_| ());
         if !view.is_open() {
             if self.build.active() || self.workshop.placing || !keys.just_pressed(KeyCode::KeyI) {
                 return false;
@@ -56,7 +56,7 @@ impl Field {
             return true;
         }
         let intent = if view.custom_station_id().is_some() {
-            view.station_input(&self.works.factory, self.pack.request.take(), check)
+            view.station_input(&self.works.factory, request, check)
         } else {
             view.input_with(&self.works.factory, keys, check)
         };
@@ -85,25 +85,30 @@ impl Field {
             }
             Some(Intent::Execute(action)) => {
                 let result = match action {
-                    Action::Routing(Route::Connect(k)) => {
-                        self.works.connect(valley, area, k.from, k.to, k.kind)
-                    }
+                    Action::Routing(Route::Connect(k)) => self.connect_line(valley, area, k),
                     Action::Routing(Route::Disconnect(k)) => {
                         self.works.disconnect(area.feet, k.from, k.to, k.kind)
                     }
                     Action::Station(Station::Retrofit { id, target }) => {
-                        self.works.upgrade(valley, area, id, target).map(|()| {
+                        self.check_payment(target.upgrade_cost()).and_then(|()| {
+                            self.works.upgrade(valley, area, id, target)?;
+                            self.paid(target.upgrade_cost(), 1);
                             crate::shift::vents::refresh(&mut self.works, buildings);
+                            Ok(())
                         })
                     }
                     _ if view
                         .id()
                         .is_some_and(|id| self.works.reachable(area.feet, id)) =>
                     {
-                        if let Action::Inventory(command) = action {
-                            self.pack.inventory_action(&mut self.works.factory, command)
-                        } else {
-                            solfall_console::apply(&mut self.works.factory, action)
+                        match action {
+                            Action::Inventory(command) => {
+                                self.pack.inventory_action(&mut self.works.factory, command)
+                            }
+                            Action::Station(Station::Craft { recipe, batches }) => {
+                                self.craft_batches(recipe, batches).map(|_| ())
+                            }
+                            _ => solfall_console::apply(&mut self.works.factory, action),
                         }
                     }
                     _ => Err("Move closer to the station".into()),

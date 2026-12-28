@@ -53,6 +53,18 @@ await withGame(async game => {
 
   const hearth = await open('Hearth');
   const coal = [0.84, 0.50];
+  const oreSlot = collected.field.pack.slots.find(([, item]) => item === 'Crushed copper');
+  assert.ok(oreSlot && oreSlot[0] < 10, 'expected crushed ore in the first pack row');
+  const hoverOre = () => perform({op:'step',frames:3,pointer:[0.085 + oreSlot[0] * 0.066, 0.399]});
+  await hoverOre();
+  const locked = await press('L');
+  assert.ok(locked.field.pack.slots.find(([i]) => i === oreSlot[0])[2]);
+  const rejected = await click([0.30, 0.13]);
+  assert.deepEqual(rejected.field.items, collected.field.items);
+  assert.equal(machine(rejected, hearth).input['Crushed copper'] ?? 0, 0);
+  await capture();
+  await hoverOre();
+  assert.ok(!(await press('L')).field.pack.slots.find(([i]) => i === oreSlot[0])[2]);
   const loaded = await click([0.30, 0.13]);
   assert.equal(machine(loaded, hearth).input['Crushed copper'], 1);
   assert.equal(loaded.field.items['Crushed copper'], 1);

@@ -280,6 +280,49 @@ impl ConsoleView {
     pub fn notice(&self) -> &str {
         self.screen.as_ref().map_or("", |s| &s.notice)
     }
+
+    /// Apply the player's pack reservations to a freshly drawn bill. Other
+    /// rows can refer to station buffers or research wells, not the pack.
+    pub fn restrict_pack_costs(&mut self, available: impl Fn(solfall_sim::Item) -> u32) {
+        use solfall_console::{
+            routing::Command::Connect,
+            station::Command::{Craft, Retrofit},
+        };
+        let Some(screen) = self.screen.as_mut().filter(|_| self.dirty) else {
+            return;
+        };
+        let mut adjusted = false;
+        for row in &mut screen.page.panel.rows {
+            let Some(button) = row.buttons.iter_mut().find(|b| {
+                matches!(
+                    b.action,
+                    Action::Station(Craft { .. } | Retrofit { .. }) | Action::Routing(Connect(_))
+                )
+            }) else {
+                continue;
+            };
+            for cost in &mut row.costs {
+                let free = available(cost.item);
+                if free < cost.have {
+                    adjusted = true;
+                    cost.have = free;
+                    if free < cost.need && button.disabled.is_none() {
+                        button.disabled =
+                            Some(format!("Unlock {} in the pack with L", cost.item.name()));
+                    }
+                }
+            }
+        }
+        if adjusted && screen.workbench() {
+            screen.page.stats[2].value = screen
+                .rows()
+                .iter()
+                .filter(|r| r.buttons.iter().any(|b| b.disabled.is_none()))
+                .count()
+                .to_string();
+        }
+    }
+
     pub fn inform(&mut self, message: String) {
         if let Some(s) = &mut self.screen {
             s.notice = message;

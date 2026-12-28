@@ -86,6 +86,15 @@ impl Layout {
         self.locked.contains(&slot) || self.reserved(slot)
     }
 
+    pub(in crate::shift) fn locked_count(&self, item: Item) -> u32 {
+        self.locked
+            .iter()
+            .copied()
+            .filter(|&slot| self.item(slot) == Some(item))
+            .map(|slot| self.count(slot))
+            .sum()
+    }
+
     fn reserved(&self, slot: usize) -> bool {
         (BAR..OFF).contains(&slot) && self.builds[slot - BAR].is_some()
     }

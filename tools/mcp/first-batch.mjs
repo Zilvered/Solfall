@@ -39,6 +39,29 @@ await withGame(async game => {
     return after;
   }
 
+  async function click(pointer, button = 'left') {
+    await game.perform({ op: 'step', frames: 2, pointer, [button]: true });
+    return step(2);
+  }
+
+  // Exercise a new player's first load and collection using the actual panel.
+  // The later machines still exercise the keyboard shortcuts.
+  async function openHearth(id) {
+    await look(id);
+    const opened = await click([0.5, 0.5], 'right');
+    assert.ok(opened.console.open && opened.field.hud.packVisible);
+  }
+
+  async function reserveBronze(locked) {
+    const pack = (await press('Tab')).field.pack;
+    const slot = pack.slots.find(([, item]) => item === 'Bronze');
+    assert.ok(slot && slot[0] < 10, 'expected bronze in the first pack row');
+    await game.perform({ op: 'step', frames: 3, pointer: [0.085 + slot[0] * 0.066, 0.235] });
+    const changed = (await press('L')).field.pack;
+    assert.equal(changed.slots.find(([i]) => i === slot[0])[2], locked);
+    await press('Escape');
+  }
+
   const start = await stockOpening(game, layout);
   assert.ok(start.hidden && start.low);
   assert.equal(start.field.wear, 26);
@@ -47,9 +70,14 @@ await withGame(async game => {
   const bench = await place('1', 'Workbench', -4, 0);
   const a = await place('2', 'Hearth', -4, 2);
   const b = await place('2', 'Hearth', -4, -2);
-  await look(a);
+  const empty = await look(a);
   await capture();
-  const copper = await batch(a, /12 Copper ore.*2 Coal.*1 ore left/);
+  assert.match(empty.field.workshop.batch, /12 Copper ore.*2 Coal.*1 ore left/);
+  await openHearth(a);
+  const copper = await click([0.84, 0.70]);
+  assert.equal(machine(copper, a).input['Copper ore'], 12);
+  await capture();
+  await press('Escape');
   assert.equal(copper.field.items['Copper ore'], 1);
   assert.equal(copper.field.items.Coal, 4);
   assert.deepEqual((await press('G')).field.items, copper.field.items);
@@ -69,7 +97,18 @@ await withGame(async game => {
   await job(b, 'Smelt iron');
   await batch(b, /3 Iron ore/);
   await collect(game, b, 'Iron', 3);
-  await collect(game, a, 'Copper', 12);
+  let ready = await look(a);
+  for (let i = 0; i < 15 && machine(ready, a).output.Copper !== 12; i++) ready = await step(300);
+  assert.equal(machine(ready, a).output.Copper, 12);
+  await openHearth(a);
+  const output = [0.75, 0.13];
+  const first = await click(output, 'right');
+  assert.equal(first.field.items.Copper, 1);
+  assert.equal(machine(first, a).output.Copper, 11);
+  assert.equal(first.field.objective, '11 Copper ready at the hearth');
+  await capture();
+  assert.equal((await click(output)).field.items.Copper, 12);
+  await press('Escape');
 
   await look(bench);
   for (let i = 0; i < 2; i++) await press('Next');
@@ -87,9 +126,23 @@ await withGame(async game => {
   await press('R');
   await collect(game, a, 'Bronze', 16);
 
+  // A blocked retrofit must leave the original hearth visible and intact.
+  await reserveBronze(true);
   await look(b);
   await press('B');
-  assert.match((await press('3')).field.workshop.instructions, /Retrofit hearth/);
+  const denied = await press('3');
+  assert.match(denied.field.workshop.instructions, /Unlock Bronze/);
+  const refused = await press('E');
+  assert.equal(machine(refused, b).kind, 'Hearth');
+  assert.deepEqual(refused.field.items, denied.field.items);
+  await capture();
+  await press('Escape');
+  await reserveBronze(false);
+  await look(b);
+  await press('B');
+  const preview = await press('3');
+  assert.match(preview.field.workshop.instructions, /Retrofit hearth/);
+  assert.match(preview.field.workshop.instructions, /Ready to retrofit/);
   assert.equal(machine(await press('E'), b).kind, 'Boiler');
   await look(b);
   await press('C');

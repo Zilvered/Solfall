@@ -109,7 +109,7 @@ fn snapshot(field: &Field) -> Option<(Recipe, [u32; ROWS])> {
     let recipe = field.pack.layout.pinned?;
     let mut stock = [0; ROWS];
     for (count, &(item, _)) in stock.iter_mut().zip(recipe.inputs()) {
-        *count = field.works.factory.inventory.get(item);
+        *count = field.spendable(item);
     }
     Some((recipe, stock))
 }
