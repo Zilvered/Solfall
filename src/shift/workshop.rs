@@ -92,7 +92,7 @@ fn storable(bag: &Inventory) -> impl Iterator<Item = (Item, u32)> {
 
 pub(super) fn order_ready(f: &solfall_sim::Factory) -> bool {
     // Both end studies have the same prerequisite. Neither order may strand the other.
-    Study::ALL.iter().all(|&s| f.progress.researched(s))
+    !f.is_demo() && Study::ALL.iter().all(|&s| f.progress.researched(s))
 }
 
 fn ground(p: Vec3) -> f32 {
@@ -262,7 +262,7 @@ impl Workshop {
         }
         Some(match s.kind {
             Kind::ResearchBench => {
-                let study = Study::ALL[self.study];
+                let study = f.studies()[self.study];
                 let selection = if order_ready(f) {
                     f.progress.order_hint().to_owned()
                 } else {
@@ -276,8 +276,9 @@ impl Workshop {
                         }
                     )
                 };
+                let action = if f.is_demo() { "Start" } else { "Start / Read" };
                 format!(
-                    "{name}   ·   {state}\n{selection}\n[I]   Open panel     [  ]   Study     Enter   Start / Read     K   Remove"
+                    "{name}   ·   {state}\n{selection}\n[I]   Open panel     [  ]   Study     Enter   {action}     K   Remove"
                 )
             }
             Kind::BeltPost => format!(
@@ -591,7 +592,12 @@ impl Field {
             if let Some(i) = super::pack::number(keys) {
                 w.kind = i;
             } else if keys.any_just_pressed([BracketLeft, BracketRight]) {
-                w.kind = cycle(w.kind, Kind::ALL.len(), keys.just_pressed(BracketLeft));
+                loop {
+                    w.kind = cycle(w.kind, Kind::ALL.len(), keys.just_pressed(BracketLeft));
+                    if self.works.factory.allows_station(w.selected()) {
+                        break;
+                    }
+                }
             }
             if previous_kind != w.kind {
                 w.copied = None;
@@ -719,7 +725,12 @@ impl Field {
         let change = prev || keys.just_pressed(BracketRight);
         match s.kind {
             kind if kind.is_bench() && change => {
-                w.bench = cycle(w.bench, Kind::Workbench.recipes().len(), prev);
+                loop {
+                    w.bench = cycle(w.bench, Kind::Workbench.recipes().len(), prev);
+                    if f.allows_recipe(w.bench_job()) {
+                        break;
+                    }
+                }
                 return Ok(String::new());
             }
             kind if kind.is_bench() && keys.just_pressed(KeyC) => {
@@ -736,10 +747,10 @@ impl Field {
                     f.start_order(id)?;
                     return Ok("Order accepted   ·   Six coils".into());
                 }
-                f.study(id, Study::ALL[w.study])?;
+                f.study(id, f.studies()[w.study])?;
             }
             Kind::ResearchBench if change => {
-                w.study = cycle(w.study, Study::ALL.len(), prev);
+                w.study = cycle(w.study, f.studies().len(), prev);
                 return Ok(String::new());
             }
             Kind::Crate | Kind::IndustrialCrate if change => {

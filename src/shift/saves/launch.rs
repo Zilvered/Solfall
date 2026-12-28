@@ -96,7 +96,7 @@ pub(super) fn update(
                 return gateway.fail("Choose a readable manual slot.");
             }
             live.enter(
-                Field::default(),
+                Field::new_shift(live.field.works.factory.is_demo()),
                 Valley::new(layout),
                 Player::in_valley(),
                 Site::default(),

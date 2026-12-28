@@ -188,6 +188,16 @@ Use [progress.mjs](progress.mjs) with the hidden low-graphics client. Each comma
 
 Replace each placeholder with the quoted path printed by the preceding stage. Look in that run’s `captures/mcp-*` directory for screenshots and `progress.json` with the executable hash and final state. Long stages run thousands of frames. The game handles all gathering, production and research at the normal simulation rate.
 
+### First Plate demo
+
+Build the development client with `cargo build --locked --profile prototype --features dev-mcp,first-plate-demo --bin solfall`. Set `SOLFALL_EXE` to that executable. Use the full game for the seven-study and coil-order checks.
+
+- `node tools/mcp/start-shift.mjs --first-plate-demo --small` starts at the title with temporary profiles. Verify the demo heading, goal and separate-save reminder.
+- `node tools/mcp/demo-scope.mjs --small` tries to bypass the full-game cards by selecting, dragging or binding shortcuts. It also checks crafting and the item catalog.
+- `node tools/mcp/plate-supply.mjs --first-plate-demo` starts from supplied materials. Interrupt the turbine mid-cycle. Finish a plate behind Build and while unfocused. Check that the notice waits for the player to return. Resume the saved cycle, collect one plate, check the four-study desk, reload and build again. Compare the two workshop summaries.
+
+Run `node tools/mcp/progress.mjs demo` for the complete route. The replay starts empty, holds C for normal gathering, checks tool wear and carries earned saves between five sessions. For quicker material collection, you can also build with `--features dev-mcp,first-plate-demo,playtest-tools`. The log records which gathering method is active. To resume after a stage, append the quoted path to `opening.sav`, `electrical.sav`, `supplies.sav` or `steel.sav`. Use the same build throughout. The [standalone package](../../README.md#first-plate-demo) excludes both development features.
+
 ## Parallel checks
 
 Hidden clients can run concurrently without a fixed instance limit. Each has its own local port, token, capture directory and game process. Choose parallelism based on available memory and GPU capacity. Run `node tools/mcp/parallel.mjs` to check four simultaneous hidden clients with independent frame counts and clean shutdown.

@@ -163,22 +163,26 @@ pub(in crate::shift) struct RecipeView {
 
 pub(in crate::shift) fn refresh(
     session: Res<Session>,
-    field: Res<Field>,
+    mut field: ResMut<Field>,
     player: Res<crate::Player>,
     mut cache: ResMut<HudIcons>,
     mut images: Option<ResMut<Assets<Image>>>,
     mut ui: Controls,
     mut last: Local<Option<RecipeView>>,
 ) {
-    let f = &*field;
-    let m = &f.crafting;
-    if !session.pack || session.paused || !m.open {
+    if !session.pack || session.paused || !field.crafting.open {
         *last = None;
         return;
     }
     // Station poses cannot change during crafting. Recheck when opening,
     // after a state change, or if the player is still settling on a slope.
     let feet = player.motion.feet;
+    // A bench or pack link can open after this frame's crafting input.
+    if field.works.factory.is_demo() {
+        field.filter_recipes(feet);
+    }
+    let f = &*field;
+    let m = &f.crafting;
     let choice = m.selected();
     let recipe = choice.unwrap_or(Recipe::Pick);
     let output = recipe.output();

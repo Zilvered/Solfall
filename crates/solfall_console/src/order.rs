@@ -54,6 +54,9 @@ fn coil_hint() -> String {
 }
 
 pub fn panel(factory: &Factory, id: Id) -> Result<Panel, String> {
+    if factory.is_demo() {
+        return Err(solfall_sim::DEMO_LIMIT.into());
+    }
     let station = bench(factory, id)?;
     let p = &factory.progress;
     let evidence = [

@@ -8,10 +8,10 @@ use super::{Field, Gameplay, pack};
 use crate::building::{Finish, Piece, Plan, Shape};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
-use solfall_sim::{Item, StationKind};
+use solfall_sim::{DEMO_LIMIT, Item, StationKind};
 pub(super) use view::install;
 
-// Only an explicitly locked stack prevents assigning a new shortcut.
+// A locked stack keeps its slot even when the proposed shortcut is available.
 fn locked_stack(layout: &pack::layout::Layout, i: usize) -> bool {
     layout.shortcuts[i].is_some() && layout.locked(pack::layout::BAR + i)
 }
@@ -41,6 +41,13 @@ impl Blueprint {
         match self {
             Self::Station(k) => crate::plant::icon(k),
             Self::Structure(s, finish) => Piece::icon(Plan::new(s, finish, 0, 0, 0, 2)),
+        }
+    }
+
+    fn allowed(self, factory: &solfall_sim::Factory) -> bool {
+        match self {
+            Self::Station(k) => factory.allows_station(k),
+            Self::Structure(..) => true,
         }
     }
 
@@ -86,6 +93,15 @@ impl Menu {
         Blueprint::at(self.page, self.selected).expect("selection on the active build page")
     }
 
+    fn bill(&self, factory: &solfall_sim::Factory) -> Vec<(Item, u32)> {
+        let b = self.selected();
+        if b.allowed(factory) {
+            b.cost()
+        } else {
+            Vec::new()
+        }
+    }
+
     fn keyboard(&mut self, keys: &ButtonInput<KeyCode>) -> Option<Action> {
         use KeyCode::*;
         if keys.just_pressed(Tab) {
@@ -124,6 +140,7 @@ impl Menu {
         .find(|(key, _)| keys.just_pressed(*key))
         {
             self.hold_bill = false;
+            self.notice.clear();
             self.selected = (self.selected as i32 + delta).rem_euclid(count as i32) as usize;
         }
         None
@@ -141,7 +158,7 @@ impl Field {
         };
         self.build_menu.open = false;
         self.set_crafting(false);
-        self.pack.inspect_production(item);
+        self.pack.inspect_production(&self.works.factory, item);
         self.revision += 1;
         true
     }
@@ -195,7 +212,7 @@ impl Field {
                 };
             }
             Some(Action::Ingredient(i)) => {
-                m.inspect = m.selected().cost().get(i).map(|&(item, _)| item)
+                m.inspect = m.bill(&self.works.factory).get(i).map(|&(item, _)| item)
             }
             Some(Action::Clear(i)) => {
                 if self.pack.layout.blueprint(i).is_some() {
@@ -210,7 +227,6 @@ impl Field {
                     m.selected = i;
                 }
                 let blueprint = m.selected();
-                m.open = false;
                 self.start_build(blueprint, false);
             }
             None => {}
@@ -221,6 +237,10 @@ impl Field {
     fn bind_build(&mut self, i: usize, choice: Option<Blueprint>) {
         let layout = &mut self.pack.layout;
         let m = &mut self.build_menu;
+        if choice.is_some_and(|b| !b.allowed(&self.works.factory)) {
+            m.notice = DEMO_LIMIT.into();
+            return;
+        }
         let slot = (i + 1) % 10;
         let displaced = layout.shortcuts[i];
         m.notice = match layout.bind(i, choice) {
@@ -239,6 +259,15 @@ impl Field {
     }
 
     fn start_build(&mut self, blueprint: Blueprint, from_bar: bool) {
+        if !blueprint.allowed(&self.works.factory) {
+            if from_bar {
+                self.tell(Err(DEMO_LIMIT.into()));
+            } else {
+                self.build_menu.notice = DEMO_LIMIT.into();
+            }
+            return;
+        }
+        self.build_menu.open = false;
         self.cancel_tool();
         self.build_menu.from_bar = from_bar;
         match blueprint {

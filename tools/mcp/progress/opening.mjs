@@ -2,7 +2,7 @@
 // doubled copper and coal dust into evidence for the research bench.
 import assert from 'node:assert/strict';
 import { controls, stockWorkshop } from '../field-kit.mjs';
-import { checkpoint, face, feed, machine, steamParts, takeOutput } from './kit.mjs';
+import { checkpoint, face, feed, gatherStock, machine, steamParts, takeOutput } from './kit.mjs';
 
 export async function opening(game) {
   const { press, aim } = controls(game);
@@ -59,14 +59,14 @@ export async function opening(game) {
     assert.equal(made.field.items[item], (s.field.items[item] ?? 0) + count, made.field.message);
   }
 
-  await stockWorkshop(game, 0);
+  await stockWorkshop(game, 0, gatherStock);
   await denied(/workbench first/i);
   const bench = await place('1', 'Workbench', -4, 0);
   await denied(/Need 2 more Bronze/i);
   await press('R');
   await step(23, ['S']);
-  await aim(-4.18, 0.16, 4.4);
-  assert.equal((await press('G')).field.items.Wood, 14);
+  const branches = await aim(-4.18, 0.16, 4.4);
+  assert.equal((await gatherStock(game, branches, 'Wood', 12)).field.items.Wood, 14);
   await press('R');
   const a = await place('2', 'Hearth', -4, 2);
   await feed(game, a, 'Smelt copper ore');

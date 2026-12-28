@@ -416,6 +416,12 @@ pub(super) fn objective(field: &Field) -> String {
         if let Some((_, hint)) = production_goal(&f.progress) {
             return hint.into();
         }
+        if f.is_demo() && f.progress.electric_plates > 0 {
+            return "First plate complete   ·   Keep building".into();
+        }
+        if f.is_demo() && !f.progress.studies.is_empty() {
+            return "J   Find your next research step".into();
+        }
         if !f.progress.studies.is_empty() {
             return "I at the bench   ·   Research and orders".into();
         }
@@ -579,7 +585,10 @@ pub(super) fn refresh(
         hidden: session.paused || console.is_open() || guide.open || f.build_menu.open,
         recovery: saves.as_ref().is_some_and(|report| report.recovery != 0),
         debug: session.debug,
-        tutorial: session.tutorial,
+        tutorial: session.tutorial
+            && (!f.works.factory.is_demo()
+                || f.works.factory.progress.electric_plates == 0
+                || f.workshop.objective().is_some()),
         tracking: guide.show_compass,
         instruction: guide.instruction(),
         unbound: (0..10)

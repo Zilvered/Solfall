@@ -711,7 +711,7 @@ fn caption(f: &Field, label: Label) -> (String, Color) {
             TEAL,
         ),
         Label::Notice if p.machine.is_some() => (
-            machine::instructions(p.machine.as_ref().unwrap().kind).into(),
+            machine::instructions(p.machine.as_ref().unwrap()).into(),
             MUTED,
         ),
         Label::Notice if p.layout.pinned.is_some() => {
@@ -780,12 +780,12 @@ fn caption(f: &Field, label: Label) -> (String, Color) {
                     format!(
                         "Recipe {}/{}   ·   Makes {}{star}",
                         p.variant + 1,
-                        catalog::recipes(k).count(),
+                        p.catalog.recipes(k).count(),
                         r.output().1
                     )
                 }
                 (Some(k), _) => {
-                    let count = catalog::uses(k).count();
+                    let count = p.catalog.uses(k).count();
                     if count > 4 {
                         format!(
                             "Uses {}/{}   ·   U   Next",
@@ -924,6 +924,7 @@ pub(in crate::shift) fn refresh(
     }
     let f = &mut *field;
     let p = &mut f.pack;
+    p.catalog.sync(&f.works.factory);
     if p.grab.is_none() && *previous != Some(f.revision) {
         let selected = p.active();
         p.layout.reconcile(&f.works.factory.inventory);
@@ -1013,6 +1014,7 @@ pub(in crate::shift) fn refresh(
                 .machine
                 .as_ref()
                 .is_some_and(|m| (m.kind == solfall_sim::StationKind::ResearchBench) == *yes),
+            Section::Order => p.machine.as_ref().is_some_and(|m| m.has_order),
             Section::Storage => p.storage(),
             Section::Routes => p.machine.as_ref().is_some_and(|m| m.kind.has_ports()),
             Section::PackOnly => p.machine.is_none(),

@@ -19,15 +19,27 @@ pub fn root(hidden: bool) -> PathBuf {
     if hidden {
         return working_dir().join("saves");
     }
-    let local = env::var_os("LOCALAPPDATA").map(PathBuf::from);
-    if let Some(dir) = local.filter(|path| path.is_absolute()) {
-        return dir.join("Solfall").join("saves");
+    profile_root(
+        env::var_os("LOCALAPPDATA").map(PathBuf::from),
+        || {
+            env::current_exe()
+                .ok()
+                .and_then(|exe| exe.parent().map(PathBuf::from))
+                .unwrap_or_else(working_dir)
+        },
+        cfg!(feature = "first-plate-demo"),
+    )
+}
+
+fn profile_root(local: Option<PathBuf>, portable: impl FnOnce() -> PathBuf, demo: bool) -> PathBuf {
+    let mut path = local
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join("Solfall"))
+        .unwrap_or_else(portable);
+    if demo {
+        path.push("demo");
     }
-    env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(PathBuf::from))
-        .unwrap_or_else(working_dir)
-        .join("saves")
+    path.join("saves")
 }
 
 #[derive(Debug)]

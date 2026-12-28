@@ -46,6 +46,13 @@ pub fn install(app: &mut App, layout: u8, hidden: bool) {
 }
 
 fn configure(app: &mut App, layout: u8, root: PathBuf) {
+    // Validate before the worker offers a backup or changes a running valley.
+    let validate: fn(&Snapshot) -> Result<(), String> =
+        if app.world().resource::<Field>().works.factory.is_demo() {
+            |s| s.validate_for(true)
+        } else {
+            |s| s.validate_for(false)
+        };
     app.insert_resource(Report {
         slot: 1,
         layout,
@@ -55,7 +62,7 @@ fn configure(app: &mut App, layout: u8, root: PathBuf) {
         recovery: 0,
     })
     .insert_resource(Files {
-        jobs: Checkpoints::new(root, VERSION, Snapshot::validate).with_decoder(Snapshot::decode),
+        jobs: Checkpoints::new(root, VERSION, validate).with_decoder(Snapshot::decode),
         confirmation: None,
         next_auto: PERIOD,
     })
@@ -139,6 +146,21 @@ impl Snapshot {
             pitch: player.pitch,
             checked: OnceLock::new(),
         }
+    }
+
+    fn validate_for(&self, demo: bool) -> Result<(), String> {
+        let f = &self.works.factory;
+        if demo != f.is_demo() {
+            return Err("The demo and full game use separate saves".into());
+        }
+        if demo && (self.pack.pinned.is_some_and(|recipe| !f.allows_recipe(recipe))
+            || self.pack.shortcuts.iter().flatten().any(|&item| !f.allows_item(item))
+            || self.pack.builds.iter().flatten().any(|b| {
+                matches!(b, super::build_menu::Blueprint::Station(kind) if !f.allows_station(*kind))
+            })) {
+            return Err("This shortcut requires the full game".into());
+        }
+        self.validate()
     }
 
     fn validate(&self) -> Result<(), String> {
@@ -552,6 +574,31 @@ mod tests {
         app.update();
         settle(app);
         app.world().resource::<Gateway>().phase
+    }
+
+    #[test]
+    fn demo_saves_refuse_cross_edition_loads_and_late_shortcuts() {
+        use super::super::build_menu::Blueprint;
+        use solfall_sim::{Recipe, StationKind};
+        let snapshot = |demo| {
+            Snapshot::capture(
+                0,
+                &Field::new_shift(demo),
+                &Valley::new(0),
+                &Player::in_valley(),
+                &Site::default(),
+            )
+        };
+        assert!(snapshot(false).validate_for(true).is_err());
+        let mut demo = snapshot(true);
+        assert!(demo.validate_for(false).is_err());
+        demo.pack.pinned = Some(Recipe::GreenSample);
+        assert!(demo.validate_for(true).is_err());
+        demo.pack.pinned = None;
+        demo.pack.builds[0] = Some(Blueprint::Station(StationKind::Drill));
+        assert!(demo.validate_for(true).is_err());
+        demo.pack.builds[0] = Some(Blueprint::Station(StationKind::Bender));
+        demo.validate_for(true).unwrap();
     }
 
     #[test]

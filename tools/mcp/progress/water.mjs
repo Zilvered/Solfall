@@ -25,8 +25,9 @@ export async function water(game) {
   await game.step(90, ['Shift', 'D']);
   await aim(16, -0.47, 0);
   await press('B');
-  await press('9');
-  for (let i = 0; i < 4; i++) s = await press('Next');
+  s = await press('9');
+  // The demo skips the drill and assembler while cycling stations.
+  for (let i = 0; i < 4 && s.field.workshop.building !== 'Shore intake'; i++) s = await press('Next');
   assert.equal(s.field.workshop.building, 'Shore intake');
   assert.match(s.field.workshop.instructions, /Ready to place/);
   await game.capture();

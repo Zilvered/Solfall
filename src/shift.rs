@@ -50,7 +50,7 @@ impl Plugin for ShiftPlugin {
         app.insert_resource(plant)
             .add_plugins((PlantPlugin, solfall::gather_hint::GatherHintPlugin))
             .add_plugins(solfall::console_view::ConsolePlugin)
-            .init_resource::<Field>()
+            .insert_resource(Field::new_shift(cfg!(feature = "first-plate-demo")))
             .init_resource::<pack::tooltip::Tip>()
             .init_resource::<interface::HudIcons>()
             .add_systems(
@@ -165,6 +165,16 @@ impl Default for Field {
 }
 
 impl Field {
+    // The product boundary is chosen at startup. Tests and factory benchmarks
+    // can still construct a full workshop regardless of the launch feature.
+    fn new_shift(demo: bool) -> Self {
+        let mut field = Self::default();
+        if demo {
+            field.works.factory = solfall_sim::Factory::first_plate_demo();
+        }
+        field
+    }
+
     fn tell(&mut self, result: Result<String, String>) {
         self.tell_as(result, Cue::Resolve);
     }
@@ -385,7 +395,7 @@ impl Field {
             .map(|(k, v)| (k.name(), v))
             .collect();
         serde_json::json!({"items":items, "sound":self.cue.map(|cue|format!("{cue:?}")), "crafting": self.crafting.report(), "quick_gather": QUICK_GATHER, "pack":self.pack.report(), "hud":interface::hotbar::report(self, layers),"wear":self.pack.layout.wear(self.pack.layout.hand()),"drops":self.drops,"swing":self.swing,"ticks":self.works.factory.ticks,
-            "objective":interface::objective(self), "workshop":self.workshop.report(self), "message":self.message,"target":match self.target {Target::Resource(id)=>Some(id),_=>None}})
+            "demo":self.works.factory.is_demo(), "objective":interface::objective(self), "workshop":self.workshop.report(self), "message":self.message,"target":match self.target {Target::Resource(id)=>Some(id),_=>None}})
     }
 }
 

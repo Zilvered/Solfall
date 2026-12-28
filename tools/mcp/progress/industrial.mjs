@@ -30,7 +30,7 @@ export async function checkpoint(game, command) {
   return s;
 }
 
-export async function industrial(game, extra = {}, { earlyWorkshop = false } = {}) {
+export async function industrial(game, extra = {}, { earlyWorkshop = false, demo = false } = {}) {
   const { press } = controls(game);
   const start = await game.step(12);
   assert.ok(start.hidden && !start.paused && !start.pack && start.saves.slot === 1);
@@ -47,19 +47,20 @@ export async function industrial(game, extra = {}, { earlyWorkshop = false } = {
   assert.equal(blank.readUInt32LE(12), blank.length - 24);
   const snapshot = JSON.parse(blank.subarray(24).toString());
   const { factory } = snapshot.works;
+  assert.equal(!!factory.first_plate_demo, demo, 'Choose the matching demo or full-game build');
   // Opening guide scenarios need exactly the requested stock and no earned milestones.
   if (!earlyWorkshop) {
     Object.assign(factory.progress, {
-      copper_trial: true, electric_plates: 1,
+      copper_trial: true, electric_plates: demo ? 0 : 1,
       studies: ['BasicMechanics', 'Metalworking', 'PrimitiveMetallurgy',
-        'ElectricalTheory', 'MaterialHandling', 'PoweredExtraction', 'AutomatedAssembly'],
+        'ElectricalTheory', ...(demo ? [] : ['MaterialHandling', 'PoweredExtraction', 'AutomatedAssembly'])],
     });
   }
   const stock = earlyWorkshop ? extra : {
     Wood: 32, Stone: 64, Coal: 48, RawCopper: 32, RawIron: 32, Plank: 64,
     Bronze: 32, Copper: 32, Iron: 32, Steel: 32, SteelPlate: 64, Pipe: 64,
     CopperWire: 32, CopperCable: 32, TinCable: 64, Firebrick: 48, Motor: 32,
-    Circuit: 32, Hull: 24, Piston: 16, Rotor: 12, DrillHead: 8, Belt: 64,
+    Circuit: 32, Hull: 24, Piston: 16, Rotor: 12, DrillHead: demo ? 0 : 8, Belt: demo ? 0 : 64,
     Casing: 12, Gear: 16, Valve: 8, Paper: 8, Charcoal: 8, ...extra,
   };
   for (const [item, count] of Object.entries(stock)) {

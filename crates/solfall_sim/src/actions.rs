@@ -47,6 +47,7 @@ impl Factory {
     }
     fn gate(&self, gate: Option<Study>) -> Result<(), String> {
         match gate {
+            Some(g) if !self.allows_study(g) => Err(DEMO_LIMIT.into()),
             Some(g) if !self.progress.researched(g) => Err(format!("Study {} first", g.name())),
             _ => Ok(()),
         }
@@ -59,6 +60,9 @@ impl Factory {
             .ok_or_else(|| "Place a workbench first".into())
     }
     pub fn can_craft(&self, recipe: Recipe, batches: u32) -> Result<(), String> {
+        if !self.allows_recipe(recipe) {
+            return Err(DEMO_LIMIT.into());
+        }
         if !recipe.craftable() {
             return Err("Use a production machine".into());
         }
@@ -180,6 +184,9 @@ impl Factory {
         Ok(())
     }
     pub fn check_recipe(&self, kind: StationKind, recipe: Recipe) -> Result<(), String> {
+        if !self.allows_station(kind) || !self.allows_recipe(recipe) {
+            return Err(DEMO_LIMIT.into());
+        }
         if !kind.is_bench() && kind.recipes().contains(&recipe) {
             return self.gate(recipe.unlock());
         }
@@ -207,6 +214,9 @@ impl Factory {
     }
     pub fn insert(&mut self, id: Id, item: Item, n: u32) -> Result<(), String> {
         let m = self.get(id)?;
+        if !self.allows_station(m.kind) || !self.allows_item(item) {
+            return Err(DEMO_LIMIT.into());
+        }
         if n == 0 || n > self.inventory.get(item) {
             return Err(format!("Need {n} {}", item.name()));
         }
@@ -343,6 +353,7 @@ impl Factory {
         }
         let m = &self.stations[&id];
         let bill: Bill = match m.kind {
+            ResearchBench if self.is_demo() => &[(Item::RedSample, 1)],
             ResearchBench => &[(Item::RedSample, 1), (Item::GreenSample, 1)],
             Boiler => &[(Item::Water, 1)],
             _ => m.recipe.map_or(&[][..], Recipe::inputs),
@@ -379,6 +390,9 @@ impl Factory {
     }
     pub fn can_study(&self, id: Id, study: Study) -> Result<(), String> {
         let m = self.bench(id)?;
+        if !self.allows_study(study) {
+            return Err(DEMO_LIMIT.into());
+        }
         if m.study.is_some() {
             return Err("Experiment already running".into());
         }
@@ -411,6 +425,9 @@ impl Factory {
     }
     pub fn read_trace(&mut self, id: Id) -> Result<(), String> {
         self.bench(id)?;
+        if self.is_demo() {
+            return Err(DEMO_LIMIT.into());
+        }
         let p = &mut self.progress;
         if !p.ready_to_read() {
             return Err(p.order_hint().into());

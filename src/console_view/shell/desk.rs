@@ -1,6 +1,6 @@
-//! A stable study list alongside the two sample wells.
+//! A stable study list alongside the available sample wells.
 use super::*;
-use crate::console_view::research::{CONTROLS, FIRST, next, ready};
+use crate::console_view::research::{next, ready};
 use solfall_sim::Study;
 
 fn action(s: &Screen, row: usize, column: usize, rect: [f32; 4]) -> Cell {
@@ -25,8 +25,8 @@ pub(super) fn draw(s: &Screen, put: &mut impl FnMut(Cell)) {
         true,
     ));
     put(text([338., 143., 118., 25.], "STATUS", 16., PALE, true));
-    for (index, study) in Study::ALL.iter().enumerate() {
-        let r = FIRST + index;
+    for (index, study) in s.studies.iter().enumerate() {
+        let r = s.first_study() + index;
         let row = &s.rows()[r];
         let y = 176. + 64. * index as f32;
         let chosen = selected == r;
@@ -52,6 +52,13 @@ pub(super) fn draw(s: &Screen, put: &mut impl FnMut(Cell)) {
             put(Cell::new([32., y + 54., 423., 4.], DARK));
             put(Cell::new([32., y + 54., 423. * progress, 4.], GOLD));
         }
+    }
+    if !s.tabs().contains(&Tab::Order) {
+        let goal = &s.page.stats[2];
+        put(Cell::new([24., 444., 439., 175.], FAINT).layer(-1));
+        put(text([40., 454., 407., 24.], "DEMO GOAL", 16., PALE, true));
+        put(text([40., 482., 407., 34.], &goal.label, 23., GOLD, true));
+        put(text([40., 520., 407., 87.], &goal.value, 19., IVORY, false));
     }
     detail(s, selected, put);
     samples(s, selected, put);
@@ -86,7 +93,7 @@ pub(super) fn draw(s: &Screen, put: &mut impl FnMut(Cell)) {
 }
 
 fn detail(s: &Screen, selected: usize, put: &mut impl FnMut(Cell)) {
-    let study = Study::ALL[selected - FIRST];
+    let study = s.studies[selected - s.first_study()];
     let row = &s.rows()[selected];
     put(Cell::new([478., 144., 658., 232.], FAINT).layer(-1));
     put(text(
@@ -151,7 +158,7 @@ fn detail(s: &Screen, selected: usize, put: &mut impl FnMut(Cell)) {
         put(action(s, selected, 0, [496., 307., 221., 48.]));
         put(text(
             [737., 302., 382., 57.],
-            "Cancelling resets progress and returns both wells to your pack.",
+            "Cancelling resets progress and returns all samples to your pack.",
             17.,
             WARN,
             false,
@@ -179,7 +186,7 @@ fn samples(s: &Screen, selected: usize, put: &mut impl FnMut(Cell)) {
     ] {
         put(text([x, 397., 101., 28.], label, 15., PALE, true));
     }
-    for (i, well) in s.rows()[..CONTROLS].iter().enumerate() {
+    for (i, well) in s.rows()[..s.wells].iter().enumerate() {
         let y = 428. + 59. * i as f32;
         let (label, color) = if i == 0 {
             ("Mechanical", rgb(0xffa198))
@@ -212,20 +219,30 @@ fn samples(s: &Screen, selected: usize, put: &mut impl FnMut(Cell)) {
         put(text([843., y, 142., 52.], &well.detail, 17., IVORY, false));
         put(action(s, i, 0, [991., y + 5., 123., 42.]));
     }
-    for column in 0..s.rows()[CONTROLS].buttons.len() {
+    if s.wells == 1 {
+        let guidance = if s.rows()[s.first_study()..]
+            .iter()
+            .all(|r| r.buttons.is_empty())
+        {
+            "No more samples needed. Use Return all for any spares."
+        } else {
+            "Craft mechanical samples at a workbench."
+        };
+        put(text([496., 487., 620., 52.], guidance, 18., PALE, false));
+    }
+    for column in 0..s.rows()[s.wells].buttons.len() {
         put(action(
             s,
-            CONTROLS,
+            s.wells,
             column,
             [492. + column as f32 * 213., 555., 202., 48.],
         ));
     }
 }
 
-#[test]
-fn all_studies_are_clickable_and_the_start_hit_area_never_becomes_cancel() {
+#[cfg(test)]
+fn research_screen(mut f: Factory) -> (Factory, Id, ConsoleView) {
     use solfall_sim::{Item, Tile};
-    let mut f = Factory::default();
     for (x, kind) in [StationKind::Workbench, StationKind::ResearchBench]
         .into_iter()
         .enumerate()
@@ -243,6 +260,56 @@ fn all_studies_are_clickable_and_the_start_hit_area_never_becomes_cancel() {
     view.open(&f, id).unwrap();
     view.screen.as_mut().unwrap().pointer = Some(Control::Tab(Tab::Research));
     view.input(&f, &ButtonInput::default());
+    (f, id, view)
+}
+
+#[test]
+fn demo_draws_four_studies_and_a_live_plate_goal_instead_of_late_controls() {
+    let (mut f, _, mut view) = research_screen(Factory::first_plate_demo());
+    let render = |view: &ConsoleView| {
+        let mut labels = Vec::new();
+        let mut cards = Vec::new();
+        super::draw(view.screen.as_ref().unwrap(), |cell| {
+            assert_ne!(cell.control, Some(Control::Tab(Tab::Order)));
+            if let Some(Control::Focus(row, _)) = cell.control {
+                cards.push(row);
+            }
+            labels.push(cell.text);
+        });
+        assert_eq!(cards, [2, 3, 4, 5]);
+        assert!(
+            !labels
+                .iter()
+                .any(|text| text == "Electrical" || text.contains("Order"))
+        );
+        assert!(labels.iter().any(|text| text == "Fill well"));
+        labels
+    };
+    let start = render(&view);
+    assert!(start.iter().any(|text| text.contains("LV bender")));
+    assert!(start.iter().any(|text| text.contains("Craft mechanical")));
+    f.progress.studies.extend(f.studies());
+    f.progress.electric_plates = 1;
+    view.screen.as_mut().unwrap().refresh(&f).unwrap();
+    let complete = render(&view);
+    assert!(complete.iter().any(|text| text.contains("Keep building")));
+    assert!(complete.iter().any(|text| text.contains("No more samples")));
+    assert!(
+        !complete
+            .iter()
+            .any(|text| text.contains("Craft mechanical"))
+    );
+    assert!(
+        complete
+            .iter()
+            .any(|text| text.contains("4/4 studies complete"))
+    );
+}
+
+#[test]
+fn all_studies_are_clickable_and_the_start_hit_area_never_becomes_cancel() {
+    use crate::console_view::research::FIRST;
+    let (mut f, id, mut view) = research_screen(Factory::default());
     let targets = |view: &ConsoleView| {
         let mut cards = Vec::new();
         let mut primary = None;

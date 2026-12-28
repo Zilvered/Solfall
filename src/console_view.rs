@@ -14,7 +14,7 @@ mod tests;
 
 use bevy::prelude::*;
 use solfall_console::{Action, Panel, Row, routing::RouteKey};
-use solfall_sim::{Factory, HZ, Id, StationKind};
+use solfall_sim::{Factory, HZ, Id, StationKind, Study};
 
 const ROWS: usize = 4;
 
@@ -98,6 +98,8 @@ struct Screen {
     row: usize,
     // Keep the selected study visible while the player operates the wells.
     study: Option<usize>,
+    studies: &'static [Study],
+    wells: usize,
     column: usize,
     hint: u8,
     notice: String,
@@ -254,6 +256,8 @@ impl ConsoleView {
             page,
             row: 0,
             study: None,
+            studies: f.studies(),
+            wells: solfall_console::research::wells(f).len(),
             column: 0,
             hint: 0,
             notice: String::new(),
@@ -295,7 +299,7 @@ impl ConsoleView {
             return;
         };
         if screen.tab == Tab::Research {
-            research::restrict(&mut screen.page, available);
+            research::restrict(&mut screen.page, screen.wells, available);
             return;
         }
         let mut adjusted = false;
@@ -446,7 +450,7 @@ impl ConsoleView {
                         if next {
                             s.rows().len() - 1
                         } else {
-                            research::FIRST
+                            s.first_study()
                         },
                         0,
                     );
@@ -526,7 +530,11 @@ impl Screen {
     }
     fn tabs(&self) -> &'static [Tab] {
         if self.kind == StationKind::ResearchBench {
-            &TABS
+            if self.studies.contains(&Study::AutomatedAssembly) {
+                &TABS
+            } else {
+                &TABS[..4]
+            }
         } else if self.kind.has_ports() {
             &TABS[..3]
         } else {
@@ -535,7 +543,7 @@ impl Screen {
     }
     fn focus(&mut self, row: usize, column: usize) {
         self.row = row.min(self.rows().len().saturating_sub(1));
-        if self.tab == Tab::Research && self.row >= research::FIRST {
+        if self.tab == Tab::Research && self.row >= self.first_study() {
             self.study = Some(self.row);
         }
         self.column = column.min(
@@ -613,7 +621,7 @@ impl Screen {
                 .study
                 .is_some_and(|i| self.rows()[i].progress.is_some())
         {
-            self.row = research::CONTROLS;
+            self.row = self.wells;
             self.column = 1;
         }
         self.row = self.row.min(self.rows().len().saturating_sub(1));
@@ -626,12 +634,12 @@ impl Screen {
         if hit(Escape) || hit(KeyE) || hit(Tab) {
             return Some(Control::Close);
         }
-        for (i, k) in [Digit1, Digit2, Digit3, Digit4, Digit5]
+        for (k, &tab) in [Digit1, Digit2, Digit3, Digit4, Digit5]
             .into_iter()
-            .enumerate()
+            .zip(self.tabs())
         {
             if hit(k) {
-                return Some(Control::Tab(TABS[i]));
+                return Some(Control::Tab(tab));
             }
         }
         let (r, c) = (self.row, self.column);

@@ -16,13 +16,17 @@ pub(super) fn entries(field: &Field) -> Vec<Entry> {
     let f = &field.works.factory;
     let mut pages = Vec::with_capacity(12);
     let bench = f.stations.values().find(|m| m.kind == ResearchBench);
-    for &study in Study::ALL {
+    for &study in f.studies() {
         if study == Study::MaterialHandling {
             pages.push(plate(field));
         }
         pages.push(research(field, study, bench));
     }
-    pages.extend(order::entries(f));
+    if f.is_demo() {
+        pages.push(plate(field));
+    } else {
+        pages.extend(order::entries(f));
+    }
     pages
 }
 
@@ -759,6 +763,10 @@ fn plate(field: &Field) -> Entry {
         done: f.progress.electric_plates > 0,
     };
     if entry.done {
+        if f.is_demo() {
+            entry.action = "First electric plate pressed. Your demo workshop stays open.".into();
+            entry.detail = "Keep building here. The full game has separate saves.".into();
+        }
         return entry;
     }
     if !f.progress.researched(Study::ElectricalTheory) {

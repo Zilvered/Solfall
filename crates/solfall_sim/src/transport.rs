@@ -151,6 +151,7 @@ impl Factory {
         LinkKind::ALL_SERVICES
             .iter()
             .copied()
+            .filter(|&k| k != Belt || !self.is_demo())
             .find(|&k| src.kind.can_send(k) && dst.kind.can_receive(k))
     }
     pub fn link_cost(&self, from: Id, to: Id, kind: LinkKind) -> Result<(Item, u32), String> {
@@ -197,6 +198,9 @@ impl Factory {
         legacy: bool,
     ) -> Result<(Item, u32), String> {
         let (from, to) = (src.id, dst.id);
+        if kind == Belt && self.is_demo() {
+            return Err(DEMO_LIMIT.into());
+        }
         if from == to {
             return Err("Choose two different stations".into());
         }

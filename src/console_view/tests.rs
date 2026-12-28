@@ -101,6 +101,43 @@ fn holding_start_does_not_cancel_the_new_study() {
 }
 
 #[test]
+fn demo_research_ignores_order_shortcuts_and_keeps_pause_after_loading() {
+    let mut f = Factory::first_plate_demo();
+    install(&mut f, K::Workbench);
+    let id = install(&mut f, K::ResearchBench);
+    f.progress.copper_trial = true;
+    f.inventory.add(Item::RedSample, 2);
+    let mut view = ConsoleView::default();
+    view.open(&f, id).unwrap();
+    view.input(&f, &hit(Digit4));
+    assert_eq!(view.row(), 1);
+    view.input(&f, &hit(KeyCode::Digit5));
+    assert_eq!(view.tab(), Some(Tab::Research));
+    view.screen.as_mut().unwrap().pointer = Some(super::Control::Tab(Tab::Order));
+    view.input(&f, &ButtonInput::default());
+    assert_eq!(view.tab(), Some(Tab::Research));
+    view.restrict_pack_costs(|_| 0);
+    assert_eq!(view.input(&f, &hit(Enter)), None);
+    assert!(view.notice().contains("Unlock"));
+    view.input(&f, &hit(Digit1));
+    view.input(&f, &hit(Digit4));
+    let fill = view.input(&f, &hit(Enter));
+    submit(&mut view, &mut f, fill);
+    assert_eq!(view.row(), 2);
+    let start = view.input(&f, &hit(Enter));
+    submit(&mut view, &mut f, start);
+    let pause = view.input(&f, &hit(Enter));
+    submit(&mut view, &mut f, pause);
+    assert!(f.stations[&id].paused);
+    assert_eq!(f.stations[&id].study, Some(Study::BasicMechanics));
+    assert_eq!(f.stations[&id].input.get(Item::RedSample), 2);
+    view.input(&f, &hit(KeyCode::PageDown));
+    assert_eq!(view.row(), 5);
+    view.input(&f, &hit(KeyCode::PageUp));
+    assert_eq!(view.row(), 2);
+}
+
+#[test]
 fn research_keeps_the_selected_branch_when_loading_and_advances_only_on_completion() {
     use super::{
         Control,

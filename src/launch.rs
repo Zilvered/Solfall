@@ -277,8 +277,16 @@ impl Presentation {
                         }
                     });
                 Self::menu(
-                    "River Valley",
-                    "3 manual slots  ·  Autosave every 5 minutes",
+                    if cfg!(feature = "first-plate-demo") {
+                        "First Plate Demo"
+                    } else {
+                        "River Valley"
+                    },
+                    if cfg!(feature = "first-plate-demo") {
+                        "Turn steam into electricity and press your first steel plate. Keep building after the trial."
+                    } else {
+                        "3 manual slots  ·  Autosave every 5 minutes"
+                    },
                     vec![
                         Row::new("Continue", summary).available(recent.is_some()),
                         Row::new("New shift", "Set up a workshop by the river"),
@@ -287,7 +295,9 @@ impl Presentation {
                         Row::new("Graphics", "Adjust display and performance"),
                         Row::new("Quit", "Exit to desktop"),
                     ],
-                    if recent.is_some() {
+                    if cfg!(feature = "first-plate-demo") {
+                        "Demo saves stay here and do not carry over to the full game."
+                    } else if recent.is_some() {
                         "Continue opens the most recent save."
                     } else {
                         "Gather stone and wood to build your first steam workshop."
@@ -296,7 +306,11 @@ impl Presentation {
             }
             Page::Valley => Self::menu(
                 "New shift",
-                "Choose a starting valley.",
+                if cfg!(feature = "first-plate-demo") {
+                    "Choose a valley. The demo and full game use separate saves."
+                } else {
+                    "Choose a starting valley."
+                },
                 vec![
                     Row::new("Valley 1", "Iron to the east  ·  Coal to the west"),
                     Row::new("Valley 2", "Iron and coal to the west"),

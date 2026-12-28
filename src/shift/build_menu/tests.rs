@@ -184,3 +184,28 @@ fn old_layout_has_no_blueprints_and_a_full_pack_refuses_replacement() {
     assert!(l.bind(0, Some(Blueprint::Station(Workbench))).is_err());
     assert_eq!(l, before);
 }
+
+#[test]
+fn demo_keeps_indices_but_refuses_full_game_cards_and_shortcuts() {
+    let mut f = Field::default();
+    f.works.factory = Factory::first_plate_demo();
+    f.build_input(&keys(&[KeyB]), true);
+    click(&mut f, Action::Bind(0, Blueprint::Station(Bender)));
+    for (i, &kind) in StationKind::ALL.iter().enumerate() {
+        assert_eq!(Blueprint::at(None, i), Some(Blueprint::Station(kind)));
+        if f.works.factory.allows_station(kind) {
+            continue;
+        }
+        click(&mut f, Action::Card(i));
+        assert_eq!(f.build_menu.notice, DEMO_LIMIT);
+        click(&mut f, Action::Ingredient(0));
+        assert!(!f.inspect_build_cost());
+        f.build_input(&keys(&[Enter]), true);
+        f.build_input(&keys(&[ShiftLeft, Digit1]), true);
+        assert!(f.build_menu_open() && !f.workshop.construction_aim());
+        assert_eq!(f.pack.layout.blueprint(0), Some(Blueprint::Station(Bender)));
+    }
+    f.build_input(&keys(&[Digit0]), true);
+    assert_eq!(f.workshop.selected(), Bender);
+    assert!(!f.build_menu_open() && f.workshop.construction_aim());
+}

@@ -302,6 +302,7 @@ impl Factory {
         drops: impl IntoIterator<Item = &'a Inventory>,
         legacy: bool,
     ) -> Result<(), String> {
+        self.check_scope()?;
         let progress = &self.progress;
         let pack = &self.inventory;
         if self.ticks > u64::MAX / 100
@@ -327,6 +328,9 @@ impl Factory {
         };
         book.inventory(pack)?;
         for drop in drops {
+            if !self.allows_stock(drop) {
+                return Err(DEMO_LIMIT.into());
+            }
             if !drop.valid_drop() {
                 return Err("Invalid dropped stack".into());
             }

@@ -51,6 +51,11 @@ enum Label {
     Status(usize),
     Title,
     Reason,
+    MaterialHeading,
+    Purpose,
+    DemoHeading,
+    Alternative,
+    AmountHeading,
     Material(usize),
     Amount(usize),
     Confirm,
@@ -211,16 +216,8 @@ fn details(p: &mut ChildSpawnerCommands, fonts: &Fonts) {
     ))
     .with_children(|d| {
         cell(d, [18., 6., 352., 48.], label(Label::Title, 29.));
-        cell(
-            d,
-            [18., 52., 226., 28.],
-            fonts.label("CLICK FOR RECIPE", 17., true, MUTED),
-        );
-        cell(
-            d,
-            [235., 52., 145., 28.],
-            fonts.label("USABLE / NEED", 17., true, MUTED),
-        );
+        cell(d, [18., 52., 226., 28.], label(Label::MaterialHeading, 17.));
+        cell(d, [235., 52., 145., 28.], label(Label::AmountHeading, 17.));
         for i in 0..MATERIALS {
             let y = 83. + i as f32 * 34.;
             d.spawn((
@@ -234,6 +231,9 @@ fn details(p: &mut ChildSpawnerCommands, fonts: &Fonts) {
             cell(d, [54., y, 178., 33.], label(Label::Material(i), 19.));
             cell(d, [235., y, 149., 33.], label(Label::Amount(i), 19.));
         }
+        cell(d, [18., 81., 352., 58.], label(Label::Purpose, 19.));
+        cell(d, [18., 156., 352., 28.], label(Label::DemoHeading, 17.));
+        cell(d, [18., 184., 352., 88.], label(Label::Alternative, 19.));
         cell(d, [18., 289., 352., 59.], label(Label::Reason, 19.));
         d.spawn(button([17., 352., 354., 52.], Action::Confirm))
             .with_child((label(Label::Confirm, 21.), FocusPolicy::Pass));
@@ -315,6 +315,9 @@ fn pointer(
         && Blueprint::at(m.page, i).is_some()
     {
         m.selected = i;
+        if m.notice == DEMO_LIMIT {
+            m.notice.clear();
+        }
     }
     *previous = over;
     if mouse.just_pressed(MouseButton::Left) {
@@ -324,15 +327,20 @@ fn pointer(
             m.selected = i;
             m.hold_bill = false;
             m.notice.clear();
-            m.drag = Some(i);
+            if m.selected().allowed(&f.works.factory) {
+                m.drag = Some(i);
+            } else {
+                m.notice = DEMO_LIMIT.into();
+            }
         } else {
             m.click = over;
         }
     } else if mouse.just_pressed(MouseButton::Right) {
         match over {
             Some(Action::Card(i)) if Blueprint::at(m.page, i).is_some() => {
-                m.hold_bill = !(m.hold_bill && m.selected == i);
+                let release = m.hold_bill && m.selected == i;
                 m.selected = i;
+                m.hold_bill = !release && m.selected().allowed(&f.works.factory);
                 m.notice.clear();
             }
             Some(Action::Slot(i)) => m.click = Some(Action::Clear(i)),
@@ -341,10 +349,14 @@ fn pointer(
     } else {
         match over {
             Some(Action::Card(i)) => {
-                if let Some(b) = Blueprint::at(m.page, i) {
+                if let Some(b) = Blueprint::at(m.page, i)
+                    && (b.allowed(&f.works.factory) || m.selected != i)
+                {
                     tip.set(
                         b.name(),
-                        if m.hold_bill && m.selected == i {
+                        if !b.allowed(&f.works.factory) {
+                            DEMO_LIMIT
+                        } else if m.hold_bill && m.selected == i {
                             "Right-click to release the materials list"
                         } else {
                             "Click to preview   ·   Right-click to keep materials in view"
@@ -353,7 +365,7 @@ fn pointer(
                 }
             }
             Some(Action::Ingredient(i)) => {
-                if let Some(&(item, qty)) = m.selected().cost().get(i) {
+                if let Some(&(item, qty)) = m.bill(&f.works.factory).get(i) {
                     tip.set(
                         item.name(),
                         format!("{qty} needed   ·   Click for production recipes"),
@@ -436,6 +448,9 @@ impl Blueprint {
     }
 
     fn status(self, field: &Field) -> (&'static str, Color) {
+        if !self.allowed(&field.works.factory) {
+            return ("Full game", MUTED);
+        }
         if let Self::Station(k) = self
             && k.unlock()
                 .is_some_and(|study| !field.works.factory.progress.researched(study))
@@ -455,6 +470,38 @@ const SLOT_HELP: &str = "An item in this slot moves back to the pack. Locked ite
 const WORLD_HELP: &str =
     "In the world, use a numbered shortcut to build again. Materials are spent when you place it.";
 
+// These descriptions replace the ingredient links for full-game machinery.
+fn demo_details(blueprint: Blueprint) -> (&'static str, &'static str) {
+    use StationKind::*;
+    match blueprint {
+        Blueprint::Station(Drill) => (
+            "Uses LV power to mine ore\nfrom a seam automatically.",
+            "Equip a pick and aim at a seam.\nHold left-click to mine ore.",
+        ),
+        Blueprint::Station(Assembler) => (
+            "Uses LV power to make parts\nin repeating batches.",
+            "Stand by an engineering bench.\nPress V, then W to craft motors\nand circuits.",
+        ),
+        Blueprint::Station(Splitter) => (
+            "Divides items from one belt\namong several machines.",
+            "Right-click a stack to take half.\nGive each machine a share.",
+        ),
+        Blueprint::Station(Merger) => (
+            "Combines items from several\nbelts onto one belt.",
+            "Open a firebrick furnace with I.\nShift-click iron and charcoal\nto load both ingredients.",
+        ),
+        Blueprint::Station(BeltPost) => (
+            "Carries items from one machine\nto the next on a moving belt.",
+            "Press I to open a machine.\nTake its output and carry it\nto the next machine.",
+        ),
+        Blueprint::Station(IndustrialCrate) => (
+            "Stores goods between machines\nand feeds them onto belts.",
+            "Build a storage crate. Open it\nwith I and Shift-click a stack\nto move it from your pack.",
+        ),
+        _ => ("", ""),
+    }
+}
+
 fn caption(label: Label, field: &Field, bill: &[(Item, u32)]) -> (String, Color) {
     let m = &field.build_menu;
     let layout = &field.pack.layout;
@@ -471,11 +518,27 @@ fn caption(label: Label, field: &Field, bill: &[(Item, u32)]) -> (String, Color)
             }
         }
         Label::Title => (m.selected().name().into(), GOLD),
+        Label::Reason if !m.selected().allowed(&field.works.factory) => (DEMO_LIMIT.into(), MUTED),
         Label::Reason => match m.selected().check(field) {
             Err(Blocker::Requirement(reason)) => (reason, BAD),
             Err(Blocker::Locked(item)) => (Field::unlock_hint(item), GOLD),
             Ok(()) => ("Materials ready   ·   Choose a site".into(), TEAL),
         },
+        Label::MaterialHeading if !m.selected().allowed(&field.works.factory) => ("WHAT IT DOES".into(), MUTED),
+        Label::AmountHeading if bill.is_empty() => (String::new(), MUTED),
+        Label::Purpose | Label::DemoHeading | Label::Alternative => {
+            if m.selected().allowed(&field.works.factory) {
+                return (String::new(), MUTED);
+            }
+            let (purpose, alternative) = demo_details(m.selected());
+            match label {
+                Label::Purpose => (purpose.into(), CREAM),
+                Label::DemoHeading => ("IN THE DEMO".into(), TEAL),
+                _ => (alternative.into(), CREAM),
+            }
+        }
+        Label::MaterialHeading => ("CLICK FOR RECIPE".into(), MUTED),
+        Label::AmountHeading => ("USABLE / NEED".into(), MUTED),
         Label::Material(i) | Label::Amount(i) => {
             let Some(&(item, need)) = bill.get(i) else {
                 return (String::new(), MUTED);
@@ -490,7 +553,9 @@ fn caption(label: Label, field: &Field, bill: &[(Item, u32)]) -> (String, Color)
                 )
             }
         }
+        Label::Confirm if !m.selected().allowed(&field.works.factory) => ("Locked".into(), INK),
         Label::Confirm => ("Enter    Preview placement".into(), INK),
+        Label::Tip if !m.selected().allowed(&field.works.factory) => ("Choose another card to preview or assign a shortcut".into(), MUTED),
         Label::Tip if m.drag.is_some() => (
             "Release on a slot to assign    /    Right-click to cancel".into(),
             GOLD,
@@ -523,6 +588,7 @@ fn caption(label: Label, field: &Field, bill: &[(Item, u32)]) -> (String, Color)
                 },
             )
         }
+        Label::Notice if m.notice == DEMO_LIMIT => (WORLD_HELP.into(), MUTED),
         Label::Notice if !m.notice.is_empty() => (m.notice.clone(), GOLD),
         Label::Notice if m.drag.is_some() => (SLOT_HELP.into(), MUTED),
         Label::Notice if m.hold_bill => ("Materials held in view   ·   Click an ingredient for its recipe or right-click the card again to release.".into(), GOLD),
@@ -581,6 +647,14 @@ fn refresh(
                 };
                 i == m.selected
             }
+            Action::Ingredient(_) => {
+                node.display = if m.selected().allowed(&field.works.factory) {
+                    Display::Flex
+                } else {
+                    Display::None
+                };
+                false
+            }
             Action::Page(p) => p == m.page,
             Action::Slot(i) => m.drag.is_some() && !locked_stack(&field.pack.layout, i),
             _ => false,
@@ -593,7 +667,9 @@ fn refresh(
             FRAME
         };
         fill.0 = if action == Action::Confirm {
-            if *hover == Interaction::Hovered {
+            if !m.selected().allowed(&field.works.factory) {
+                MUTED
+            } else if *hover == Interaction::Hovered {
                 CREAM
             } else {
                 GOLD
@@ -613,7 +689,7 @@ fn refresh(
     for mut node in &mut panel.root {
         node.display = Display::Flex;
     }
-    let bill = m.selected().cost();
+    let bill = m.bill(&field.works.factory);
     for (&label, mut text, mut color) in &mut panel.labels {
         let (value, tint) = caption(label, &field, &bill);
         if text.0 != value {
@@ -650,6 +726,46 @@ fn refresh(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_full_game_card_has_a_short_demo_alternative_without_recipe_links() {
+        let mut field = Field::default();
+        field.works.factory = solfall_sim::Factory::first_plate_demo();
+        field.build_menu.notice = DEMO_LIMIT.into();
+        for (i, &kind) in StationKind::ALL.iter().enumerate() {
+            field.build_menu.selected = i;
+            let bill = field.build_menu.bill(&field.works.factory);
+            let locked = !field.works.factory.allows_station(kind);
+            for (label, lines) in [(Label::Purpose, 2), (Label::Alternative, 3)] {
+                let text = caption(label, &field, &bill).0;
+                assert_eq!(!text.is_empty(), locked, "{kind:?}");
+                assert!(
+                    text.lines().count() <= lines && text.lines().all(|l| l.len() <= 34),
+                    "{text}"
+                );
+            }
+            if locked {
+                assert!(caption(Label::Material(0), &field, &bill).0.is_empty());
+                assert_ne!(caption(Label::Notice, &field, &bill).0, DEMO_LIMIT);
+            }
+        }
+    }
+
+    #[test]
+    fn demo_lock_takes_precedence_over_research_and_materials() {
+        let mut field = Field::default();
+        field.works.factory = solfall_sim::Factory::first_plate_demo();
+        field.build_menu.selected = StationKind::ALL
+            .iter()
+            .position(|&k| k == StationKind::Drill)
+            .unwrap();
+        let menu = &field.build_menu;
+        let bill = menu.bill(&field.works.factory);
+        assert!(bill.is_empty());
+        assert_eq!(menu.selected().status(&field).0, "Full game");
+        assert_eq!(caption(Label::Reason, &field, &bill).0, DEMO_LIMIT);
+        assert_eq!(caption(Label::Confirm, &field, &bill).0, "Locked");
+    }
 
     #[test]
     fn both_card_types_count_only_usable_materials_and_allow_free_previews() {

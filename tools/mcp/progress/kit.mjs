@@ -7,6 +7,49 @@ import { withGame } from '../session.mjs';
 
 const slot = game => join(game.cwd, 'saves', 'manual-1.sav');
 
+// Campaign bills use loose piles (four per swing) or stone tools (one).
+// G is only available on the private build. Otherwise keep C down across
+// MCP calls so that every repeat uses the game's actual gathering timer.
+export async function gatherStock(game, aimed, item, count, tool) {
+  const { field } = aimed;
+  const before = field.items[item] ?? 0;
+  const goal = before + count;
+  assert.notEqual(field.target, null, 'Aim at ' + item + ' from ' + aimed.feet);
+  if (tool) assert.equal(field.pack.held, tool, 'Equip ' + tool + ' for ' + item);
+  if (field.quick_gather) return controls(game).take(item, goal);
+
+  // Each planned stop fits in the current tool. The last swing can break
+  // it, including the pick which is automatically replaced by a fresh one.
+  const uses = tool && field.hud.slots[field.pack.equipped]?.uses;
+  if (tool) assert.ok(uses >= count, 'Insufficient ' + tool + ' uses for ' + item);
+  const yieldPerHit = tool ? 1 : 4;
+  assert.ok(count > 0 && count % yieldPerHit === 0, 'Choose whole swings of ' + item);
+  const hits = count / yieldPerHit;
+  let s = await game.step(1, ['C']);
+  const firstTick = s.field.ticks;
+  let done = 1;
+  while (true) {
+    assert.equal(s.field.items[item], before + done * yieldPerHit,
+      item + ' swing ' + done + ' at ' + s.feet + ' · ' + s.field.message);
+    if (done === hits) break;
+    assert.equal(s.field.target, field.target, 'Lost the ' + item + ' deposit');
+    if (tool) assert.equal(s.field.pack.held, tool, 'Replacement needed for ' + tool);
+    // 7 simulation ticks per repeat at 20 Hz, with 60 Hz virtual input.
+    const swings = Math.min(hits - done, 24);
+    s = await game.step(21 * swings, ['C']);
+    done += swings;
+  }
+  assert.equal(s.field.ticks - firstTick, 7 * (hits - 1), item + ' gathering time');
+  const released = await game.step(3);
+  assert.equal(released.field.items[item], goal);
+  if (tool) {
+    const broken = count === uses;
+    assert.equal(released.field.wear, broken ? 0 : field.wear + count, tool + ' wear');
+    assert.equal(released.field.items[tool] ?? 0, field.items[tool] - Number(broken));
+  }
+  return released;
+}
+
 export function machine(s, id) {
   const station = s.field.workshop.stations.find(m => m.id === id);
   assert.ok(station, 'Missing station ' + id);
@@ -44,12 +87,24 @@ export async function craft(game, item, batches = 1, yieldPerBatch = 1) {
   await press('Escape');
 }
 
-export async function place(game, kind, x, z, ...keys) {
+async function preview(game, kind, x, z, keys = []) {
   const { aim, press } = controls(game);
   await aim(x, 0, z);
   let s = await press('B');
-  for (const key of keys) s = await press(key);
+  if (keys.length) {
+    for (const key of keys) s = await press(key);
+  } else {
+    // Cycling skips full-game stations in the demo. Stop at the actual card.
+    s = await press('1');
+    for (let n = 0; n < 24 && s.field.workshop.building !== kind; n++) s = await press('Prev');
+  }
   assert.equal(s.field.workshop.building, kind);
+  return s;
+}
+
+export async function place(game, kind, x, z, ...keys) {
+  const { press } = controls(game);
+  const s = await preview(game, kind, x, z, keys);
   assert.match(s.field.workshop.instructions, /Ready to place/);
   const built = await press('E');
   assert.equal(built.field.workshop.stations.length, s.field.workshop.stations.length + 1, built.field.message);
@@ -88,24 +143,19 @@ export async function connect(game, from, to, kind, approach) {
 export async function steamParts(game, bench, spareBatches = 0) {
   await face(game, bench);
   await craft(game, 'Plank', 1 + spareBatches, 4);
-  const keys = ['1', 'Prev', 'Prev', 'Prev', 'Prev'];
   const nearWood = (await game.state()).saves.layout === 2;
   if (nearWood) {
     // The third valley has a branch pile in the usual west bay. Try it
     // first, then choose the opposite bay without changing the world.
-    const { aim, press } = controls(game);
-    await aim(-2, 0, 4);
-    await press('B');
-    let plan;
-    for (const key of keys) plan = await press(key);
-    assert.equal(plan.field.workshop.building, 'Mechanical bench');
+    const { press } = controls(game);
+    const plan = await preview(game, 'Mechanical bench', -2, 4);
     assert.match(plan.field.workshop.instructions, /Clear the Wood first/);
     const blocked = await press('E');
     assert.deepEqual(blocked.field.items, plan.field.items);
     assert.equal(blocked.field.workshop.stations.length, plan.field.workshop.stations.length);
     await press('Escape');
   }
-  const id = await place(game, 'Mechanical bench', nearWood ? 2 : -2, 4, ...keys);
+  const id = await place(game, 'Mechanical bench', nearWood ? 2 : -2, 4);
   await face(game, id);
   await craft(game, 'Bronze casing', 2);
   await craft(game, 'Bronze gear', 2);
@@ -171,7 +221,8 @@ export async function checkpoint(game, label) {
   return game.step(2);
 }
 
-export async function run(scenario, source) {
+export async function run(scenario, source, { demo = false, sha256 } = {}) {
+  let result;
   if (source !== undefined) {
     assert.equal(extname(source), '.sav', 'Expected a gameplay checkpoint');
     assert.ok(statSync(source).isFile());
@@ -179,6 +230,9 @@ export async function run(scenario, source) {
   await withGame(async game => {
     const start = await game.state();
     assert.ok(start.hidden && start.low && !start.paused && !start.pack);
+    if (demo) assert.equal(start.field.demo, true, 'Build with first-plate-demo,dev-mcp');
+    console.log('Gathering', start.field.quick_gather ? 'private batches' : 'held C', game.cwd);
+    if (sha256) assert.equal(game.sha256, sha256, 'The executable changed during the campaign');
     assert.equal(start.saves.slot, 1);
     assert.equal(start.saves.layout, 0);
     if (source) {
@@ -196,9 +250,12 @@ export async function run(scenario, source) {
     }
     await scenario(game);
     const end = await idle(game, await game.state());
+    assert.equal(end.field.demo, start.field.demo, 'Loading changed the game edition');
     writeFileSync(join(game.cwd, 'progress.json'), JSON.stringify({
       sha256: game.sha256, scenario: scenario.name, source: source && basename(source), end,
     }, null, 2));
     console.log('Passed', scenario.name, end.frame, 'frames');
+    result = { cwd: game.cwd, sha256: game.sha256 };
   }, { layout: 0 });
+  return result;
 }

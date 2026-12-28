@@ -2,7 +2,7 @@
 // iron and charcoal. Retrofitting three of the hearths keeps steel moving.
 import assert from 'node:assert/strict';
 import { controls } from '../field-kit.mjs';
-import { checkpoint, craft, face, feed, machine, takeOutput } from './kit.mjs';
+import { checkpoint, craft, face, feed, gatherStock, machine, takeOutput } from './kit.mjs';
 
 export async function steel(game) {
   const { press, aim } = controls(game);
@@ -17,7 +17,17 @@ export async function steel(game) {
   async function hearth(x, z) {
     await aim(x, 0, z);
     await press('B');
-    const plan = await press('2');
+    let plan = await press('2');
+    // Normal gathering takes long enough for the starter branches to return.
+    // Clear them like a player and check the same bay again before paying.
+    if (x === 2 && z === -4 && /Clear the Wood first/.test(plan.field.workshop.instructions)) {
+      await press('Escape');
+      await gatherStock(game, await aim(1.72, 0.16, -3.3), 'Wood', 12);
+      console.log('Cleared regrown branches from the copper hearth bay');
+      await aim(x, 0, z);
+      await press('B');
+      plan = await press('2');
+    }
     assert.match(plan.field.workshop.instructions, /Ready to place/);
     const s = await press('E');
     const hearth = s.field.workshop.stations.find(m =>

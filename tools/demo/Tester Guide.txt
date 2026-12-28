@@ -1,0 +1,34 @@
+SOLFALL   /   FIRST PLATE                              Private test · Windows x64
+
+Extract the entire ZIP and open solfall.exe. Choose New Shift and pick a valley.
+The game selects the first empty manual slot or asks you to choose one if
+all three are full. Power an LV bender with a steam turbine and press your
+first steel plate. The game runs offline.
+
+FIRST STEPS
+Walk with WASD and look with the mouse. Hold left-click on fallen branches,
+loose stones and tall grass. Press V, then H, then 1 to craft a stone pick.
+Select it on the hotbar before mining. J opens the field guide. E opens
+your pack and B opens building options. Right-click a machine to inspect it.
+
+If movement feels choppy, press Esc and open Advanced graphics. Try Low,
+then Potato if needed. Press Enter to preview and again within 15 seconds
+to keep the settings. Esc cancels the preview.
+
+SAVE AND RETURN
+F7 cycles through three manual slots and Auto. Choose a manual slot, press
+F6 and wait for confirmation before quitting. Auto updates every five
+minutes of play and is shared across demo shifts. A new shift can replace it.
+
+Choose Continue to return to a save. If offered a backup, check the slot
+before accepting. Choose Back to leave it untouched. During play, F9 loads
+the selected slot, F10 accepts a backup and F7 cancels recovery.
+
+Demo saves and settings stay in %LOCALAPPDATA%\Solfall\demo\saves.
+The demo and full game cannot load each other's saves.
+
+FEEDBACK
+Tell the person who gave you the demo where you first got stuck, how long
+it took to reach steam and the plate, and whether you could save and return.
+For stutters, include the graphics preset, resolution and GPU if known.
+Nothing uploads automatically. Please keep the test private.

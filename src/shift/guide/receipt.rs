@@ -1,4 +1,4 @@
-//! Show the result of the first steam trial, even if its pieces are separated.
+//! Announce earned milestones once, after returning from a machine or menu.
 use super::*;
 use crate::shift::{Cue, saves};
 use solfall_sim::{
@@ -98,10 +98,10 @@ pub(in crate::shift) struct Notice {
 }
 
 impl Notice {
-    fn observe(&mut self, restores: u64, collected: u8, visible: bool) -> bool {
-        let last = self.last.replace((restores, collected));
+    fn observe(&mut self, restores: u64, stage: u8, visible: bool) -> bool {
+        let last = self.last.replace((restores, stage));
         match last {
-            Some((world, before)) if world == restores => self.pending |= collected > before,
+            Some((world, before)) if world == restores => self.pending |= stage > before,
             // Restoring an already successful world is not a second unlock.
             _ => self.pending = false,
         }
@@ -118,14 +118,29 @@ pub(in crate::shift) fn notify(
     mut notice: Local<Notice>,
 ) {
     let visible = !session.paused
+        && !session.background
+        && !field.build_menu.open
         && !session.pack
         && !guide.open
         && !console.is_open()
         && saves.as_ref().is_none_or(|s| s.recovery == 0);
     let restores = saves.as_ref().map_or(0, |s| s.restores);
-    let collected = field.works.factory.progress.paired_ingots();
-    if notice.observe(restores, collected, visible) {
-        if collected == 2 {
+    let factory = &field.works.factory;
+    // The electric trial always follows both matching copper receipts.
+    let pressed = factory.is_demo() && factory.progress.electric_plates > 0;
+    let stage = if pressed {
+        3
+    } else {
+        factory.progress.paired_ingots()
+    };
+    if notice.observe(restores, stage, visible) {
+        if pressed {
+            field.tell_as(
+                Ok("First electric plate   ·   Demo complete\nKeep building   ·   J for workshop goals".into()),
+                Cue::Research,
+            );
+            field.message_until = field.works.factory.ticks + 8 * u64::from(solfall_sim::HZ);
+        } else if stage == 2 {
             field.tell_as(
                 Ok("Copper doubled   ·   1 ore → 2 ingots\nResearch unlocked".into()),
                 Cue::Research,
@@ -141,6 +156,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn plate_notice_waits_for_build_to_close_and_focus_to_return() {
+        let mut app = App::new();
+        app.insert_resource(Field::new_shift(true))
+            .init_resource::<Session>()
+            .init_resource::<Guide>()
+            .init_resource::<solfall::console_view::ConsoleView>()
+            .add_systems(Update, notify);
+        app.update();
+
+        {
+            let mut field = app.world_mut().resource_mut::<Field>();
+            field.build_menu.open = true;
+            field.works.factory.progress.electric_plates = 1;
+        }
+        app.update();
+        let announced = |app: &App| {
+            app.world()
+                .resource::<Field>()
+                .message
+                .contains("Demo complete")
+        };
+        assert!(!announced(&app));
+        app.world_mut().resource_mut::<Field>().build_menu.open = false;
+        app.world_mut().resource_mut::<Session>().background = true;
+        app.update();
+        assert!(!announced(&app));
+        app.world_mut().resource_mut::<Session>().background = false;
+        app.update();
+        assert!(announced(&app));
+    }
+
+    #[test]
     fn waits_for_the_world_and_never_repeats_on_a_restore() {
         let mut n = Notice::default();
         assert!(!n.observe(0, 0, true));
@@ -154,5 +201,9 @@ mod tests {
         assert!(!n.observe(2, 2, true));
         assert!(!n.observe(3, 0, true));
         assert!(n.observe(3, 2, true));
+        assert!(!n.observe(3, 3, false));
+        assert!(n.observe(3, 3, true));
+        assert!(!n.observe(3, 3, true));
+        assert!(!n.observe(4, 3, true));
     }
 }

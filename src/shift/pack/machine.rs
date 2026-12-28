@@ -28,6 +28,7 @@ pub(super) struct Slot {
 pub(super) struct Snapshot {
     pub id: Id,
     pub kind: StationKind,
+    pub has_order: bool,
     pub recipe: Option<Recipe>,
     pub state: StationState,
     pub status: String,
@@ -47,14 +48,14 @@ pub(super) struct Snapshot {
     steps_running: u64,
 }
 
-fn slots(station: &Station) -> Vec<Slot> {
+fn slots(factory: &Factory, station: &Station) -> Vec<Slot> {
     use StationKind::*;
     if station.kind.storage() {
         return Vec::new();
     }
     let bill = match station.kind {
         Boiler => &[(Item::Water, 1)][..],
-        ResearchBench => &[(Item::RedSample, 1), (Item::GreenSample, 1)][..],
+        ResearchBench => solfall_console::research::wells(factory),
         _ => station.recipe.map_or(&[][..], Recipe::inputs),
     };
     let mut rows = Vec::with_capacity(ROWS);
@@ -149,6 +150,7 @@ impl Snapshot {
         Some(Self {
             id,
             kind,
+            has_order: kind == StationKind::ResearchBench && !factory.is_demo(),
             recipe,
             state,
             status,
@@ -158,7 +160,7 @@ impl Snapshot {
             rated_per_min,
             supply,
             warning,
-            slots: slots(station),
+            slots: slots(factory, station),
             output,
             output_count: output.map_or(0, |i| station.output.get(i)),
             output_total: station.output.iter().map(|(_, count)| count).sum(),

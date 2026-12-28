@@ -13,13 +13,29 @@ fn book(f: &Factory) -> Vec<Entry> {
     let mut field = Field::default();
     field.works.factory = f.clone();
     let entries = entries(&field);
-    assert_eq!(entries.len(), 12);
+    assert_eq!(entries.len(), if f.is_demo() { 5 } else { 12 });
     for step in &entries {
         assert!(step.action.chars().count() <= 80, "{}", step.action);
         assert!(step.detail.chars().count() <= 80, "{}", step.detail);
         assert!(step.costs.len() <= 4);
     }
     entries
+}
+
+#[test]
+fn demo_finishes_on_the_press_and_leaves_the_workshop_open() {
+    let mut f = Factory::first_plate_demo();
+    f.progress.copper_trial = true;
+    f.progress.studies.extend(f.studies());
+    let before = book(&f);
+    assert_eq!(before[4].title, "Electric plate");
+    assert!(!before[4].done);
+    f.progress.electric_plates = 1;
+    let after = book(&f);
+    assert!(after.iter().all(|entry| entry.done));
+    assert!(after[4].action.contains("stays open"));
+    assert!(after[4].detail.contains("separate saves"));
+    assert!(!f.progress.order_active && !f.progress.complete);
 }
 
 #[test]

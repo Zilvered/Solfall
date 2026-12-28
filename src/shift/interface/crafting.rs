@@ -142,6 +142,9 @@ impl Menu {
 }
 
 fn available(f: &Field, r: Recipe, bench: Option<StationKind>) -> Result<u32, String> {
+    if !f.works.factory.allows_recipe(r) {
+        return Err(solfall_sim::DEMO_LIMIT.into());
+    }
     if let Some(gate) = r.unlock()
         && !f.works.factory.progress.researched(gate)
     {
@@ -205,17 +208,22 @@ impl Field {
         if m.filtered_at == Some((self.revision, feet)) {
             return;
         }
-        let filtered = if m.query.is_empty() && !m.ready {
+        let filtered = if m.query.is_empty() && !m.ready && !self.works.factory.is_demo() {
             None
         } else {
-            let access = self.nearby_bench(feet);
+            let access = if m.ready {
+                self.nearby_bench(feet)
+            } else {
+                None
+            };
             let search = m.query.to_lowercase();
             Some(
                 m.all()
                     .iter()
                     .copied()
                     .filter(|r| {
-                        (!m.ready || available(self, *r, access).is_ok())
+                        self.works.factory.allows_recipe(*r)
+                            && (!m.ready || available(self, *r, access).is_ok())
                             && (search.is_empty()
                                 || r.name().to_lowercase().contains(&search)
                                 || r.output().0.name().to_lowercase().contains(&search))
@@ -274,7 +282,9 @@ impl Field {
             }
             Action::Craft | Action::Max => self.action = m.selected(),
             Action::Repeat => {
-                if let Some(previous) = self.pack.previous {
+                if let Some(previous) = self.pack.previous
+                    && self.works.factory.allows_recipe(previous)
+                {
                     m.select(previous);
                     self.action = Some(previous);
                 }
@@ -414,6 +424,30 @@ pub(in crate::shift) fn input(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn demo_hides_green_samples_even_after_electrical_theory() {
+        let mut f = Field::default();
+        f.works.factory = solfall_sim::Factory::first_plate_demo();
+        f.works
+            .factory
+            .progress
+            .studies
+            .insert(solfall_sim::Study::ElectricalTheory);
+        f.open_workbench(StationKind::EngineeringBench);
+        f.filter_recipes(Vec3::ZERO);
+        assert_eq!(f.crafting.selected(), Some(Recipe::Circuit));
+        assert!(f.crafting.recipes().contains(&Recipe::Piston));
+        assert!(!f.crafting.recipes().contains(&Recipe::GreenSample));
+        f.crafting.query = "electrical sample".into();
+        f.revision += 1;
+        f.filter_recipes(Vec3::ZERO);
+        assert!(f.crafting.recipes().is_empty());
+        assert_eq!(
+            f.craft_here(Recipe::GreenSample, Vec3::ZERO).unwrap_err(),
+            solfall_sim::DEMO_LIMIT
+        );
+    }
 
     #[test]
     fn spending_the_last_pick_does_not_let_the_next_click_make_a_hammer() {

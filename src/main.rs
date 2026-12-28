@@ -464,6 +464,18 @@ fn main() -> AppExit {
     let yard_review = shadows || std::env::args().any(|v| v == "--review");
     let review = valley_review || workshop_review;
     let test = remote || record || yard_review || review;
+    // Public demos use the title and their own profile. Developer tours show
+    // later factories and must never impersonate this playable trial.
+    if cfg!(all(feature = "first-plate-demo", not(feature = "dev-mcp")))
+        && (test
+            || recording
+            || demo
+            || workshop
+            || layout.is_some()
+            || std::env::args_os().any(|v| v == "--yard"))
+    {
+        return AppExit::error();
+    }
     // Reject malformed or conflicting captures before creating any window.
     if recording
         && (!matches!(
@@ -523,7 +535,22 @@ fn main() -> AppExit {
     };
     app.add_plugins(plugins.set(WindowPlugin {
         primary_window: Some(Window {
-            title: format!("{} {VERSION}  |  {site}", brand::NAME),
+            // The standalone packager verifies this application ID before staging.
+            #[cfg(all(
+                feature = "first-plate-demo",
+                not(any(
+                    debug_assertions,
+                    feature = "dev-mcp",
+                    feature = "playtest-tools",
+                    feature = "benchmark"
+                ))
+            ))]
+            name: Some("SOLFALL_FIRST_PLATE_PUBLIC_1".into()),
+            title: if cfg!(feature = "first-plate-demo") {
+                format!("{} First Plate Demo  |  {site}", brand::NAME)
+            } else {
+                format!("{} {VERSION}  |  {site}", brand::NAME)
+            },
             present_mode: bevy::window::PresentMode::Fifo,
             visible: !test && !tour,
             focused: !test && !tour,

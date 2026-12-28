@@ -1,5 +1,5 @@
 //! Read-only pack filters and links to the simulation's recipe catalog.
-use solfall_sim::{Item, Recipe, StationKind};
+use solfall_sim::{Factory, Item, Recipe, StationKind};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(in crate::shift) enum Category {
@@ -43,23 +43,61 @@ impl Category {
     }
 }
 
-// Catalog order puts ore before crushed copper and hammering before electric pressing.
-pub(super) fn recipes(item: Item) -> impl Iterator<Item = Recipe> {
-    Recipe::ALL
-        .iter()
-        .copied()
-        .filter(move |r| r.output().0 == item)
+// The pack's input and drawing code share one list. Only a restricted world
+// needs a filtered copy. Keep item identities in saves, never filtered indices.
+#[derive(Default)]
+pub(super) struct Catalog {
+    filtered: Option<(Vec<Item>, Vec<Recipe>)>,
 }
 
-pub(super) fn recipe(item: Item) -> Option<Recipe> {
-    recipes(item).next()
+impl Catalog {
+    pub(super) fn sync(&mut self, factory: &Factory) {
+        if factory.is_demo() != self.filtered.is_some() {
+            self.filtered = factory.is_demo().then(|| {
+                (
+                    Item::ALL
+                        .iter()
+                        .copied()
+                        .filter(|&i| factory.allows_item(i))
+                        .collect(),
+                    Recipe::ALL
+                        .iter()
+                        .copied()
+                        .filter(|&r| factory.allows_recipe(r))
+                        .collect(),
+                )
+            });
+        }
+    }
+
+    pub(super) fn items(&self) -> &[Item] {
+        self.filtered.as_ref().map_or(Item::ALL, |(items, _)| items)
+    }
+
+    fn all(&self) -> &[Recipe] {
+        self.filtered
+            .as_ref()
+            .map_or(Recipe::ALL, |(_, recipes)| recipes)
+    }
+
+    // Ore before crushed copper, hammering before electric pressing.
+    pub(super) fn recipes(&self, item: Item) -> impl Iterator<Item = Recipe> {
+        self.all()
+            .iter()
+            .copied()
+            .filter(move |r| r.output().0 == item)
+    }
+
+    pub(super) fn uses(&self, item: Item) -> impl Iterator<Item = Recipe> {
+        self.all()
+            .iter()
+            .copied()
+            .filter(move |r| r.inputs().iter().any(|&(input, _)| input == item))
+    }
 }
 
-pub(super) fn uses(item: Item) -> impl Iterator<Item = Recipe> {
-    Recipe::ALL
-        .iter()
-        .copied()
-        .filter(move |r| r.inputs().iter().any(|&(input, _)| input == item))
+fn recipe(item: Item) -> Option<Recipe> {
+    Catalog::default().recipes(item).next()
 }
 
 pub(super) fn process(recipe: Recipe) -> String {
@@ -180,15 +218,51 @@ mod tests {
     }
 
     #[test]
+    fn demo_catalog_filters_search_and_uses_without_changing_item_identity() {
+        let mut p = super::super::Pack::default();
+        let demo = Factory::first_plate_demo();
+        p.catalog.sync(&demo);
+        p.book = true;
+        p.search = "electrical sample".into();
+        assert_eq!(p.catalog().count(), 0);
+        assert!(
+            !p.catalog
+                .uses(Item::Circuit)
+                .any(|r| r == Recipe::GreenSample)
+        );
+        for &item in Item::ALL {
+            if demo.allows_item(item) {
+                p.browse(item, false);
+                assert_eq!(p.visible(p.cursor), Some(item));
+            }
+        }
+        assert!(
+            p.catalog
+                .recipes(Item::SteelPlate)
+                .eq([Recipe::SteelPlate, Recipe::PressPlate])
+        );
+        p.catalog.sync(&Factory::default());
+        assert!(
+            p.catalog
+                .uses(Item::Circuit)
+                .any(|r| r == Recipe::GreenSample)
+        );
+    }
+
+    #[test]
     fn copper_ore_has_both_uses_and_crushed_copper_has_its_own_bill() {
         assert_eq!(
-            uses(Item::RawCopper).collect::<Vec<_>>(),
+            Catalog::default().uses(Item::RawCopper).collect::<Vec<_>>(),
             [Recipe::Copper, Recipe::CrushedCopper]
         );
         let crush = recipe(Item::CrushedCopper).unwrap();
         assert_eq!(crush.inputs(), &[(Item::RawCopper, 1)]);
         assert_eq!(crush.output(), (Item::CrushedCopper, 2));
         assert_eq!(source(Item::CrushedCopper), StationKind::Crusher.name());
-        assert!(uses(Item::CrushedCopper).eq([Recipe::SmeltCrushed]));
+        assert!(
+            Catalog::default()
+                .uses(Item::CrushedCopper)
+                .eq([Recipe::SmeltCrushed])
+        );
     }
 }

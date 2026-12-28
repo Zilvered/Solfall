@@ -29,6 +29,7 @@ pub(super) fn supports(kind: solfall_sim::StationKind) -> bool {
 pub(super) struct Pack {
     pub(super) layout: Layout,
     cursor: usize,
+    catalog: catalog::Catalog,
     filter: Category,
     search: String,
     typing: bool,
@@ -137,7 +138,8 @@ impl Pack {
         self.previous = Some(recipe);
     }
 
-    pub(super) fn inspect_production(&mut self, item: Item) {
+    pub(super) fn inspect_production(&mut self, factory: &Factory, item: Item) {
+        self.catalog.sync(factory);
         self.typing = false;
         self.history.clear();
         self.browse(item, false);
@@ -181,7 +183,7 @@ impl Pack {
     }
 
     fn catalog(&self) -> impl Iterator<Item = Item> + '_ {
-        Item::ALL.iter().copied().filter(|&i| {
+        self.catalog.items().iter().copied().filter(|&i| {
             self.filter.matches(i, &self.search)
                 && (!self.starred || self.layout.favorites.contains(&i))
         })
@@ -222,11 +224,14 @@ impl Pack {
     }
 
     fn browse(&mut self, item: Item, uses: bool) {
+        let Some(index) = self.catalog.items().iter().position(|&i| i == item) else {
+            return;
+        };
         self.book = true;
         self.filter = Category::All;
         self.starred = false;
         self.search.clear();
-        self.cursor = item as usize;
+        self.cursor = index;
         self.uses = uses;
         self.variant = 0;
         self.grab = None;
@@ -234,13 +239,14 @@ impl Pack {
 
     fn recipe(&self) -> Option<Recipe> {
         let item = self.visible(self.cursor)?;
-        catalog::recipes(item)
+        self.catalog
+            .recipes(item)
             .nth(self.variant)
-            .or_else(|| catalog::recipe(item))
+            .or_else(|| self.catalog.recipes(item).next())
     }
 
     fn usage(&self, item: Item, index: usize) -> Option<Recipe> {
-        catalog::uses(item).nth(if self.uses {
+        self.catalog.uses(item).nth(if self.uses {
             self.variant * 4 + index
         } else {
             index
@@ -454,7 +460,9 @@ impl Pack {
                     1 => self.choose(Action::Inventory, false),
                     2 => self.choose(Action::Routes, false),
                     3 => self.choose(Action::Research, false),
-                    4 => self.choose(Action::Order, false),
+                    4 if self.machine.as_ref().is_some_and(|m| m.has_order) => {
+                        self.choose(Action::Order, false)
+                    }
                     _ => {}
                 }
             }
@@ -522,9 +530,9 @@ impl Pack {
         let uses = keys.just_pressed(KeyCode::KeyU);
         if self.book && self.visible(self.cursor) == Some(item) && self.uses == uses {
             let count = if uses {
-                catalog::uses(item).count().div_ceil(4)
+                self.catalog.uses(item).count().div_ceil(4)
             } else {
-                catalog::recipes(item).count()
+                self.catalog.recipes(item).count()
             };
             self.variant = (self.variant + 1) % count.max(1);
         } else {

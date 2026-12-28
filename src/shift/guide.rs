@@ -76,8 +76,16 @@ pub(super) struct Instruction {
     pub(super) action: String,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct WorkshopRecord {
+    pressed: u64,
+    stations: usize,
+    connections: usize,
+}
+
 #[derive(Resource, Default)]
 pub(crate) struct Guide {
+    record: Option<WorkshopRecord>,
     pub(crate) open: bool,
     chapter: Chapter,
     industry_unlocked: bool,
@@ -230,6 +238,14 @@ impl Guide {
 
     fn rebuild(&mut self, field: &Field) {
         let old_target = self.destination();
+        let f = &field.works.factory;
+        self.record =
+            (self.chapter == Chapter::Industry && f.is_demo() && f.progress.electric_plates > 0)
+                .then_some(WorkshopRecord {
+                    pressed: f.progress.electric_plates,
+                    stations: f.stations.len(),
+                    connections: f.links.len(),
+                });
         self.entries = match self.chapter {
             Chapter::Workshop => steps::entries(field),
             Chapter::Industry => industry::entries(field),

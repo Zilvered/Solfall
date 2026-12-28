@@ -383,6 +383,14 @@ impl Factory {
             show!(Removed, "Station removed")
         };
         if let Some(stop) = m.stop(&self.progress, verbose) {
+            if verbose
+                && m.kind == ResearchBench
+                && stop.0 == Ready
+                && self.is_demo()
+                && self.progress.researched(Study::ElectricalTheory)
+            {
+                return (Ready, "All demo studies complete".into());
+            }
             return stop;
         }
         let mut upstream = m;

@@ -174,6 +174,26 @@ fn checksum_valid_but_unplayable_snapshots_offer_the_last_valid_state() {
 }
 
 #[test]
+fn demos_keep_separate_slots_settings_and_backups_even_when_portable() {
+    let base = env::current_dir().unwrap();
+    for (local, expected) in [
+        (Some(base.clone()), base.join("Solfall")),
+        (None, base.clone()),
+        (Some(PathBuf::from("relative")), base.clone()),
+    ] {
+        let portable = || base.clone();
+        assert_eq!(
+            profile_root(local.clone(), portable, false),
+            expected.join("saves")
+        );
+        assert_eq!(
+            profile_root(local, portable, true),
+            expected.join("demo/saves")
+        );
+    }
+}
+
+#[test]
 fn hidden_runs_always_use_the_test_working_directory() {
     assert_eq!(root(true), env::current_dir().unwrap().join("saves"));
 }

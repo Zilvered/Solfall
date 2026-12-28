@@ -16,6 +16,7 @@ pub(super) enum Section {
     Row(usize),
     Batch,
     Research(bool),
+    Order,
     Storage,
     Routes,
     PackOnly,
@@ -48,13 +49,16 @@ pub(super) enum Readout {
     Details,
 }
 
-pub(super) fn instructions(kind: StationKind) -> &'static str {
-    match kind {
+pub(super) fn instructions(machine: &Snapshot) -> &'static str {
+    match machine.kind {
         StationKind::Boiler => {
             "Add water by the litre   /   Click a fuel to add one   /   Right-click to take back spare fuel"
         }
         k if k.storage() => {
             "Drag between storage and pack   /   Right-click to split   /   Shift-click to move a stack   /   Wheel over storage to scroll"
+        }
+        StationKind::ResearchBench if !machine.has_order => {
+            "Research   Choose a study or return samples   /   Use mechanical samples from a workbench"
         }
         StationKind::ResearchBench => {
             "Research   View studies or return samples    /    Order   Check deliveries and take a reading"
@@ -181,7 +185,7 @@ impl Readout {
                     format!(
                         "Studies complete   {} / {}",
                         f.works.factory.progress.studies.len(),
-                        solfall_sim::Study::ALL.len()
+                        f.works.factory.studies().len()
                     ),
                     CREAM,
                 ),
@@ -222,19 +226,22 @@ impl Readout {
             }
             Status if m.kind == ResearchBench && s.study.is_none() && !m.paused => {
                 let progress = &f.works.factory.progress;
-                let caption = if progress.complete {
-                    "First Shift complete".into()
-                } else if progress.order_active {
-                    format!(
-                        "Instrument coils   {}/{}",
-                        progress.coils,
-                        solfall_sim::ORDER_SIZE
-                    )
-                } else if crate::shift::workshop::order_ready(&f.works.factory) {
-                    "Open Order to begin deliveries".into()
-                } else {
-                    "Choose a study in Research".into()
-                };
+                let caption =
+                    if !m.has_order && progress.studies.len() == f.works.factory.studies().len() {
+                        solfall_console::research::plate_goal(&f.works.factory).into()
+                    } else if progress.complete {
+                        "First Shift complete".into()
+                    } else if progress.order_active {
+                        format!(
+                            "Instrument coils   {}/{}",
+                            progress.coils,
+                            solfall_sim::ORDER_SIZE
+                        )
+                    } else if crate::shift::workshop::order_ready(&f.works.factory) {
+                        "Open Order to begin deliveries".into()
+                    } else {
+                        "Choose a study in Research".into()
+                    };
                 (caption, TEAL)
             }
             Status => match m.state {
@@ -845,7 +852,9 @@ pub(super) fn supplies(p: &mut ChildSpawnerCommands, fonts: &Fonts) {
         p.spawn((Section::Research(true), row(8.)))
             .with_children(|p| {
                 control(p, fonts, Action::Research, "4    Research", 159., None);
-                control(p, fonts, Action::Order, "5    Order", 139., None);
+                p.spawn((Section::Order, row(0.))).with_children(|p| {
+                    control(p, fonts, Action::Order, "5    Order", 139., None);
+                });
             });
     });
 }
@@ -923,10 +932,11 @@ fn hearth_controls_explain_locks_and_count_only_wood_available_as_fuel() {
     assert_eq!(Readout::Supply.text(&field).0, "Fuel for 2 smelts");
 }
 
-#[test]
-fn completed_research_points_to_the_order_and_keeps_well_counts_compact() {
-    use solfall_sim::{Study, Tile};
+#[cfg(test)]
+fn research_field(factory: Factory) -> Field {
+    use solfall_sim::Tile;
     let mut field = Field::default();
+    field.works.factory = factory;
     let f = &mut field.works.factory;
     for (x, kind) in [StationKind::Workbench, StationKind::ResearchBench]
         .into_iter()
@@ -938,6 +948,33 @@ fn completed_research_points_to_the_order_and_keeps_well_counts_compact() {
         let id = f.place(kind, Tile::new(x as i32, 0, 0)).unwrap();
         field.pack.machine = crate::shift::pack::machine::Snapshot::read(f, id);
     }
+    field
+}
+
+#[test]
+fn demo_station_has_one_well_and_guides_the_player_to_the_electric_plate() {
+    let mut field = research_field(Factory::first_plate_demo());
+    let bench = field.pack.machine.as_ref().unwrap();
+    assert!(!bench.has_order);
+    assert!(!instructions(bench).contains("Order"));
+    assert_eq!(bench.slots.len(), 1);
+    assert_eq!(bench.slots[0].item, Item::RedSample);
+    let f = &mut field.works.factory;
+    f.progress.studies.extend(f.studies());
+    assert!(Readout::Bill.text(&field).0.contains("4 / 4"));
+    assert!(Readout::Status.text(&field).0.contains("LV bender"));
+    field.works.factory.progress.electric_plates = 1;
+    assert_eq!(
+        Readout::Status.text(&field).0,
+        "First electric plate complete"
+    );
+}
+
+#[test]
+fn completed_research_points_to_the_order_and_keeps_well_counts_compact() {
+    use solfall_sim::Study;
+    let mut field = research_field(Factory::default());
+    assert!(field.pack.machine.as_ref().unwrap().has_order);
     assert_eq!(Readout::Status.text(&field).0, "Choose a study in Research");
     field.works.factory.progress.studies.extend(Study::ALL);
     assert_eq!(

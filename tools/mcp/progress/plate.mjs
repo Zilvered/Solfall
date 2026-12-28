@@ -99,12 +99,18 @@ export async function plate(game) {
   assert.match(machine(powered, turbine).status, /Supplying 32 LV/);
   assert.ok(machine(powered, bender).running && machine(powered, bender).progress > 0);
   await game.capture();
+  if (powered.field.demo) {
+    const first = await game.step(300);
+    assert.equal(machine(first, bender).produced, 1);
+    assert.match(first.field.message, /Demo complete/);
+    await game.capture();
+  }
   await collect(game, bender, 'Steel plate', 1);
   const end = await checkpoint(game, 'electric');
   assert.equal(machine(end, bender).produced, 1);
   assert.equal(end.field.items.Steel, 4);
   assert.equal(end.field.items['Steel plate'], 1);
-  assert.match(end.field.objective, /Research and orders/);
+  assert.match(end.field.objective, end.field.demo ? /First plate complete.*Keep building/ : /Research and orders/);
   await game.capture();
 
   // Remove the machine, then reload the earned plate and the powered workshop.
@@ -118,4 +124,14 @@ export async function plate(game) {
   assert.equal(machine(restored, bender).produced, 1);
   assert.equal(restored.field.workshop.links, end.field.workshop.links);
   assert.equal(restored.field.objective, end.field.objective);
+  if (end.field.demo) {
+    assert.equal(restored.field.demo, true);
+    assert.doesNotMatch((await game.step(18)).field.message, /Demo complete/);
+    const { guide } = await press('J');
+    assert.equal(guide.chapter, 'Industry');
+    assert.ok(guide.done && guide.title === 'Electric plate');
+    assert.match(guide.action, /stays open/);
+    await game.capture();
+    await press('Escape');
+  }
 }

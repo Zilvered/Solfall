@@ -12,11 +12,15 @@ const small = process.env.SOLFALL_MCP_SMALL === '1';
 assert.ok(!(hd && small), 'Choose one title size');
 const [width, height, scale] = hd ? [1280, 720, 0.8] : small ? [800, 500, 0.6] : [960, 540, 0.6];
 const opts = { layout: 0, title: true, lowGraphics: true };
+const demo = process.argv.includes('--first-plate-demo');
 
 function home(s, canContinue) {
   assert.ok(s.hidden && s.low && !s.graphics.open && s.title, JSON.stringify(s.title));
   assert.deepEqual(s.title.rows.map(r => r.name.toLowerCase()),
     ['continue', 'new shift', 'load shift', 'graphics', 'quit']);
+  assert.equal(s.title.heading, demo ? 'First Plate Demo' : 'River Valley');
+  assert.equal(s.field.demo, demo);
+  if (demo) assert.match(s.title.detail, /first steel plate/);
   assert.equal(s.title.rows[0].enabled, canContinue);
   assert.ok(s.title.rows[s.title.selected].enabled, 'A disabled title row has focus');
 }
@@ -37,6 +41,7 @@ async function until(game, s, ready) {
 async function playing(game, s, slot, restores, wood) {
   s = await until(game, s, v => !v.title && !v.paused && !v.saves.busy && !v.saves.recovery);
   assert.equal(s.title, null);
+  assert.equal(s.field.demo, demo);
   assert.equal(s.saves.slot, slot);
   assert.equal(s.saves.restores, restores);
   assert.equal(s.saves.layout, 1);
@@ -57,6 +62,7 @@ await withGame(async game => {
   const { press, aim } = controls(game);
   const start = await game.step(18);
   home(start, false);
+  if (demo) assert.match(start.title.note, /do not carry over/);
   console.log('Empty profile', await game.capture());
   home(await click(game, 0), false);
   // Skip unavailable options, then return from a quit confirmation.

@@ -141,7 +141,11 @@ fn metrics(f: &Factory, s: &Station, panel: &mut Panel) -> [Stat; 3] {
         }
         K::ResearchBench => [
             Stat::new("Red samples", s.input.get(Item::RedSample).to_string()),
-            Stat::new("Green samples", s.input.get(Item::GreenSample).to_string()),
+            if f.is_demo() {
+                Stat::new("Demo goal", solfall_console::research::plate_goal(f))
+            } else {
+                Stat::new("Green samples", s.input.get(Item::GreenSample).to_string())
+            },
             runtime(),
         ],
         K::Crate | K::IndustrialCrate | K::Splitter | K::Merger | K::BeltPost => [

@@ -4,11 +4,12 @@ use solfall_console::{
     Action::Research,
     research::{self, Command, Command::*},
 };
-use solfall_sim::{BUFFER, Factory, Id, Item, Study};
+use solfall_sim::{BUFFER, Factory, Id, Item};
 
-// The operator panel starts with the red and green wells, then the shared
-// controls. The remaining rows follow Study::ALL, even after completion.
+// Expected indices for the full-game control tests.
+#[cfg(test)]
 pub(super) const CONTROLS: usize = 2;
+#[cfg(test)]
 pub(super) const FIRST: usize = CONTROLS + 1;
 
 pub(super) fn ready(row: &Row) -> bool {
@@ -22,30 +23,41 @@ pub(super) fn next(rows: &[Row]) -> Option<usize> {
     // yet, the first unfinished study is the next goal.
     rows.iter()
         .enumerate()
-        .skip(FIRST)
-        .filter(|(_, row)| !row.buttons.is_empty())
+        .filter(|(_, row)| {
+            row.buttons
+                .first()
+                .is_some_and(|b| matches!(b.action, Research(Start(..) | Cancel(..))))
+        })
         .min_by_key(|(_, row)| (row.progress.is_none(), !ready(row)))
         .map(|(i, _)| i)
 }
 
 impl Screen {
+    pub(super) fn first_study(&self) -> usize {
+        // Sample wells, then one shared row of controls, then the catalogue.
+        self.wells + 1
+    }
+
     pub(super) fn refresh_study(&mut self, page: &Page) {
         let rows = &page.panel.rows;
         if let Some(previous) = self.study {
             if self.rows()[previous].progress.is_none() || !rows[previous].buttons.is_empty() {
                 return;
             }
-            self.notice = format!("{} complete", Study::ALL[previous - FIRST].name());
+            self.notice = format!(
+                "{} complete",
+                self.studies[previous - self.first_study()].name()
+            );
         }
         let study = next(rows).unwrap_or(rows.len() - 1);
         self.study = Some(study);
-        let fill = &rows[CONTROLS].buttons[0];
+        let fill = &rows[self.wells].buttons[0];
         self.row = if rows[study].progress.is_none()
             && !rows[study].buttons.is_empty()
             && !ready(&rows[study])
             && fill.disabled.is_none()
         {
-            CONTROLS
+            self.wells
         } else {
             study
         };
@@ -66,8 +78,8 @@ pub(super) fn feedback(command: Command) -> String {
     }
 }
 
-pub(super) fn restrict(page: &mut Page, available: impl Fn(Item) -> u32) {
-    let (wells, controls) = page.panel.rows.split_at_mut(CONTROLS);
+pub(super) fn restrict(page: &mut Page, wells: usize, available: impl Fn(Item) -> u32) {
+    let (wells, controls) = page.panel.rows.split_at_mut(wells);
     let mut can_fill = false;
     for row in wells {
         // These costs describe single transfers from the pack. Leave the
@@ -92,7 +104,7 @@ pub(super) fn restrict(page: &mut Page, available: impl Fn(Item) -> u32) {
 pub(super) fn page(f: &Factory, id: Id) -> Result<Page, String> {
     let mut panel = research::panel(f, id)?;
     let bench = &f.stations[&id];
-    for row in &mut panel.rows[..CONTROLS] {
+    for row in &mut panel.rows[..research::wells(f).len()] {
         row.detail = row.costs[0].have.to_string();
     }
     let activity = if let Some(study) = bench.study {
@@ -112,7 +124,7 @@ pub(super) fn page(f: &Factory, id: Id) -> Result<Page, String> {
             panel
                 .subtitle
                 .push_str(&format!("     /     {ready} ready to start"));
-        } else if f.progress.studies.len() == Study::ALL.len() {
+        } else if !f.is_demo() && f.progress.studies.len() == f.studies().len() {
             panel
                 .subtitle
                 .push_str("     /     Open Order to inspect the instrument");
@@ -125,7 +137,16 @@ pub(super) fn page(f: &Factory, id: Id) -> Result<Page, String> {
         stats: [
             activity,
             Stat::new("Red well", well(Item::RedSample)),
-            Stat::new("Green well", well(Item::GreenSample)),
+            if f.is_demo() {
+                let detail = if f.progress.electric_plates > 0 {
+                    "Keep building. F7 selects a manual slot. F6 saves."
+                } else {
+                    "Power the LV bender with a steam turbine and feed it one steel ingot. Hammered plates do not count."
+                };
+                Stat::new(research::plate_goal(f), detail)
+            } else {
+                Stat::new("Green well", well(Item::GreenSample))
+            },
         ],
     })
 }

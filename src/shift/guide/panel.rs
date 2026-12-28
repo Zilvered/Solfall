@@ -34,6 +34,8 @@ pub(super) fn install(app: &mut App) {
 #[derive(Component)]
 enum Section {
     Guide,
+    Step(usize),
+    Record,
     Bill,
     Empty,
     Row(usize),
@@ -47,6 +49,9 @@ enum Label {
     Step(usize),
     Progress(usize),
     Title,
+    Pressed,
+    Stations,
+    Connections,
     Action,
     Detail,
     Material(usize),
@@ -220,6 +225,7 @@ fn stages(panel: &mut ChildSpawnerCommands, fonts: &Fonts) {
                 },
                 Button,
                 Choice::Select(index),
+                Section::Step(index),
                 FocusPolicy::Block,
                 BackgroundColor(DARK),
                 BorderColor(Color::NONE),
@@ -302,6 +308,24 @@ fn page(panel: &mut ChildSpawnerCommands, fonts: &Fonts) {
                     );
                 });
             }
+        });
+    panel.spawn((Section::Record, rect([462., 294., 748., 235.])))
+        .with_children(|record| {
+            cell(record, [0., 0., 748., 34.], fonts.label("YOUR WORKSHOP", 20., true, GOLD));
+            for (i, (title, value)) in [
+                ("Electric plates", Label::Pressed),
+                ("Stations", Label::Stations),
+                ("Connections", Label::Connections),
+            ].into_iter().enumerate() {
+                record.spawn((rect([i as f32 * 252., 43., 242., 105.]), BackgroundColor(STEEL)))
+                    .with_children(|column| {
+                        cell(column, [16., 6., 210., 52.], line(value, 35., true, MINT));
+                        cell(column, [16., 55., 210., 37.], fonts.label(title, 22., false, IVORY));
+                    });
+            }
+            cell(record, [0., 162., 748., 63.], fonts.label(
+                "Try powering a second machine from the same turbine. Check the supply at each machine.",
+                21., false, PALE));
         });
     panel
         .spawn((
@@ -417,6 +441,20 @@ impl Label {
                 }
             }
             Self::Title => (page.title.into(), IVORY),
+            Self::Pressed => (
+                g.record.map(|r| r.pressed.to_string()).unwrap_or_default(),
+                MINT,
+            ),
+            Self::Stations => (
+                g.record.map(|r| r.stations.to_string()).unwrap_or_default(),
+                MINT,
+            ),
+            Self::Connections => (
+                g.record
+                    .map(|r| r.connections.to_string())
+                    .unwrap_or_default(),
+                MINT,
+            ),
             Self::Action => (page.action.clone(), IVORY),
             Self::Detail => (page.detail.clone(), PALE),
             Self::Material(i) | Self::Have(i) | Self::Need(i) | Self::Status(i) => {
@@ -489,6 +527,7 @@ impl Label {
 // allocation and text shaping when the new sample matches the visible one.
 #[derive(Default)]
 struct Cache {
+    record: Option<WorkshopRecord>,
     selection: Option<(usize, usize, usize, Option<Destination>)>,
     entries: Vec<Entry>,
     preview: Option<Fix>,
@@ -503,6 +542,7 @@ impl Cache {
         }
         let state = Some((g.selected, g.goal, g.focus, g.pin));
         if state == self.selection
+            && g.record == self.record
             && g.entries == self.entries
             && g.preview == self.preview
             && g.route == self.route
@@ -510,6 +550,7 @@ impl Cache {
             return false;
         }
         self.selection = state;
+        self.record = g.record;
         self.entries.clone_from(&g.entries);
         self.preview.clone_from(&g.preview);
         self.route.clone_from(&g.route);
@@ -550,11 +591,14 @@ fn refresh(
     }
     let page = guide.entries.get(guide.selected).filter(|_| guide.open);
     let count = page.map_or(0, |e| e.costs.len());
+    let record = guide.record.is_some() && guide.selected + 1 == guide.entries.len();
     for (section, mut node) in &mut nodes {
         let visible = match section {
             Section::Guide => page.is_some(),
             Section::Bill => count != 0,
-            Section::Empty => count == 0,
+            Section::Step(i) => *i < guide.entries.len(),
+            Section::Record => record,
+            Section::Empty => count == 0 && !record,
             Section::Row(i) => *i < count,
         };
         let display = if visible {
@@ -635,6 +679,41 @@ mod tests {
         ] {
             assert!(WIDTH * scale <= w && HEIGHT * scale <= h);
         }
+    }
+
+    #[test]
+    fn demo_record_appears_after_pressing_and_updates_while_reading() {
+        let mut field = Field::new_shift(true);
+        let f = &mut field.works.factory;
+        f.progress.copper_trial = true;
+        f.progress.studies.extend(f.studies());
+        let mut guide = Guide {
+            open: true,
+            industry_unlocked: true,
+            ..default()
+        };
+        guide.choose(Choice::Goal);
+        guide.rebuild(&field);
+        assert_eq!(guide.selected, 4);
+        assert!(guide.record.is_none());
+
+        field.works.factory.progress.electric_plates = 1;
+        guide.rebuild(&field);
+        let mut cache = Cache::default();
+        assert!(cache.changed(&guide));
+        assert!(!cache.changed(&guide));
+        let page = &guide.entries[guide.selected];
+        assert_eq!(Label::Pressed.value(&guide, page).0, "1");
+        assert_eq!(Label::Stations.value(&guide, page).0, "0");
+        assert_eq!(Label::Connections.value(&guide, page).0, "0");
+        field.works.factory.progress.electric_plates = 2;
+        guide.rebuild(&field);
+        assert!(cache.changed(&guide));
+        let page = &guide.entries[guide.selected];
+        assert_eq!(Label::Pressed.value(&guide, page).0, "2");
+        guide.choose(Choice::Chapter(Chapter::Workshop));
+        guide.rebuild(&field);
+        assert!(guide.record.is_none());
     }
 
     #[test]

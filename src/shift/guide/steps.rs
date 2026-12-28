@@ -648,7 +648,11 @@ impl<'a> Steam<'a> {
         if e.done {
             e.costs.clear();
             e.targets.clear();
-            if let Some((kind, hint)) = crate::shift::interface::production_goal(&f.progress) {
+            if f.is_demo() && f.progress.electric_plates > 0 {
+                e.action = "You doubled copper and pressed your first electric plate.".into();
+                e.detail = "Keep building. Select a manual slot with F7 and save with F6.".into();
+            } else if let Some((kind, hint)) = crate::shift::interface::production_goal(&f.progress)
+            {
                 e.action = hint.into();
                 e.detail = match kind {
                     StationKind::FirebrickFurnace => {
@@ -666,6 +670,8 @@ impl<'a> Steam<'a> {
                     f.progress.order_hint()
                 } else if f.progress.studies.is_empty() {
                     "Right-click the bench and click Research to see the samples."
+                } else if f.is_demo() {
+                    "Open the bench and choose Research to see the next study."
                 } else {
                     "I at the bench   ·   Research and orders"
                 }

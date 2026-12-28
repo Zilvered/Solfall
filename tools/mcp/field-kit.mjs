@@ -48,7 +48,7 @@ export function controls({ step, state }) {
   return { press, aim, trip, take };
 }
 
-async function start(game, layout, batch, spares = batch) {
+async function start(game, layout, batch, spares = batch, gather) {
   const { press, aim, take } = controls(game);
   const s = await game.step(30);
   assert.equal(s.frame, 30, 'Start the field kit in a fresh game');
@@ -64,8 +64,10 @@ async function start(game, layout, batch, spares = batch) {
       await press('R');
       await game.step(35, ['W']);
     }
-    await aim(x + offset, y, z);
-    if (batch && s.field.quick_gather) {
+    const aimed = await aim(x + offset, y, z);
+    if (gather) {
+      await gather(game, aimed, name, count);
+    } else if (batch && s.field.quick_gather) {
       await take(name, count);
     } else {
       for (let n = 4; n <= (batch ? count : 4); n += 4) await take(name, n, 'C');
@@ -97,13 +99,14 @@ export async function stockOpening(game, layout) {
 }
 
 // Leaves the live game at the terrace with the pack closed for follow-on tests.
-export async function stockWorkshop(game, layout) {
+export async function stockWorkshop(game, layout, gather) {
   assert.ok(Number.isInteger(layout) && routes[layout], 'Expected valley layout 0, 1 or 2');
   const { press, trip, take } = controls(game);
-  const copper = await start(game, layout, true);
+  const copper = await start(game, layout, true, true, gather);
   for (const [item, route] of Object.entries({ 'Copper ore': copper, ...routes[layout] })) {
-    await trip(...route);
-    await take(item, 64);
+    const aimed = await trip(...route);
+    if (gather) await gather(game, aimed, item, 64, 'Stone pick');
+    else await take(item, 64);
   }
   const s = await press('R');
   assert.deepEqual(s.field.items, {

@@ -2,6 +2,8 @@
 
 **Phase** — First Shift 0.0.2a opens on a [title screen](../README.md#run-the-game) with new shifts, recent saves, [backup recovery](../README.md#saving-a-shift) and graphics settings. The valley has playable gathering, [station panels](../README.md#station-panel) and local saves. Local binaries stay out of Git.
 
+**Private First Plate demo.** The [Windows package](../README.md#first-plate-demo) uses a separate profile and stops progression at the electric plate. Players can keep building after the trial. The [replays](../tools/mcp/README.md#first-plate-demo) cover the four studies, a stalled press, recovery and continued play. A clean install on another PC, fresh player sessions and distribution through Steam still need verification against the [weekly release plan](early-access.md#weekly-release-plan).
+
 ## Powered Lines tester pilot
 
 The [offline Windows benchmark](../README.md#powered-lines-benchmark-pilot) and First Shift share the reviewed NanoLize factory simulation. Build `ports-1` uses the integrated Low graphics profile with VSync off. Route `powered-v2` keeps seed 0 and the original section counts, with straight utility lanes clear of neighboring machines on a level deck above the terrain. Keep results from the new socket meshes separate from `clearance-1` and `powered-v1` reports. Each line has five processors, three warmed boilers, two turbines, one crate, five belts, three steam links and two power cables. Testing uses preloaded materials, direct placement and a 110-tick head start. Expected measured production for 50, 250, 1,000 and 5,000 processors is 30, 250, 1,000 and 3,000 coils respectively.

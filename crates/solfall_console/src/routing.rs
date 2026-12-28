@@ -44,7 +44,9 @@ pub fn apply(factory: &mut Factory, command: Command) -> Result<(), String> {
         return Err("Station changed".into());
     }
     match command {
-        Command::Connect(_) if key.kind == LinkKind::Belt => Err(CONVEYOR_HINT.into()),
+        Command::Connect(_) if key.kind == LinkKind::Belt && !factory.is_demo() => {
+            Err(CONVEYOR_HINT.into())
+        }
         Command::Connect(_) => factory.connect(key.from, key.to, key.kind),
         Command::Disconnect(_) => factory.disconnect(key.from, key.to, key.kind),
     }
@@ -161,7 +163,8 @@ pub fn panel(factory: &Factory, from: Id, target: Option<Id>) -> Result<Panel, S
             return Err("Source and destination are the same station".into());
         }
         for &kind in LinkKind::ALL_SERVICES {
-            if a.kind.can_send(kind) && b.kind.can_receive(kind) {
+            if factory.allows_item(kind.item()) && a.kind.can_send(kind) && b.kind.can_receive(kind)
+            {
                 if kind == LinkKind::Belt {
                     panel.rows.push(Row::new(label(a, b), CONVEYOR_HINT));
                 } else {
@@ -188,7 +191,11 @@ pub fn panel(factory: &Factory, from: Id, target: Option<Id>) -> Result<Panel, S
     }
     if panel.rows.is_empty() {
         let mut row = Row::new("No connections", "No active routes");
-        if a.kind.can_send(LinkKind::Belt) || a.kind.can_receive(LinkKind::Belt) {
+        if factory.is_demo() && a.kind == StationKind::ResearchBench {
+            row = row.hint("Open Research to load mechanical samples by hand.");
+        } else if factory.is_demo() && a.kind.can_receive(LinkKind::Power) {
+            row = row.hint("Start an LV cable at the turbine and connect it here.");
+        } else if a.kind.can_send(LinkKind::Belt) || a.kind.can_receive(LinkKind::Belt) {
             row = row.hint(CONVEYOR_HINT);
         } else if a.kind.has_ports() {
             row = row.hint("Select an outlet first, then its destination.");
@@ -276,6 +283,29 @@ mod tests {
         for _ in 0..10 * HZ {
             f.tick();
         }
+    }
+
+    #[test]
+    fn demo_offers_power_to_the_bender_and_manual_samples_at_the_bench() {
+        let mut f = Factory::first_plate_demo();
+        f.progress.studies.extend(f.studies());
+        let mut place = |kind: StationKind, x| {
+            for &(item, count) in kind.cost() {
+                f.inventory.add(item, count);
+            }
+            f.place(kind, Tile::new(x, 0, 0)).unwrap()
+        };
+        place(Workbench, 0);
+        let bench = place(ResearchBench, 1);
+        let press = place(Bender, 2);
+        let turbine = place(Turbine, 3);
+        let route = panel(&f, press, Some(bench)).unwrap();
+        assert!(route.rows[0].detail.contains("No matching ports"));
+        let hint = |id| panel(&f, id, None).unwrap().rows.remove(0).hint.unwrap();
+        assert!(hint(bench).contains("mechanical samples"));
+        assert!(hint(press).contains("turbine"));
+        let supply = panel(&f, turbine, Some(press)).unwrap();
+        assert_eq!(supply.rows[0].item, Some(LinkKind::Power.item()));
     }
 
     #[test]

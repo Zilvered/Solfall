@@ -8,12 +8,14 @@ mod catalog;
 mod inventory;
 #[cfg(test)]
 mod scale;
+mod scope;
 mod simulation;
 mod transport;
 mod validation;
 pub use actions::FUELS;
 pub use catalog::{Bill, Item, LinkKind, Recipe, StationKind, Study};
 pub use inventory::Inventory;
+pub use scope::DEMO_LIMIT;
 pub use simulation::StationState;
 pub type Id = u32;
 pub const BUFFER: u32 = 64;
@@ -37,6 +39,8 @@ pub struct Factory {
     saved_smelts: u64,
     saved_fuel: u64,
     saved_water: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    first_plate_demo: bool,
 }
 
 #[derive(Default, Eq, PartialEq, Clone, Debug, Serialize, Deserialize)]

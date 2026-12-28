@@ -72,9 +72,21 @@ export async function studies(game) {
   assert.equal(halfway.console.tab, 'Research');
   assert.ok(Math.abs(machine(halfway, lab).progress - 0.5) < 0.01);
   assert.equal(machine(halfway, lab).input[sample], 8);
+  if (halfway.field.demo) {
+    assert.equal(halfway.console.row, 1, 'Pause belongs below the one mechanical well');
+    assert.equal((await press('5')).console.tab, 'Research', 'The order is outside the demo');
+    assert.equal((await press('PageDown')).console.row, 5, 'The final card is Electrical Theory');
+    assert.deepEqual(machine(halfway, lab).input, { [sample]: 8 });
+  }
   await game.capture();
   await press('Escape');
   await complete('Electrical Theory', 30, 4, 0);
-  assert.match((await press('Enter')).field.message, /Already researched/);
+  const finished = await press('Enter');
+  assert.match(finished.field.message, /Already researched/);
+  if (finished.field.demo) {
+    assert.match((await press('Next')).field.workshop.instructions, /Basic Mechanics/);
+    assert.match((await press('Prev')).field.workshop.instructions, /Electrical Theory/);
+    assert.match(finished.field.objective, /Forge steel/);
+  }
   await checkpoint(game, 'electrical');
 }

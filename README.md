@@ -40,11 +40,27 @@ Use WASD to walk, Shift to sprint, Space to jump and the mouse to look around. R
 
 Listen for the material you hit, the nearest working fire and steam, and completed studies. A swing through empty air stays silent. Effects start at 50% master volume. The separate **Footsteps** slider in the Escape menu starts at 20%. Drag to the far left to mute steps. The setting follows the local profile across worlds. Pass `--mute` to launch without opening an audio device. Automated checks and camera tours stay silent.
 
-For a direct launch, use `--valley=0`, `--valley=1` or `--valley=2`. These correspond to Valley 1, 2 and 3 in the menu. The layouts change the ore locations on the same 1 km² terrain. Aim at a fallen branch, loose stone or tall grass. **Hold left-click** to gather. **C** also works. Press **V**, **H** for Hand tools, then **1** to make a stone pick using three stone, two wood and one fiber. A newly crafted gathering tool selects a free hotbar slot when possible. Select it before mining a seam. Sprinting and gathering require no food.
+For a direct launch in the full game, use `--valley=0`, `--valley=1` or `--valley=2`. These correspond to Valley 1, 2 and 3 in the menu. The layouts change the ore locations on the same 1 km² terrain. Aim at a fallen branch, loose stone or tall grass. **Hold left-click** to gather. **C** also works. Press **V**, **H** for Hand tools, then **1** to make a stone pick using three stone, two wood and one fiber. A newly crafted gathering tool selects a free hotbar slot when possible. Select it before mining a seam. Sprinting and gathering require no food.
 
 For a private test run, `cargo run --locked --profile prototype --features playtest-tools` adds **G** to gather up to 64 at once. Leave this feature off when sharing a playtest. Machine loading and the graphics menu keep their own G controls in all builds.
 
 **Wrong tool in hand?** Aim at the resource and middle-click or press **T**. This selects a matching tool already on the hotbar. Otherwise it tries to move an iron tool, then a stone tool, into a free slot. Full hotbars and locked stacks stay intact. Press left-click separately to gather. On a machine, the same shortcut copies the machine for placement.
+
+### First Plate demo
+
+The private Windows demo opens on **First Plate Demo**. Start a shift, follow **J** to the first copper trial, then finish the four studies through Electrical Theory. Turn steam into electricity and press a steel plate with the LV bender. The first electric plate completes the trial. Your machines keep running. Open **J** to see your plate count, stations and connections, or keep expanding the workshop.
+
+The full game adds electrical samples, further research, conveyors, drill automation and the six-coil order. Demo build cards marked **Full game** stay in place so the shared shortcuts keep their positions. The default build still opens the full game.
+
+For a local Windows x64 demo package, run these commands in PowerShell 7 with the Rust MSVC toolchain. Use a new output name each time. Adjust the release path if `CARGO_TARGET_DIR` is set.
+
+```powershell
+$env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$HOME=/build" + [char]31 + "--remap-path-prefix=" + $HOME.Replace('\','/') + "=/build"
+cargo build --locked --release --no-default-features --features first-plate-demo --bin solfall
+./tools/demo/package.ps1 -ReleaseDir ./target/release -OutputDir './build/Solfall First Plate'
+```
+
+The [packager](tools/demo/package.ps1) uses Cargo’s local dependency cache for notices. It writes a folder, a ZIP and its SHA-256 checksum. Extract the ZIP before opening `Solfall/solfall.exe`. The included [tester guide](tools/demo/Tester%20Guide.txt) covers the first steps and saving. Keep private test builds out of Git.
 
 ### Field pack
 
@@ -182,7 +198,7 @@ Save and load shortcuts close the station panel so you can see the selected slot
 
 F6 saves to the selected manual slot. F7 cycles through the three manual slots and Auto. F9 loads the selected slot, replacing the current session. The automatic slot updates every five minutes of simulation. Saving is asynchronous. Wait for confirmation before exiting.
 
-During play, if a damaged primary has a valid backup, F10 accepts that recovery and F7 cancels. Autosaves wait for this decision. Windows saves live in `%LOCALAPPDATA%\Solfall\saves`. Automated sessions use their own working directories.
+During play, if a damaged primary has a valid backup, F10 accepts that recovery and F7 cancels. Autosaves wait for this decision. On Windows the full game uses `%LOCALAPPDATA%\Solfall\saves`. The [demo](#first-plate-demo) uses `%LOCALAPPDATA%\Solfall\demo\saves` for both settings and saves. Without a local application data folder, these paths fall back to `saves` and `demo\saves` beside the executable. Each edition opens its own saves. Automated sessions use their own working directories.
 
 When opening a world from before directed conveyors, the game takes down the old belts. It returns their paid sections and cargo to your pack so you can rebuild between compatible ports. Existing pipes and cables snap to the new ports. If a line would cut through an obstacle or share an occupied socket, its sections return to your pack for rerouting. Machine contents remain in place. Older survival saves also lose berries, roots and hunger. Loading leaves the original file intact. Use **F7** to choose another manual slot before saving with **F6** to keep a separate copy.
 

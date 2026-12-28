@@ -72,9 +72,10 @@ fn between_batches(station: &Station) -> Result<(), String> {
 }
 
 fn unlocked(factory: &Factory, recipe: Recipe) -> bool {
-    recipe
-        .unlock()
-        .is_none_or(|gate| factory.progress.researched(gate))
+    factory.allows_recipe(recipe)
+        && recipe
+            .unlock()
+            .is_none_or(|gate| factory.progress.researched(gate))
 }
 
 /// One button per known hand or workbench recipe. Costs and results use the same batch size.
@@ -115,6 +116,8 @@ pub fn panel(factory: &Factory, id: Id) -> Result<Panel, String> {
             "Research paused".into()
         } else if let Some(study) = s.study {
             format!("{} · {}%", study.name(), (s.fraction() * 100.) as u32)
+        } else if factory.is_demo() && factory.progress.studies.len() == factory.studies().len() {
+            crate::research::plate_goal(factory).into()
         } else if factory.progress.complete {
             "First Shift complete".into()
         } else if factory.progress.order_active {
@@ -253,7 +256,7 @@ fn meters(panel: &mut Panel, s: &Station) {
 fn retrofits(panel: &mut Panel, factory: &Factory, s: &Station) {
     for target in [StationKind::Boiler, StationKind::FirebrickFurnace] {
         let mut row = Row::new(target.name(), "Retrofit · stock and routes refunded")
-            .hint("The hearth stays in place. Reconnect belts after the retrofit. Unspent smelts carry to the next hearth.");
+            .hint("The hearth stays in place. Unspent smelts carry to the next hearth.");
         for &(item, n) in target.upgrade_cost() {
             row = row.cost(Cost::pack(factory, item, n));
         }
