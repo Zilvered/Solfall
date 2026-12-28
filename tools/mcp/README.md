@@ -214,6 +214,27 @@ To resume a long run, pass the quoted path to its `steam-pair.sav`, `lv-pair.sav
 
 With one boiler, the turbines take turns. With separate boilers, the tests require both turbines to run at the same time. A raised belt clears the second water pipe. Valley 2 swaps the ore lines. Valley 3 needs a second conveyor post and a wood pile cleared from the workshop site.
 
+### Fifty powered furnaces
+
+Generate a new full-game save and run it with the private MCP build. Use a fresh path for each export. The test refuses to replace an existing file.
+
+```powershell
+$valley = Join-Path $env:TEMP ("valley-" + [guid]::NewGuid() + ".sav")
+$env:SOLFALL_VALLEY_LOAD_SAVE = $valley
+try {
+    cargo test --locked --profile prototype --bin solfall two_hours_of_powered_production -- --ignored --nocapture
+    if ($LASTEXITCODE) { throw "Production test failed" }
+} finally {
+    Remove-Item Env:\SOLFALL_VALLEY_LOAD_SAVE
+}
+cargo build --locked --profile prototype --features dev-mcp
+node tools/mcp/valley-load.mjs $valley
+```
+
+The supplied workshop uses real placement and connection checks on Valley 1. One workbench and 50 sets of intake, boiler, turbine, LV electric furnace and industrial storage make 251 stations with 200 connections. After two minutes to build steam, the export contains 15 minutes of iron and charcoal. The short replay checks the first 50 steel, saves and reloads. Add `--full` to play all 15 minutes at the normal simulation rate and check 3,000 steel delivered.
+
+The separate Rust test advances two hours without rendering. It empties the receivers and transfers fresh stock seven times, checking 24,000 steel, 24 autosaves and nine manual save/load cycles. This checks production and persistence. Use a timed game run to measure frame rate or long-session memory use.
+
 ## Parallel checks
 
 Hidden clients can run concurrently without a fixed instance limit. Each has its own local port, token, capture directory and game process. Choose parallelism based on available memory and GPU capacity. Run `node tools/mcp/parallel.mjs` to check four simultaneous hidden clients with independent frame counts and clean shutdown.

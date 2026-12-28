@@ -3,6 +3,8 @@ use crate::{motion::Motion, valley::ResourceKind};
 use solfall_sim::{Item, LinkKind, StationKind::*, Study};
 
 mod dual_line;
+mod valley_load;
+pub(crate) use valley_load::loaded_valley;
 
 fn p(x: f32, z: f32) -> Vec3 {
     Vec3::new(x, valley::height(x, z), z)
