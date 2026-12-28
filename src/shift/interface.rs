@@ -437,26 +437,32 @@ pub(super) fn objective(field: &Field) -> String {
     {
         return "Right-click a machine   ·   Shift-click its output".into();
     }
+    if guide::trial_underway(field) {
+        return "J   ·   Finish both ingots from the same ore".into();
+    }
     if station(Crusher) {
-        return "Crush ore, then smelt both halves".into();
+        if !station(Boiler) {
+            return "B then 3   ·   Build a boiler for the crusher".into();
+        }
+        if !f
+            .links
+            .iter()
+            .any(|l| l.kind == solfall_sim::LinkKind::Steam && f.stations[&l.to].kind == Crusher)
+        {
+            return "X at the boiler   ·   E at the crusher to connect steam".into();
+        }
+        return "Crush one copper ore, then smelt both halves".into();
     }
     if f.progress.bronze > 0 || has(Item::Bronze) {
-        if !station(Boiler) || !station(Crusher) {
-            if !f
-                .stations
-                .values()
-                .any(|s| s.kind.supports_bench(MechanicalBench))
-            {
-                return if bag.get(Item::Plank) < 4 {
-                    "Make 4 planks for a mechanical bench"
-                } else {
-                    "B   ·   Build a mechanical bench"
-                }
-                .into();
+        if !station(MechanicalBench) {
+            return if bag.get(Item::Plank) < 4 {
+                "Make 4 planks for a mechanical bench"
+            } else {
+                "B   ·   Build a mechanical bench"
             }
-            return "Craft steam parts at the mechanical bench   ·   J for costs".into();
+            .into();
         }
-        return "Connect the boiler to the crusher".into();
+        return "Craft steam parts at the mechanical bench   ·   J for costs".into();
     }
     let running = hearths().filter(|s| s.running).count();
     if running > 0 {
@@ -658,6 +664,67 @@ pub(super) fn refresh(
 mod objective_tests {
     use super::*;
     use solfall_sim::{StationKind, Tile};
+
+    #[test]
+    fn steam_must_reach_a_crusher_until_the_copper_pair_exists() {
+        use solfall_sim::{LinkKind::Steam, StationKind::*, Study};
+
+        let place = |field: &mut Field, kind: StationKind, x| {
+            let f = &mut field.works.factory;
+            for &(item, n) in kind.cost() {
+                f.inventory.add(item, n);
+            }
+            f.place(kind, Tile::new(x, 0, 0)).unwrap()
+        };
+        let mut field = Field::default();
+        place(&mut field, Workbench, -3);
+        let hearth = place(&mut field, Hearth, -2);
+        let crusher = place(&mut field, Crusher, 1);
+        assert!(objective(&field).contains("Build a boiler"));
+        let boiler = place(&mut field, Boiler, 0);
+        let connect = objective(&field);
+        assert!(connect.contains("X at the boiler") && connect.contains("E at the crusher"));
+
+        field
+            .works
+            .factory
+            .progress
+            .studies
+            .insert(Study::BasicMechanics);
+        let hammer = place(&mut field, ForgeHammer, -1);
+        let f = &mut field.works.factory;
+        f.inventory.add(Item::Pipe, 2);
+        f.connect(boiler, hammer, Steam).unwrap();
+        assert_eq!(objective(&field), connect);
+        field.works.factory.connect(boiler, crusher, Steam).unwrap();
+        assert!(objective(&field).contains("Crush one copper ore"));
+
+        let f = &mut field.works.factory;
+        for (id, item) in [
+            (boiler, Item::Water),
+            (boiler, Item::Coal),
+            (crusher, Item::RawCopper),
+            (hearth, Item::Coal),
+        ] {
+            f.inventory.add(item, 1);
+            f.insert(id, item, 1).unwrap();
+        }
+        for _ in 0..(f.stations[&boiler].seconds() + Recipe::CrushedCopper.seconds()) * HZ {
+            f.tick();
+        }
+        f.collect(crusher).unwrap();
+        f.disconnect(boiler, crusher, Steam).unwrap();
+        assert!(objective(&field).contains("both ingots"));
+        let f = &mut field.works.factory;
+        f.insert(hearth, Item::CrushedCopper, 2).unwrap();
+        for _ in 0..2 * Recipe::SmeltCrushed.seconds() * HZ {
+            f.tick();
+        }
+        f.take_output(hearth, Item::Copper, 1).unwrap();
+        assert!(objective(&field).contains("1/2 collected"));
+        field.works.factory.collect(hearth).unwrap();
+        assert!(objective(&field).contains("Research"));
+    }
 
     #[test]
     fn electrical_theory_points_to_production_until_the_first_electric_plate() {

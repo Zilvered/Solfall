@@ -1,6 +1,7 @@
 use super::*;
 use Slot::{Auto, Manual};
 use std::{
+    fs,
     sync::atomic::{AtomicU32, Ordering},
     time::{Duration, Instant},
 };

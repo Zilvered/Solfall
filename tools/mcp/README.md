@@ -16,6 +16,10 @@ node tools/bevy-mcp.mjs
 
 Run `node tools/mcp/start-shift.mjs --720` for the title screen. Use `--small` for 800 × 500. The replay uses three temporary profiles to check a fresh start, graphics, world input blocking, two saves, Continue, occupied slots and recovery from a truncated primary. It copies only its own test data between runs. Ordinary MCP launches skip the title and start directly in the requested world.
 
+Run `node tools/mcp/movement-keys.mjs --small` and repeat with `--720`. Check reserved keys and duplicate bindings, cancel an edit, save an arrow layout and test movement after a world reload and a restart. Confirm that inventory navigation leaves the player in place and restore the defaults.
+
+Run `node tools/mcp/pause-save.mjs --small` and repeat with `--720`. Use the pause menu in a temporary valley to save, decline both warnings, replace a manual save, load it and detect a file added from outside the menu. The script checks held input, rapid clicks and focus changes while the factory is stopped. The exit decisions are exercised separately by the Rust tests. For a manual check, choose **Save and quit** on a spare slot, relaunch and check **Continue** restores the workshop.
+
 ### Faster edit and test cycle on Windows
 
 From the worktree root on Windows x64 with Rust MSVC, use [the optional Cargo alias](../../.cargo/config.toml) for repeated gameplay checks.
@@ -71,7 +75,7 @@ The next four scenarios start with a fresh save in a private test directory. [Th
 | Run with `node tools/mcp/` followed by | Check |
 | --- | --- |
 | `workbench-stack.mjs` | Right-click or I opens the grid. Shift-click makes one tool or at most 64 planks. Check partial batches against the remaining wood. |
-| `focus-menu.mjs` | Swing at empty air, open a running hearth and simulate focus loss in each mode. Confirm stopped and advancing progress, movement after closing, manual pause and persistence in a second process. Also Alt-Tab manually on Windows to check native focus and capture. |
+| `focus-menu.mjs` | Swing at empty air, open a running hearth and simulate focus loss in each mode. Confirm stopped and advancing progress, movement after closing, manual pause through background clicks and persistence in a second process. Also Alt-Tab manually on Windows to check native focus and capture. |
 | `utility-ports.mjs` | Inspect bare fittings, the steam preview and a diagonal LV cable on a rotated receiver. Check both socket positions, incompatible services, occupied ports, cost and reload after recovery. |
 | `conveyor-placement.mjs` | Check 14 m placement, manual-only machines, a reversed connection, post and cargo recovery, an obstructed span and a raised crossing. Inspect the preview and delivery screenshots. |
 | `industrial-furnace.mjs` | Supply a boiler and turbine and run two belts through an LV electric furnace. Cut power during smelting and reload. Compare all four items against the storage grid and transfer counters. Replace the furnace with an assembler, scroll to the last recipe and automate a bronze gear. |
@@ -86,7 +90,7 @@ Run `node tools/mcp/guide.mjs` to start with an empty pack, follow the field gui
 
 Add `--small` to assert 800×500 PNG dimensions or `--default-graphics` to check the normal rendering preset. The small-window option sets `SOLFALL_MCP_SMALL=1` for the development client only.
 
-Run `node tools/mcp/steam-guide.mjs` with the private playtest tools. Starting from supplied stock, track the river, fill a pail, add water, lock and unlock coal, then fire the boiler. Run `node tools/mcp/plate-supply.mjs` to check a missing cable, missing steam pipe and a turbine paused partway through a press cycle. Repair each fault and collect exactly one plate. Both tests use temporary worlds.
+Run `node tools/mcp/steam-guide.mjs` with the private playtest tools. Starting from supplied stock, track the river, fill a pail, add water, lock and unlock coal, then fire the boiler. Check the HUD prompt for the missing steam pipe and connect the crusher. Run `node tools/mcp/plate-supply.mjs` to check a missing cable, missing steam pipe and a turbine paused partway through a press cycle. Repair each fault and collect exactly one plate. Both tests use temporary worlds.
 
 Run `node tools/mcp/research-desk.mjs <opening.sav>` with the [opening checkpoint](#first-shift-progression). Verify the seven study choices, sample returns, repeated Start clicks, Enter to pause and resume, completion, missing requirements, hints and tab changes.
 
@@ -136,7 +140,7 @@ Press F9 to load the operating crusher. Right-click it and Shift-click the outpu
 
 ### Crusher controls
 
-Set `$env:SOLFALL_CRUSHER_SAVE` to the full path of `captures/mcp-*/saves/manual-1.sav` from the layout 1 steam replay and run `node tools/mcp/station-slots.mjs` at the default test size. It opens a private copy, checks that Z does nothing, cancels an output drag and takes the crusher output, checks that locked ore stays in the pack, unlocks and loads it, returns fuel, checks active batch protection, supplies the boiler and chooses hearth recipes by name and crafts a tool at the workbench.
+Set `$env:SOLFALL_CRUSHER_SAVE` to the full path of `captures/mcp-*/saves/manual-1.sav` from the layout 1 steam replay and run `node tools/mcp/station-slots.mjs` at the default test size. It opens a private copy, checks that Z does nothing, cancels an output drag and takes the crusher output, interrupts a Shift-drag with the recipe list and confirms hover never loads ore, checks that locked ore stays in the pack, unlocks and loads it, returns fuel, checks active batch protection, supplies the boiler and chooses hearth recipes by name and crafts a tool at the workbench.
 
 Run the [steam workshop playtest](#steam-workshop-playtest) and replace the example directory below with the test directory it prints. The replay copies that game-generated checkpoint into a new hidden session. Use the test copy only.
 

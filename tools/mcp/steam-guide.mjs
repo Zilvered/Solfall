@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { controls, packSlot } from './field-kit.mjs';
 import { industrial } from './progress/industrial.mjs';
-import { craft, face, machine, place } from './progress/kit.mjs';
+import { connect, craft, face, machine, place } from './progress/kit.mjs';
 import { withGame } from './session.mjs';
 
 await withGame(async game => {
@@ -96,5 +96,22 @@ await withGame(async game => {
   await capture();
   await press('Escape');
   await page('Steam crusher', /B then 4/);
-  console.log('Steam guide passed. Pail, river tracking, water transfer, locked coal and ignition.', fired.frame);
+  await press('Escape');
+  const crusher = await place(game, 'Steam crusher', 4, 2, '4');
+  const missing = await step(6);
+  assert.match(missing.field.objective, /X at the boiler.*E at the crusher/);
+  await capture();
+  // Verify the quiet objective too, with the detailed guide switched off.
+  await page('Steam pipe', /X at the boiler/);
+  assert.equal((await press('Backspace')).guide.following, null);
+  await press('Escape');
+  const quiet = await step(6);
+  assert.ok(quiet.tutorial && !quiet.guide.following && !quiet.guide.tracked);
+  assert.equal(quiet.field.objective, missing.field.objective);
+  await capture();
+  await connect(game, boiler, crusher, 'Steam pipe');
+  const linked = await step(6);
+  assert.match(linked.field.objective, /Crush one copper ore/);
+  await capture();
+  console.log('Steam guide passed. Pail, river, water, coal, ignition and crusher connection.', linked.frame);
 }, { layout: 0, lowGraphics: true });

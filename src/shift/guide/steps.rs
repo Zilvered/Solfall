@@ -814,7 +814,7 @@ pub(super) fn trial_in_shop(f: &Factory) -> bool {
 pub(super) fn goal(field: &Field, list: &[Entry]) -> usize {
     let f = &field.works.factory;
     let trial = list.len().saturating_sub(1);
-    if f.progress.copper_trial || trial_in_shop(f) || receipt::pile(field).is_some() {
+    if f.progress.copper_trial || trial_underway(field) {
         return trial;
     }
     let first = list.iter().position(|e| !e.done).unwrap_or(trial);

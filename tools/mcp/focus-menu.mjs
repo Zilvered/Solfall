@@ -57,7 +57,22 @@ await withGame(async game => {
   const paused = await press('Escape');
   assert.ok(paused.paused);
   assert.equal((await background(30)).field.ticks, paused.field.ticks);
+  // Manual pause must survive mouse events arriving after focus is lost.
+  // Check both a menu opener and Resume, then reuse the exact hit point
+  // while focused so a stale coordinate cannot silently pass the test.
+  const resume = [0.6 * (40 + 292) / w, 0.5 + 0.6 * (207 - 392) / h];
+  const bindings = [0.6 * (40 + 424) / w, 0.5 + 0.6 * (356 - 392) / h];
+  for (const pointer of [resume, bindings]) {
+    await perform({ op: 'step', frames: 2, background: true, pointer });
+    const click = await perform({ op: 'step', frames: 3, background: true, pointer, left: true });
+    assert.ok(click.background && click.paused && !click.controlsMenu);
+    assert.equal(click.field.ticks, paused.field.ticks);
+  }
   assert.ok((await step(4)).paused);
+  await perform({ op: 'step', frames: 2, pointer: resume });
+  await perform({ op: 'step', frames: 2, pointer: resume, left: true });
+  const resumed = await step(6);
+  assert.ok(!resumed.paused && resumed.field.ticks > paused.field.ticks);
   settingsFrom = join(game.cwd, 'saves', 'settings.sav');
 }, { layout: 0 });
 

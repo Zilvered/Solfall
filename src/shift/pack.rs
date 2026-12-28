@@ -356,7 +356,12 @@ impl Pack {
             Action::Details => self.request = Some(StationInput::Details),
             Action::Close => self.request = Some(StationInput::Close),
             Action::Output => self.pick_output(right, false),
-            Action::RecipeMenu => self.toggle_recipes(),
+            Action::RecipeMenu => {
+                // The list owns the release, so a drag cannot continue behind it.
+                self.stroke = None;
+                self.last_click = None;
+                self.toggle_recipes();
+            }
             Action::ChooseRecipe(index) => self.choose_recipe(index),
             Action::ScrollRecipes(rows) => self.scroll_recipes(rows),
             Action::NextRecipe => {
@@ -1047,6 +1052,36 @@ mod tests {
         app.insert_resource(keys(chord));
         app.update();
         &app.world().resource::<Field>().pack
+    }
+
+    #[test]
+    fn releasing_a_shift_drag_inside_the_recipe_list_cannot_load_on_hover() {
+        let (mut app, cell) = hovered_pack(Some(solfall_sim::StationKind::Hearth));
+        app.world_mut().entity_mut(cell).insert(Action::Slot(9));
+        let mut mouse = ButtonInput::default();
+        mouse.press(MouseButton::Left);
+        app.insert_resource(mouse.clone());
+        assert!(press(&mut app, &[ShiftLeft]).stroke.is_some());
+
+        mouse.clear();
+        mouse.press(MouseButton::Right);
+        app.world_mut().entity_mut(cell).insert(Action::RecipeMenu);
+        app.insert_resource(mouse.clone());
+        assert!(press(&mut app, &[ShiftLeft]).recipe_start.is_some());
+
+        mouse.clear();
+        mouse.release(MouseButton::Left);
+        mouse.release(MouseButton::Right);
+        app.insert_resource(mouse.clone());
+        assert!(press(&mut app, &[]).recipe_start.is_some());
+        mouse.clear();
+        app.insert_resource(mouse);
+        assert!(press(&mut app, &[KeyR]).recipe_start.is_none());
+
+        app.world_mut().entity_mut(cell).insert(Action::Slot(0));
+        let p = press(&mut app, &[]);
+        assert_eq!(p.layout.item(0), Some(Item::Wood));
+        assert!(p.request.is_none() && p.stroke.is_none());
     }
 
     #[test]

@@ -34,6 +34,7 @@ use bevy::{
 };
 use graphics::{Graphics, render::setup};
 use motion::{EYE_HEIGHT, Motion};
+use solfall::preferences::Movement;
 use yard::{SPAWN, Walls};
 const VERSION: &str = "0.0.2a";
 const FONT_REGULAR: &[u8] = include_bytes!("../assets/fonts/Lato-Regular.ttf");
@@ -43,6 +44,9 @@ const STEP: f32 = 1. / 60.;
 #[derive(Resource)]
 pub struct Session {
     pub title: bool,
+    pub save_menu: bool,
+    pub controls_menu: bool,
+    pub movement: Movement,
     pub paused: bool,
     pub pause_on_focus_loss: bool,
     pub background: bool,
@@ -66,6 +70,9 @@ impl Default for Session {
     fn default() -> Self {
         Self {
             title: false,
+            save_menu: false,
+            controls_menu: false,
+            movement: Movement::default(),
             paused: false,
             pause_on_focus_loss: solfall::preferences::Settings::default().pause_on_focus_loss,
             background: false,
@@ -174,6 +181,26 @@ impl Player {
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
+struct InputFocus<'w, 's> {
+    events: EventReader<'w, 's, bevy::window::WindowFocused>,
+    #[cfg(feature = "dev-mcp")]
+    driver: Option<Res<'w, mcp::Driver>>,
+}
+
+impl InputFocus<'_, '_> {
+    // The pause UI runs before world controls, so both need this frame's
+    // focus state. Session::background still describes the previous frame.
+    fn background(&mut self, window: &Window) -> bool {
+        let lost = self.events.read().any(|event| !event.focused);
+        #[cfg(feature = "dev-mcp")]
+        if !window.visible {
+            return self.driver.as_ref().is_some_and(|d| d.background);
+        }
+        window.visible && (!window.focused || lost)
+    }
+}
+
+#[derive(bevy::ecs::system::SystemParam)]
 struct PlayerInput<'w, 's> {
     graphics: Option<Res<'w, graphics::Panel>>,
     console: Option<ResMut<'w, solfall::console_view::ConsoleView>>,
@@ -182,9 +209,7 @@ struct PlayerInput<'w, 's> {
     keys: ResMut<'w, ButtonInput<KeyCode>>,
     buttons: Option<ResMut<'w, ButtonInput<MouseButton>>>,
     mouse: Res<'w, AccumulatedMouseMotion>,
-    focus: EventReader<'w, 's, bevy::window::WindowFocused>,
-    #[cfg(feature = "dev-mcp")]
-    driver: Option<Res<'w, mcp::Driver>>,
+    focus: InputFocus<'w, 's>,
     virtual_grab: Local<'s, CursorGrabMode>,
     valley: Option<Res<'w, valley::Valley>>,
     site: Option<Res<'w, site::Site>>,
@@ -201,18 +226,15 @@ fn controls(
     time: Res<Time<Real>>,
 ) {
     use KeyCode::*;
+    use solfall::preferences::Action::{Backward, Forward, Jump, Left, Right, Sprint};
     let p = &mut *player;
     let s = &mut *session;
     let dt = time.delta_secs();
     if dt > 0. {
         s.fps += ((1. / dt) - s.fps) * (5. * dt).min(1.);
     }
-    let lost_focus = input.focus.read().any(|e| !e.focused);
     let in_console = input.console.as_ref().is_some_and(|view| view.is_open());
-    let unfocused = window.visible && (!window.focused || lost_focus);
-    #[cfg(feature = "dev-mcp")]
-    let unfocused =
-        unfocused || (!window.visible && input.driver.as_ref().is_some_and(|d| d.background));
+    let unfocused = input.focus.background(&window);
     // Windows can swallow a release when Alt-Tab moves keyboard focus. A
     // stale Shift or W must never keep the entire movement gate closed.
     if unfocused {
@@ -229,9 +251,24 @@ fn controls(
         s.samples = default();
         p.held_on_close.clear();
     }
-    // Focus changes still clear stale input while the launch screen owns the cursor.
-    if s.title {
+    // Each dialog owns its keys and pointer, including Escape and F6.
+    // Still clear stale input above when the window loses focus.
+    if s.title || s.save_menu || s.controls_menu {
         return;
+    }
+    if s.paused
+        && !unfocused
+        && input.saves.is_some()
+        && input.graphics.as_ref().is_none_or(|g| !g.open)
+    {
+        if input.keys.just_pressed(F2) {
+            s.controls_menu = true;
+            return;
+        }
+        if input.keys.just_pressed(F6) {
+            s.save_menu = true;
+            return;
+        }
     }
     let keys = &input.keys;
     let can_open = !unfocused
@@ -370,8 +407,10 @@ fn controls(
         p.held_on_close.clear();
         if !menu {
             p.held_on_close.extend(
-                [KeyW, KeyS, KeyA, KeyD, Space, ShiftLeft, F5]
-                    .into_iter()
+                Movement::ACTIONS
+                    .iter()
+                    .map(|&action| s.movement.key(action))
+                    .chain([F5])
                     .filter(|&key| keys.pressed(key)),
             );
         }
@@ -393,12 +432,15 @@ fn controls(
             p.turn(input.mouse.delta, dt, s);
         }
     }
-    let active = |key| !menu && keys.pressed(key) && !p.held_on_close.contains(&key);
+    let active = |action| {
+        let key = s.movement.key(action);
+        !menu && keys.pressed(key) && !p.held_on_close.contains(&key)
+    };
     let down = |k| f32::from(active(k) as u8);
     let dir = Quat::from_rotation_y(p.yaw)
-        * Vec3::new(down(KeyD) - down(KeyA), 0., down(KeyS) - down(KeyW));
-    let sprint = active(ShiftLeft);
-    let jump = active(Space) && keys.just_pressed(Space);
+        * Vec3::new(down(Right) - down(Left), 0., down(Backward) - down(Forward));
+    let sprint = active(Sprint);
+    let jump = active(Jump) && keys.just_pressed(s.movement.key(Jump));
     if let Some(region) = input.valley.as_deref() {
         input.nearby.clear();
         region.blocks(p.motion.feet, 2., &mut input.nearby);
@@ -582,9 +624,7 @@ fn main() -> AppExit {
             .insert_resource(Player::in_valley());
         if !tour {
             app.add_plugins((site::SitePlugin, shift::ShiftPlugin));
-            if title {
-                launch::install(&mut app);
-            }
+            launch::install(&mut app, title);
             shift::saves::install(&mut app, n, test);
             if audible {
                 shift::feedback::install(&mut app);

@@ -34,13 +34,15 @@ cargo run --locked --profile prototype
 
 From the title screen, click an option or use **↑ / ↓** and **Enter**. **Esc** goes back. **New shift** offers three valley layouts. **Load shift** lists the manual slots and autosave, including any available backups. **Graphics** opens [advanced graphics](#advanced-graphics). The valley waits while you choose.
 
-Use WASD to walk, Shift to sprint, Space to jump and the mouse to look around. R returns to the starting point with your equipment and Escape opens the pause menu. Press F3 for diagnostics, F4 to switch between smooth and raw mouse input, or hold F5 for a constant-speed turn independent of the mouse.
+By default, use WASD to walk, Shift to sprint, Space to jump and the mouse to look around. R returns to the starting point with your equipment and Escape opens the pause menu. Press F3 for diagnostics, F4 to switch between smooth and raw mouse input, or hold F5 for a constant-speed turn independent of the mouse.
+
+In the valley, press **Esc** and choose **Controls** or press **F2** while paused. Choose **Direction keys** for WASD, arrows or a custom layout. Select **Jump** or **Sprint** to change those keys individually. Press the new key or Esc to cancel. **Apply and back** saves the changes for all valleys on this PC. To start over, choose **Direction keys → Reset all six**, then apply. Inventory shortcuts and menu navigation keep their usual keys.
 
 **Pause on Alt-Tab** in the Escape menu starts on. Turn it off to keep the factory running while you use another window. The game releases the mouse and ignores held input in the background. Manual pause stays in effect either way. This setting is saved across worlds.
 
 Listen for the material you hit, the nearest working fire and steam, and completed studies. A swing through empty air stays silent. Effects start at 50% master volume. The separate **Footsteps** slider in the Escape menu starts at 20%. Drag to the far left to mute steps. The setting follows the local profile across worlds. Pass `--mute` to launch without opening an audio device. Automated checks and camera tours stay silent.
 
-For a direct launch in the full game, use `--valley=0`, `--valley=1` or `--valley=2`. These correspond to Valley 1, 2 and 3 in the menu. The layouts change the ore locations on the same 1 km² terrain. Aim at a fallen branch, loose stone or tall grass. **Hold left-click** to gather. **C** also works. Press **V**, **H** for Hand tools, then **1** to make a stone pick using three stone, two wood and one fiber. A newly crafted gathering tool selects a free hotbar slot when possible. Select it before mining a seam. Sprinting and gathering require no food.
+For a direct launch in the full game, use `--valley=0`, `--valley=1` or `--valley=2`. These correspond to Valley 1, 2 and 3 in the menu. The layouts change the ore locations on the same 1 km² terrain. Aim at a fallen branch, loose stone or tall grass. **Hold left-click** to gather. **C** also works. Press **V**, **H** for Hand tools, then **1** to make a stone pick using three stone, two wood and one fiber. Press **Esc** to leave crafting. A newly crafted gathering tool selects a free hotbar slot when possible. Check the highlighted slot before mining a seam. Sprinting and gathering require no food.
 
 For a private test run, `cargo run --locked --profile prototype --features playtest-tools` adds **G** to gather up to 64 at once. Leave this feature off when sharing a playtest. Machine loading and the graphics menu keep their own G controls in all builds.
 
@@ -104,7 +106,7 @@ Press **J** while exploring to open the field guide. The Workshop chapter starts
 
 For **Double copper**, smelt both crushed pieces from the same ore. Collecting the first ingot earns **1/2** even if you spend it. Press **J** to find the matching piece in your pack, in a machine or on the ground. To recover dropped copper, aim away from machines and right-click nearby piles. Collect the second ingot to unlock research.
 
-After you double copper, **J** opens the Industry chapter. It follows the seven studies, your first electrically pressed plate, the factory checks and the six-coil order. Save one steel ingot for the LV bender. Only a plate pressed there counts toward Material Handling. Only coils delivered to the bench count toward the order. Use **Page Up** for Workshop and **Page Down** for Industry.
+After you double copper, **J** opens the Industry chapter. In the full game it follows the seven studies, your first electrically pressed plate, the factory checks and the six-coil order. The First Plate demo includes four studies and ends its guided goals at that plate. Save one steel ingot for the LV bender. Only a plate pressed there counts toward Material Handling. Only coils delivered to the bench count toward the order. Use **Page Up** for Workshop and **Page Down** for Industry.
 
 Use **↑ / ↓** to select a step and **← / →** to cycle through its destinations. **Home** returns to the suggested step in the latest chapter. To show the compass, choose a destination and press **Enter** for **Track**. This stops **Follow steps** and returns you to the valley. You can also click the rows and controls.
 
@@ -120,9 +122,9 @@ Gather at least 4 wood and 8 stone in addition to the pick materials. Mine the g
 
 Before you double copper, aim at a hearth and select a recipe with **[ ]**. **G** loads the amount shown for the first steam line. For example, gather 13 copper ore and two coal. The first batch takes 12 ore and leaves one for the crusher. The preview counts stock already loaded in other hearths, finished ingots and remaining heat. It skips locked stacks and uses only as much as your supplies can support. **C** still loads in bulk and may select another recipe if you run out.
 
-Run tin in a second hearth while the copper smelts. Shift-click the output of each machine in its panel. Choose **Bronze blend** near a workbench, then **Cast bronze** in a hearth. For a short steam line, cast 16 bronze and make two casings, two gears and a steam valve at the mechanical bench. Saw planks at a bench if you need to build one. Make a batch of bronze pipe. Save the remaining bronze for later.
+Gather 8 more stone for a second hearth. Run tin in it while the copper smelts. Shift-click the output of each machine in its panel. Choose **Bronze blend** near a workbench, then **Cast bronze** in a hearth. For a short steam line, cast 16 bronze and make two casings, two gears and a steam valve at the mechanical bench. Saw planks at a bench if you need to build one. Make a batch of bronze pipe. Save the remaining bronze for later.
 
-Aim a boiler preview at a hearth to retrofit it. Add water and fuel, place a steam crusher and connect steam with **X** at the boiler, then **E** at the crusher. Use **G** on **Crush copper** to load one ore. Take the pair, choose **Smelt crushed copper** at a hearth and load both pieces. Take both ingots to finish the workshop chapter.
+Keep one hearth for smelting. Aim a boiler preview at the other hearth to retrofit it. Craft a water pail from 3 iron and left-click the river with the pail in your pack. Load the water and fuel into the boiler. Place a steam crusher and connect steam with **X** at the boiler, then **E** at the crusher. Use **G** on **Crush copper** to load one ore. Take the pair, choose **Smelt crushed copper** at a hearth and load both pieces. Take both ingots to finish the workshop chapter.
 
 | Context | Controls |
 | --- | --- |
@@ -165,13 +167,13 @@ In a list, click a button or use ↑ and ↓ to pick a row, ← and → to choos
 * **1 Station** shows the current job, progress, supplies and available controls.
 * **2 Inventory** moves one, half or as many items as fit. Use this view for precise input quantities and returns. Crates leave worn tools, pails and water in the pack. Boilers accept water.
 * **3 Routes** appears on stations with ports and shows connected equipment and cargo in transit. Press R here to choose a destination, aim at it and press I to inspect a utility route. The same socket and clearance checks apply here as in the world. Use B → Conveyor to lay belts.
-* **4 Research** and **5 Order** appear at the research bench. Check the sample wells, start or cancel a study, inspect the delivery record and take the solar reading here.
+* **4 Research** opens the research bench’s sample wells and studies. In the full game, **5 Order** shows the delivery record and solar reading.
 
-Right-click the research bench and open **4 Research**. Choose one of the seven studies to see its requirements, unlocks and time. Click **Insert one** beside a sample well or **Fill both** to load available unlocked samples. Choose **Start**. The bench spends samples when it finishes. **Pause** keeps progress. **Cancel & return all** resets progress and gives the samples back.
+Right-click the research bench and open **4 Research**. Choose a study to see its requirements, unlocks and time. Click **Insert one** beside a sample well or **Fill both** to load available unlocked samples. The demo has one well and uses **Fill well**. Choose **Start**. The bench spends samples when it finishes. **Pause** keeps progress. **Cancel & return all** resets progress and gives the samples back.
 
 Use **↑ / ↓** for rows and **← / →** for actions, then **Enter** to confirm. **H** toggles a hint. Starting a study or reopening one in progress puts keyboard focus on **Pause** or **Resume**.
 
-To watch the instrument, right-click the research bench and click **5 Order**. Move the pointer off the pack slots before using numbered tab shortcuts, as those keys swap a hovered stack with the hotbar. Select the first row and press **Enter** to start the order. When the bench shows six coils received and four line records, choose **Read trace** and keep the panel open for four seconds. Use **Read again** to replay the reading without spending more coils.
+In the full game, right-click the research bench and choose **5 Order** to watch the instrument. Select the first row and press **Enter** to start the order. When the bench shows six coils received and four line records, choose **Read trace** and keep the panel open for four seconds. Use **Read again** to replay the reading without spending more coils.
 
 #### Crusher, wiremill and LV bender
 
@@ -179,7 +181,7 @@ At the steam crusher, steam wiremill and LV bender, the **Station** tab keeps yo
 
 - Drag a stack onto the input or Shift-click it to load as much as fits. Right-click the input or output to take one. Active ingredients stay reserved. Clicking the input or pressing **G** loads one of the required material. **Shift+G** loads as many as fit.
 - Use **Space** to pause or resume. Click the recipe name to choose a crusher or wiremill job. The bender always presses steel plates. Take finished products from the output slot.
-- With the pointer away from slots, open **2 Inventory** for precise quantities and returns or **3 Routes** to inspect pipes, cables and belts. **1** returns to the machine. **Escape** cancels a search or move before closing. Use **V** in the world for [crafting](#crafting).
+- Open **2 Inventory** for precise quantities and returns or **3 Routes** to inspect pipes, cables and belts. **1** returns to the machine. **Escape** cancels a search or move before closing. Use **V** in the world for [crafting](#crafting).
 
 ### Build a workshop
 
@@ -193,11 +195,13 @@ For a first doorway, saw two batches of planks at the workbench. Aim at level gr
 
 ### Saving a shift
 
+Press **Esc** in the valley. Choose **Save / quit** or press **F6** while paused. Select **Save shift** to keep playing or **Save and quit** to close the game once the write succeeds. Choose one of three manual slots. An empty slot saves immediately. If a save or backup is present, choose **Replace save** to confirm or **Back** to pick another slot. The game stays paused on a failed save. **Quit without saving** asks before discarding progress. **Esc** backs out one screen at a time.
+
 Save and load shortcuts close the station panel so you can see the selected slot and any recovery prompts.
 
 **New shift** selects the first free manual slot. If all three are occupied, choose a slot. The game warns you before starting with an occupied slot or an existing shared autosave. Starting a shift does not write a save. **Continue** uses the latest file time across the four slots. For a missing or damaged primary, **Use backup** opens the proposed copy and **Back** leaves it alone.
 
-F6 saves to the selected manual slot. F7 cycles through the three manual slots and Auto. F9 loads the selected slot, replacing the current session. The automatic slot updates every five minutes of simulation. Saving is asynchronous. Wait for confirmation before exiting.
+During play, F6 saves to the selected manual slot. F7 cycles through the three manual slots and Auto. F9 loads the selected slot, replacing the current session. The automatic slot updates every five minutes of simulation. Saving is asynchronous. Wait for confirmation before exiting.
 
 During play, if a damaged primary has a valid backup, F10 accepts that recovery and F7 cancels. Autosaves wait for this decision. On Windows the full game uses `%LOCALAPPDATA%\Solfall\saves`. The [demo](#first-plate-demo) uses `%LOCALAPPDATA%\Solfall\demo\saves` for both settings and saves. Without a local application data folder, these paths fall back to `saves` and `demo\saves` beside the executable. Each edition opens its own saves. Automated sessions use their own working directories.
 
@@ -207,7 +211,7 @@ For the live opening check, run `node tools/mcp/gather.mjs 0` with the [developm
 
 ### Advanced graphics
 
-Pause with Esc and choose **Advanced graphics** or press G while paused. Click the arrows or use Up and Down to select a row and Left and Right to adjust it. R resets the selected row. Backspace restores the High preset. Press Enter to preview, then Enter again within 15 seconds to keep the changes. Escape, loss of focus or a timeout restores the previous view. Escape in the editor discards edits and returns to the menu you opened it from.
+In the valley, pause with Esc and choose **Graphics** or press G while paused. Click the arrows or use Up and Down to select a row and Left and Right to adjust it. R resets the selected row. Backspace restores the High preset. Press Enter to preview, then Enter again within 15 seconds to keep the changes. Escape, loss of focus or a timeout restores the previous view. Escape in the editor discards edits and returns to the menu you opened it from.
 
 Start with Potato, Low, Medium, High or Ultra. Changing one value creates a Custom profile. The default High uses HDR tone mapping, MSAA 4× and two 2048 px sun shadow maps. You can adjust anti-aliasing, tone mapping, VSync, dynamic shadows, map size, shadow distance, cascades and filtering individually. The memory estimate covers the sun shadow maps alone. Turning off dynamic shadows keeps the other sun settings for later. Valley detail, grass distance and ground shading under resources are separate. Distances use the centers of 100 m sections. Changing detail leaves harvestable resources in place.
 

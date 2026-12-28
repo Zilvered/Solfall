@@ -1,5 +1,7 @@
 //! An ordinary launch waits for an explicit choice. Test tools, tours and
 //! commands that select a world keep their direct path into the valley.
+mod controls;
+mod pause;
 mod view;
 
 use crate::{
@@ -82,7 +84,23 @@ pub(super) fn requested(test: bool, tour: bool, remote: bool, layout: Option<u8>
     !test && !tour && layout.is_none()
 }
 
-pub(super) fn install(app: &mut App) {
+pub(super) fn install(app: &mut App, title: bool) {
+    app.init_resource::<Presentation>()
+        .add_systems(PostStartup, view::setup)
+        .add_systems(
+            Update,
+            (
+                pause::navigate.run_if(|s: Res<Session>| s.save_menu),
+                controls::navigate.run_if(|s: Res<Session>| s.controls_menu),
+            )
+                .in_set(Input)
+                .after(graphics::interact)
+                .before(crate::camera),
+        )
+        .add_systems(Update, view::paint.after(Input));
+    if !title {
+        return;
+    }
     {
         let mut session = app.world_mut().resource_mut::<Session>();
         session.title = true;
@@ -90,9 +108,7 @@ pub(super) fn install(app: &mut App) {
     }
     app.init_resource::<Gateway>()
         .init_resource::<Navigation>()
-        .init_resource::<Presentation>()
         .configure_sets(Update, Gameplay.run_if(not(resource_exists::<Gateway>)))
-        .add_systems(PostStartup, view::setup)
         .add_systems(
             Update,
             navigate
@@ -101,7 +117,6 @@ pub(super) fn install(app: &mut App) {
                 .before(crate::camera)
                 .run_if(resource_exists::<Gateway>),
         )
-        .add_systems(Update, view::paint.after(Input))
         .add_systems(Last, enter.run_if(resource_exists::<Gateway>));
 }
 
@@ -396,10 +411,65 @@ impl Presentation {
 
 #[derive(bevy::ecs::system::SystemParam)]
 struct MenuInput<'w, 's> {
+    clock: Res<'w, Time<Real>>,
     keys: Res<'w, ButtonInput<KeyCode>>,
     buttons: Res<'w, ButtonInput<MouseButton>>,
     window: Single<'w, &'static Window>,
     rows: Query<'w, 's, (&'static view::Choice, &'static Interaction)>,
+}
+
+enum Intent {
+    Back,
+    Select(usize),
+    Activate(usize),
+    None,
+}
+
+impl MenuInput<'_, '_> {
+    fn intent(&self, menu: &Presentation, last: Option<Vec2>) -> Intent {
+        use KeyCode::*;
+        if self.keys.just_pressed(Escape) {
+            return Intent::Back;
+        }
+        let enabled = |i: usize| menu.choices.get(i).is_some_and(|r| r.enabled);
+        let mut selected = menu.selected;
+        let moved = self.window.cursor_position() != last;
+        for (row, interaction) in &self.rows {
+            if *interaction != Interaction::None && enabled(row.0) {
+                if *interaction == Interaction::Pressed
+                    && self.buttons.just_pressed(MouseButton::Left)
+                {
+                    return Intent::Activate(row.0);
+                }
+                if moved {
+                    selected = row.0;
+                }
+                break;
+            }
+        }
+        if self.keys.just_pressed(ArrowUp) || self.keys.just_pressed(ArrowDown) {
+            let len = menu.choices.len();
+            for _ in 0..len {
+                selected = (selected
+                    + if self.keys.just_pressed(ArrowDown) {
+                        1
+                    } else {
+                        len - 1
+                    })
+                    % len;
+                if enabled(selected) {
+                    break;
+                }
+            }
+        } else if self.keys.any_just_pressed([Enter, NumpadEnter]) && enabled(selected) {
+            return Intent::Activate(selected);
+        }
+        if selected != menu.selected {
+            Intent::Select(selected)
+        } else {
+            Intent::None
+        }
+    }
 }
 
 fn navigate(
@@ -411,13 +481,6 @@ fn navigate(
     input: MenuInput,
     mut exit: EventWriter<AppExit>,
 ) {
-    let MenuInput {
-        keys,
-        buttons,
-        window,
-        rows,
-    } = input;
-    use KeyCode::*;
     if matches!(
         gate.phase,
         Phase::Loading | Phase::Entering | Phase::Scanning
@@ -469,49 +532,27 @@ fn navigate(
         }
         menu.set_if_neq(page);
     }
-    if session.background || changed_page {
-        nav.pointer = window.cursor_position();
-        return;
+    let intent = if session.background || changed_page {
+        Intent::None
+    } else {
+        input.intent(&menu, nav.pointer)
+    };
+    if nav.pointer != input.window.cursor_position() {
+        nav.pointer = input.window.cursor_position();
     }
-    let cursor = window.cursor_position();
-    let moved = cursor != nav.pointer;
-    if moved {
-        nav.pointer = cursor;
-    }
-    let enabled = |i: usize| menu.choices.get(i).is_some_and(|r| r.enabled);
-    let mut click = false;
-    for (row, interaction) in &rows {
-        if *interaction != Interaction::None && enabled(row.0) {
-            click = *interaction == Interaction::Pressed && buttons.just_pressed(MouseButton::Left);
-            if moved || click {
-                nav.selected = row.0;
+    match intent {
+        Intent::Back => nav.back(&mut gate),
+        Intent::Select(i) => nav.selected = i,
+        Intent::Activate(i) => {
+            nav.selected = i;
+            if nav.activate(&mut gate) {
+                exit.write(AppExit::Success);
             }
-            break;
-        }
-    }
-    if keys.just_pressed(Escape) {
-        nav.back(&mut gate);
-    } else if keys.just_pressed(ArrowUp) || keys.just_pressed(ArrowDown) {
-        let len = menu.choices.len();
-        for _ in 0..len {
-            nav.selected = (nav.selected
-                + if keys.just_pressed(ArrowDown) {
-                    1
-                } else {
-                    len - 1
-                })
-                % len;
-            if enabled(nav.selected) {
-                break;
+            if nav.page == Page::Graphics {
+                panel.open_menu();
             }
         }
-    } else if (click || keys.any_just_pressed([Enter, NumpadEnter])) && enabled(nav.selected) {
-        if nav.activate(&mut gate) {
-            exit.write(AppExit::Success);
-        }
-        if nav.page == Page::Graphics {
-            panel.open_menu();
-        }
+        Intent::None => {}
     }
     if nav.is_changed() || gate.is_changed() {
         menu.set_if_neq(Presentation::describe(&nav, &gate));

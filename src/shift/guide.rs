@@ -14,6 +14,10 @@ use super::{Field, Gameplay, Player, Session, Target, Valley};
 use bevy::prelude::*;
 use solfall_sim::{Id, Item, StationKind};
 
+pub(super) fn trial_underway(field: &Field) -> bool {
+    steps::trial_in_shop(&field.works.factory) || receipt::pile(field).is_some()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Destination {
     Resource(Item),

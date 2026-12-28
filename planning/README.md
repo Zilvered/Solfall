@@ -1,6 +1,6 @@
 # Project status
 
-**Phase** — First Shift 0.0.2a opens on a [title screen](../README.md#run-the-game) with new shifts, recent saves, [backup recovery](../README.md#saving-a-shift) and graphics settings. The valley has playable gathering, [station panels](../README.md#station-panel) and local saves. Local binaries stay out of Git.
+**Phase** — First Shift 0.0.2a opens on a [title screen](../README.md#run-the-game) with new shifts, recent saves, [backup recovery](../README.md#saving-a-shift) and graphics settings. The valley has playable gathering, [station panels](../README.md#station-panel), [movement controls](../README.md#run-the-game) and [manual saving from the pause menu](../README.md#saving-a-shift). Local binaries stay out of Git.
 
 **Private First Plate demo.** The [Windows package](../README.md#first-plate-demo) uses a separate profile and stops progression at the electric plate. Players can keep building after the trial. The [replays](../tools/mcp/README.md#first-plate-demo) cover the four studies, a stalled press, recovery and continued play. A clean install on another PC, fresh player sessions and distribution through Steam still need verification against the [weekly release plan](early-access.md#weekly-release-plan).
 
@@ -72,7 +72,7 @@ Keep the field pack's colors, icons and industrial panels. Give the player direc
 
 The [workshop tutorial](../README.md#field-guide) follows live supplies from the first tool through steam crushing. Taking one finished item or an entire output stack retires the collection lesson in that save. Later stock counts stay in the station. Follow steps moves on without a ready-stock prompt. Players can turn off its prompts in the pause menu. Only a destination chosen with **Track** adds a compass. The field guide's Industry chapter unlocks after double copper and tracks research, the first electric plate, factory checks and accepted coil deliveries.
 
-The [research bench](../README.md#station-panel) shows all seven studies, their prerequisites and sample counts. The guide checks water, unlocked fuel and the steel still available for the LV bender. Aiming at a powered machine highlights its supply route. The [machine checks](../tools/mcp/README.md#first-production-and-saves) cover interrupted production and recovery. The simulation test for two lines on a shared boiler still needs a separate check of actual port placement in the valley.
+In the full game, the [research bench](../README.md#station-panel) shows all seven studies, their prerequisites and sample counts. The guide checks water, unlocked fuel and the steel still available for the LV bender. Aiming at a powered machine highlights its supply route. The [machine checks](../tools/mcp/README.md#first-production-and-saves) cover interrupted production and recovery.
 
 [The Workshop Yard](prototype-0.0.1.md) remains the movement and rendering test scene. The [river valley](../README.md#run-the-game) has three resource layouts, an empty starting pack, hand tools and a working [first workshop](../README.md#first-workshop). Use [local saves](../README.md#saving-a-shift) to continue. [Workshop construction](../README.md#build-a-workshop) includes walkable decks, stairs, doors and support checks. Live tests cover dismantling, refunds and restoring a raised machine beside a stair.
 

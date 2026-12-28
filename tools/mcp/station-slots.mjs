@@ -89,7 +89,18 @@ await withGame(async game => {
   const oreSlot = collected.field.pack.slots.find(([, item]) => item === 'Crushed copper');
   assert.ok(oreSlot && oreSlot[0] < 10, 'expected crushed ore in the first pack row');
   const hoverOre = () => perform({op:'step',frames:3,pointer:row(oreSlot[0])});
-  await hoverOre();
+  // Opening a recipe popup during Shift-drag transfers pointer ownership.
+  // Releasing over the list and hovering another stack must not load it.
+  const empty = [row(0)[0], small ? 0.50 : 0.475];
+  assert.ok(!collected.field.pack.slots.some(([slot]) => slot === 10), 'Expected an empty second row');
+  await perform({ op: 'step', frames: 2, pointer: empty, keys: ['Shift'], left: true });
+  const list = await perform({ op: 'step', frames: 2, pointer: recipe, keys: ['Shift'], left: true, right: true });
+  assert.equal(list.field.pack.recipeStart, 0);
+  await perform({ op: 'step', frames: 2, pointer: entry(1) });
+  assert.equal((await press('R')).field.pack.recipeStart, null);
+  const untouched = await hoverOre();
+  assert.deepEqual(untouched.field.items, collected.field.items);
+  assert.equal(machine(untouched, hearth).input['Crushed copper'] ?? 0, 0);
   const locked = await press('L');
   assert.ok(locked.field.pack.slots.find(([i]) => i === oreSlot[0])[2]);
   const rejected = await click([0.30, 0.13]);

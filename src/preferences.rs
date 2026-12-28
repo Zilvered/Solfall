@@ -6,7 +6,10 @@ use serde::{
 };
 use std::{fmt, io};
 
+mod movement;
 pub mod video;
+
+pub use movement::Movement;
 
 // One declaration keeps the menu order, input lookup and default keys aligned.
 macro_rules! actions {

@@ -2,14 +2,13 @@
 //! step. Apply a recovered value only after confirming the backup with the player.
 use bevy::prelude::Resource;
 use serde::{Serialize, de::DeserializeOwned};
-use solfall::storage;
-pub use solfall::storage::Slot;
+use solfall::storage::{self, SaveGuard};
+pub use solfall::storage::{Slot, SlotInfo};
 use std::{
-    env, fs,
+    env,
     io::{self, Error, ErrorKind},
     path::PathBuf,
     thread::{self, JoinHandle},
-    time::SystemTime,
 };
 
 /// Tests use their own working directory. A portable build without Local AppData
@@ -48,14 +47,6 @@ pub enum Event<T> {
     /// The last field is zero for a primary or 1–2 for a recovery candidate.
     Ready(Slot, T, u8),
     Failed(Slot, String),
-}
-
-/// Metadata for the first file in a slot. Only loading verifies its contents.
-#[derive(Debug, PartialEq, Eq)]
-pub struct SlotInfo {
-    pub modified: Option<SystemTime>,
-    pub bytes: u64,
-    pub backup: u8,
 }
 
 struct Job<T> {
@@ -101,24 +92,11 @@ impl<T> Checkpoints<T> {
     /// Read on menu open or after a completed write. Never deserialize a world
     /// to list occupied slots. A temporary file or a lock does not count.
     pub fn info(&self, slot: Slot) -> io::Result<Option<SlotInfo>> {
-        let path = self.root.join(session_name(slot)?);
+        check_slot(slot)?;
         if self.pending.as_ref().is_some_and(|job| job.slot == slot) {
             return Err(Error::new(ErrorKind::WouldBlock, "Save slot is busy"));
         }
-        for (backup, extension) in [(0, "sav"), (1, "bak1"), (2, "bak2")] {
-            let metadata = match fs::metadata(path.with_extension(extension)) {
-                Ok(data) if data.is_file() => data,
-                Ok(_) => return Err(Error::other("Expected a save file")),
-                Err(err) if err.kind() == ErrorKind::NotFound => continue,
-                Err(err) => return Err(err),
-            };
-            return Ok(Some(SlotInfo {
-                modified: metadata.modified().ok(),
-                bytes: metadata.len(),
-                backup,
-            }));
-        }
-        Ok(None)
+        slot.info(&self.root)
     }
 
     pub fn poll(&mut self) -> Option<Event<T>> {
@@ -149,15 +127,24 @@ impl<T> Drop for Checkpoints<T> {
 
 impl<T: Serialize + Send + 'static> Checkpoints<T> {
     pub fn save(&mut self, slot: Slot, snapshot: T) -> Result<(), String> {
-        self.begin(slot, Some(snapshot))
+        self.begin(slot, Some((snapshot, SaveGuard::Any)))
+    }
+
+    pub fn save_if_unchanged(
+        &mut self,
+        slot: Slot,
+        snapshot: T,
+        expected: Option<SlotInfo>,
+    ) -> Result<(), String> {
+        self.begin(slot, Some((snapshot, SaveGuard::Unchanged(expected))))
     }
 
     pub fn load(&mut self, slot: Slot) -> Result<(), String> {
         self.begin(slot, None)
     }
 
-    fn begin(&mut self, slot: Slot, snapshot: Option<T>) -> Result<(), String> {
-        session_name(slot).map_err(|e| e.to_string())?;
+    fn begin(&mut self, slot: Slot, snapshot: Option<(T, SaveGuard)>) -> Result<(), String> {
+        check_slot(slot).map_err(|e| e.to_string())?;
         if self.busy() {
             return Err("Another save or load is in progress".into());
         }
@@ -175,10 +162,10 @@ impl<T: Serialize + Send + 'static> Checkpoints<T> {
                     Ok(value)
                 };
                 match snapshot {
-                    Some(value) => {
+                    Some((value, guard)) => {
                         validate(&value).map_err(|e| Error::new(ErrorKind::InvalidData, e))?;
                         let bytes = serde_json::to_vec(&value)?;
-                        storage::save(&root, slot, version, &bytes, decode)?;
+                        storage::save_guarded(&root, slot, version, &bytes, guard, decode)?;
                         Ok(Event::Saved(slot))
                     }
                     None => {
@@ -194,12 +181,9 @@ impl<T: Serialize + Send + 'static> Checkpoints<T> {
 }
 
 // Include session files only. Never interpret player preferences as a world.
-fn session_name(slot: Slot) -> io::Result<&'static str> {
+fn check_slot(slot: Slot) -> io::Result<()> {
     match slot {
-        Slot::Auto => Ok("auto"),
-        Slot::Manual(1) => Ok("manual-1"),
-        Slot::Manual(2) => Ok("manual-2"),
-        Slot::Manual(3) => Ok("manual-3"),
+        Slot::Auto | Slot::Manual(1..=3) => Ok(()),
         _ => Err(Error::new(ErrorKind::InvalidInput, "Choose a session slot")),
     }
 }

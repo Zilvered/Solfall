@@ -2,6 +2,7 @@
 //! until the entire candidate is valid and any backup has been confirmed.
 pub mod launch;
 mod legacy;
+pub mod paused;
 
 use super::{Field, Gameplay, HZ, PICK_USES, Player, Session, pack::layout::Layout};
 use crate::{
@@ -61,6 +62,7 @@ fn configure(app: &mut App, layout: u8, root: PathBuf) {
         restores: 0,
         recovery: 0,
     })
+    .init_resource::<paused::Desk>()
     .insert_resource(Files {
         jobs: Checkpoints::new(root, VERSION, validate).with_decoder(Snapshot::decode),
         confirmation: None,
@@ -338,6 +340,10 @@ impl Live<'_> {
         files.next_auto = self.field.works.factory.ticks + PERIOD;
     }
 
+    fn capture(&self, layout: u8) -> Snapshot {
+        Snapshot::capture(layout, &self.field, &self.valley, &self.player, &self.site)
+    }
+
     fn tell(&mut self, message: Result<String, String>) {
         self.field.message_in_pack = self.session.pack;
         self.field.tell(message);
@@ -381,13 +387,32 @@ fn update(
     mut files: ResMut<Files>,
     mut report: ResMut<Report>,
     mut live: Live,
+    mut desk: ResMut<paused::Desk>,
 ) {
     use KeyCode::{F6, F7, F9, F10};
+    // Consume requests before polling. A click made while a previous job was
+    // busy cannot start a new write on the frame that job completes.
+    if let Some(request) = desk.request {
+        desk.request = None;
+        if desk.phase != paused::Phase::Saving {
+            desk.submit(request, &live, &mut files, &mut report);
+            if desk.phase == paused::Phase::Saving {
+                return;
+            }
+        }
+    }
     if let Some(event) = files.jobs.poll() {
         report.busy = false;
         let message = match event {
             Event::Saved(slot) => {
                 report.saved += 1;
+                if desk.phase == paused::Phase::Saving
+                    && let Slot::Manual(n) = slot
+                {
+                    report.slot = n;
+                    desk.finish(Ok(n));
+                    return;
+                }
                 if slot == Slot::Auto {
                     Ok("Autosaved   ·   F7 change slot".into())
                 } else {
@@ -402,6 +427,10 @@ fn update(
                 files.confirmation = Some(snapshot);
                 report.recovery = backup;
                 live.prompt_recovery(backup);
+                return;
+            }
+            Event::Failed(Slot::Manual(_), reason) if desk.phase == paused::Phase::Saving => {
+                desk.finish(Err(reason));
                 return;
             }
             Event::Failed(_, reason) => Err(reason),
@@ -480,16 +509,7 @@ fn update(
             files.next_auto = ticks + PERIOD;
             Slot::Auto
         };
-        files.jobs.save(
-            dest,
-            Snapshot::capture(
-                report.layout,
-                &live.field,
-                &live.valley,
-                &live.player,
-                &live.site,
-            ),
-        )
+        files.jobs.save(dest, live.capture(report.layout))
     } else {
         return;
     };
@@ -506,6 +526,10 @@ mod tests {
     use super::*;
     use bevy::input::keyboard::KeyCode::{F6, F7, F9, F10};
     use launch::{Gateway, Phase, Request};
+    use paused::{
+        Desk, Phase as SavePhase,
+        Request::{Save, Scan},
+    };
     use solfall_sim::{StationKind, Study};
     use std::{
         fs,
@@ -752,6 +776,142 @@ mod tests {
             std::thread::yield_now();
             app.update();
         }
+    }
+
+    fn pause_request(app: &mut App, request: paused::Request) -> SavePhase {
+        app.world_mut().resource_mut::<Desk>().request = Some(request);
+        app.update();
+        app.world().resource::<Desk>().phase
+    }
+
+    #[test]
+    fn paused_save_commits_the_selected_slot_once_and_keeps_simulation_time() {
+        let (dir, mut app) = rig();
+        app.world_mut().resource_mut::<Session>().paused = true;
+        app.world_mut().resource_mut::<Field>().works.factory.ticks = PERIOD;
+        assert_eq!(pause_request(&mut app, Scan), SavePhase::Ready);
+        app.update();
+        assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
+        assert_eq!(pause_request(&mut app, Save(2)), SavePhase::Saving);
+        let report = app.world().resource::<Report>();
+        assert!(report.busy);
+        assert_eq!((report.slot, report.saved), (1, 0));
+        // A second click during the write must not queue another snapshot.
+        pause_request(&mut app, Save(3));
+        settle(&mut app);
+        assert_eq!(app.world().resource::<Desk>().phase, SavePhase::Saved);
+        let path = dir.0.join("manual-2.sav");
+        let original = fs::read(&path).unwrap();
+        assert!(!dir.0.join("manual-3.sav").exists());
+        app.world_mut().resource_mut::<Field>().remainder = 0.375;
+        assert_eq!(pause_request(&mut app, Scan), SavePhase::Ready);
+        assert!(matches!(
+            app.world().resource::<Desk>().slots[1],
+            Ok(Some(_))
+        ));
+        assert_eq!(pause_request(&mut app, Save(2)), SavePhase::Saving);
+        settle(&mut app);
+        assert_eq!(fs::read(path.with_extension("bak1")).unwrap(), original);
+        assert_ne!(fs::read(path).unwrap(), original);
+        let report = app.world().resource::<Report>();
+        assert_eq!((report.slot, report.saved), (2, 2));
+        assert!(app.world().resource::<Session>().paused);
+        assert_eq!(app.world().resource::<Field>().works.factory.ticks, PERIOD);
+        assert_eq!(app.world().resource::<Files>().next_auto, PERIOD);
+        assert!(!dir.0.join("auto.sav").exists());
+    }
+
+    #[test]
+    fn paused_save_requires_a_fresh_readable_manual_slot() {
+        let (dir, mut app) = rig();
+        app.world_mut().resource_mut::<Session>().paused = true;
+        assert_eq!(pause_request(&mut app, Save(1)), SavePhase::Failed);
+        for slot in [0, 4] {
+            pause_request(&mut app, Scan);
+            assert_eq!(pause_request(&mut app, Save(slot)), SavePhase::Failed);
+        }
+        pause_request(&mut app, Scan);
+        app.world_mut().resource_mut::<Session>().title = true;
+        assert_eq!(pause_request(&mut app, Save(1)), SavePhase::Failed);
+        app.world_mut().resource_mut::<Session>().title = false;
+        pause_request(&mut app, Scan);
+        app.world_mut().resource_mut::<Session>().paused = false;
+        assert_eq!(pause_request(&mut app, Save(1)), SavePhase::Failed);
+        assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
+        app.world_mut().resource_mut::<Session>().paused = true;
+        fs::create_dir(dir.0.join("manual-1.sav")).unwrap();
+        pause_request(&mut app, Scan);
+        assert!(app.world().resource::<Desk>().slots[0].is_err());
+        assert_eq!(pause_request(&mut app, Save(1)), SavePhase::Failed);
+        for file in ["manual-3.bak2", "manual-3.bak1", "manual-3.sav"] {
+            pause_request(&mut app, Scan);
+            let scanned = app.world().resource::<Desk>().slots[2].clone();
+            let path = dir.0.join(file);
+            fs::write(&path, b"another shift").unwrap();
+            assert_eq!(pause_request(&mut app, Save(3)), SavePhase::Saving);
+            settle(&mut app);
+            let desk = app.world().resource::<Desk>();
+            assert_eq!(desk.phase, SavePhase::Failed);
+            assert!(desk.message.contains("changed"));
+            assert_eq!(desk.slots[2], scanned);
+            assert_eq!(fs::read(path).unwrap(), b"another shift");
+        }
+        assert_eq!(app.world().resource::<Report>().saved, 0);
+    }
+
+    #[test]
+    fn paused_save_failure_preserves_the_previous_file_and_selection() {
+        let (dir, mut app) = rig();
+        tap(&mut app, F6);
+        let path = dir.0.join("manual-1.sav");
+        let original = fs::read(&path).unwrap();
+        tap(&mut app, F7);
+        app.world_mut().resource_mut::<Session>().paused = true;
+        // Invalid simulation time is rejected by the real checkpoint worker.
+        app.world_mut().resource_mut::<Field>().remainder = 1.;
+        pause_request(&mut app, Scan);
+        assert_eq!(pause_request(&mut app, Save(1)), SavePhase::Saving);
+        settle(&mut app);
+        let desk = app.world().resource::<Desk>();
+        assert_eq!(desk.phase, SavePhase::Failed);
+        assert!(!desk.message.is_empty());
+        let report = app.world().resource::<Report>();
+        assert_eq!((report.slot, report.saved, report.busy), (2, 1, false));
+        assert_eq!(fs::read(&path).unwrap(), original);
+        assert!(!path.with_extension("bak1").exists());
+    }
+
+    #[test]
+    fn paused_save_defers_to_pending_auto_load_and_recovery() {
+        let (dir, mut app) = rig();
+        tap(&mut app, F6);
+        let path = dir.0.join("manual-1.sav");
+        fs::rename(&path, path.with_extension("bak1")).unwrap();
+        app.world_mut().resource_mut::<Field>().works.factory.ticks = PERIOD;
+        app.update();
+        app.world_mut().resource_mut::<Session>().paused = true;
+        assert_eq!(pause_request(&mut app, Scan), SavePhase::Failed);
+        settle(&mut app);
+        assert!(dir.0.join("auto.sav").is_file());
+        assert_eq!(app.world().resource::<Report>().saved, 2);
+        pause_request(&mut app, Scan);
+        app.world_mut().resource_mut::<Session>().paused = false;
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(F9);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        app.world_mut().resource_mut::<Session>().paused = true;
+        assert_eq!(pause_request(&mut app, Save(2)), SavePhase::Failed);
+        settle(&mut app);
+        assert_eq!(app.world().resource::<Report>().recovery, 1);
+        assert_eq!(pause_request(&mut app, Scan), SavePhase::Failed);
+        assert!(!dir.0.join("manual-2.sav").exists());
+        app.world_mut().resource_mut::<Session>().paused = false;
+        tap(&mut app, F10);
+        assert_eq!(app.world().resource::<Report>().restores, 1);
     }
 
     #[test]

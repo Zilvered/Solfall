@@ -122,6 +122,41 @@ fn focus_pause_and_reentry_do_not_jump() {
 }
 
 #[test]
+fn pause_buttons_and_slider_ignore_focus_loss_and_accept_the_first_click_back() {
+    use bevy::ui::RelativeCursorPosition;
+
+    let (mut app, window) = rig();
+    tap(&mut app, KeyCode::Escape);
+    let world = app.world_mut();
+    world.resource_mut::<Session>().pause_on_focus_loss = false;
+    let before = world.resource::<Session>().footsteps;
+    let (mut drag, mut cursor) = world
+        .query_filtered::<(&mut Interaction, &mut RelativeCursorPosition), With<hud::FootstepSlider>>()
+        .single_mut(world)
+        .unwrap();
+    *drag = Interaction::Pressed;
+    cursor.normalized = Some(Vec2::new(if before > 0.5 { 0. } else { 1. }, 0.5));
+    // A focus event can arrive before the window's final flag settles.
+    world.send_event(WindowFocused {
+        window,
+        focused: false,
+    });
+    click(&mut app, |a| matches!(a, hud::Action::FocusPause));
+    let s = app.world().resource::<Session>();
+    assert!(s.background && s.paused && !s.pause_on_focus_loss);
+    assert_eq!(s.footsteps, before);
+
+    app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
+    click(&mut app, |a| matches!(a, hud::Action::Play));
+    assert!(app.world().resource::<Session>().paused);
+    app.world_mut().get_mut::<Window>(window).unwrap().focused = true;
+    click(&mut app, |a| matches!(a, hud::Action::Play));
+    let s = app.world().resource::<Session>();
+    assert!(!s.background && !s.paused);
+    assert_eq!(s.footsteps, before);
+}
+
+#[test]
 fn menu_settings_and_reset_survive_pause() {
     let (mut app, _) = rig();
     tap(&mut app, KeyCode::F3);
@@ -186,6 +221,104 @@ fn a_held_modifier_cannot_block_fresh_movement_on_resume() {
     let stopped = app.world().resource::<Player>().motion.feet;
     app.update();
     assert_eq!(app.world().resource::<Player>().motion.feet, stopped);
+}
+
+fn remapped_movement() -> Movement {
+    use solfall::preferences::Action::{Jump, Sprint};
+    let mut movement = Movement::default();
+    movement.arrows().unwrap();
+    movement.rebind(Sprint, KeyCode::KeyY).unwrap();
+    movement.rebind(Jump, KeyCode::ShiftRight).unwrap();
+    movement
+}
+
+#[test]
+fn remapped_movement_waits_for_release_and_replaces_the_default_keys() {
+    use KeyCode::*;
+    let (mut app, _) = rig();
+    tap(&mut app, Escape);
+    app.world_mut().resource_mut::<Session>().movement = remapped_movement();
+    for key in [ArrowDown, KeyY, ShiftRight] {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(key);
+    }
+    tap(&mut app, Escape);
+    assert_eq!(app.world().resource::<Session>().position, SPAWN);
+    tap(&mut app, ArrowUp);
+    let s = app.world().resource::<Session>();
+    assert!(s.position.x > SPAWN.x && s.grounded);
+    assert!((s.speed - 5.).abs() < 0.01);
+    let stop = s.position;
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .reset_all();
+    for old in [KeyW, KeyA, KeyS, KeyD, Space] {
+        tap(&mut app, old);
+        assert_eq!(app.world().resource::<Session>().position, stop);
+    }
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyY);
+    tap(&mut app, ArrowDown);
+    let s = app.world().resource::<Session>();
+    assert!(s.position.x < stop.x && (s.speed - 8.).abs() < 0.01);
+    tap(&mut app, ShiftRight);
+    assert!(app.world().resource::<Session>().position.y > 0.);
+}
+
+#[test]
+fn pause_keycaps_follow_movement_edits_without_reopening() {
+    fn labels(app: &mut App) -> [String; 3] {
+        let world = app.world_mut();
+        let mut result: [String; 3] = default();
+        for (field, text) in world.query::<(&hud::Readout, &Text)>().iter(world) {
+            let index = match field {
+                hud::Readout::Directions => 0,
+                hud::Readout::Sprint => 1,
+                hud::Readout::Jump => 2,
+                _ => continue,
+            };
+            result[index].clone_from(&text.0);
+        }
+        result
+    }
+    let (mut app, _) = rig();
+    tap(&mut app, KeyCode::Escape);
+    assert_eq!(labels(&mut app), ["WASD", "Shift", "Space"]);
+    app.world_mut().resource_mut::<Session>().movement = remapped_movement();
+    app.update();
+    assert_eq!(labels(&mut app), ["↑←↓→", "Y", "R Shift"]);
+}
+
+#[test]
+fn movement_editor_owns_escape_and_blocks_underlying_pause_actions() {
+    use KeyCode::*;
+    let (mut app, _) = rig();
+    tap(&mut app, Escape);
+    tap(&mut app, F2);
+    assert!(
+        !app.world().resource::<Session>().controls_menu,
+        "The yard has no editor"
+    );
+    app.insert_resource(shift::saves::Report {
+        slot: 1,
+        layout: 0,
+        busy: false,
+        saved: 0,
+        restores: 0,
+        recovery: 0,
+    });
+    tap(&mut app, F2);
+    assert!(app.world().resource::<Session>().controls_menu);
+    for key in [Escape, F6, F3, F4, KeyW] {
+        tap(&mut app, key);
+    }
+    click(&mut app, |a| matches!(a, hud::Action::Play));
+    let s = app.world().resource::<Session>();
+    assert!(s.paused && s.controls_menu && !s.save_menu);
+    assert!(!s.debug && s.smooth);
+    assert_eq!(s.position, SPAWN);
 }
 
 #[test]
