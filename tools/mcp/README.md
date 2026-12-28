@@ -14,6 +14,8 @@ if ($LASTEXITCODE) { throw "Build failed" }
 node tools/bevy-mcp.mjs
 ```
 
+Run `node tools/mcp/start-shift.mjs --720` for the title screen. Use `--small` for 800 × 500. The replay uses three temporary profiles to check a fresh start, graphics, world input blocking, two saves, Continue, occupied slots and recovery from a truncated primary. It copies only its own test data between runs. Ordinary MCP launches skip the title and start directly in the requested world.
+
 ### Faster edit and test cycle on Windows
 
 From the worktree root on Windows x64 with Rust MSVC, use [the optional Cargo alias](../../.cargo/config.toml) for repeated gameplay checks.

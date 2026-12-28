@@ -221,39 +221,48 @@ pub(super) fn setup(
         height: Percent(100.),
         ..default()
     };
-    commands.spawn((Group::Hud, screen)).with_children(|frame| {
-        goal(frame, &fonts);
-        dock(frame, &fonts);
-        hotbar::spawn(frame, &fonts);
-        pin::spawn(frame, &fonts);
-        station::spawn(frame, &fonts);
-        frame
-            .spawn((
-                Group::Tip,
-                Node {
-                    position_type: PositionType::Absolute,
-                    bottom: Px(134.),
-                    width: Percent(100.),
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ))
-            .with_children(|row| {
-                row.spawn((
+    // Wait for refresh to show the field. Gameplay can be gated by the title.
+    commands
+        .spawn((
+            Group::Hud,
+            Node {
+                display: Display::None,
+                ..screen
+            },
+        ))
+        .with_children(|frame| {
+            goal(frame, &fonts);
+            dock(frame, &fonts);
+            hotbar::spawn(frame, &fonts);
+            pin::spawn(frame, &fonts);
+            station::spawn(frame, &fonts);
+            frame
+                .spawn((
+                    Group::Tip,
                     Node {
-                        padding: UiRect::axes(Px(14.), Px(7.)),
+                        position_type: PositionType::Absolute,
+                        bottom: Px(134.),
+                        width: Percent(100.),
+                        justify_content: JustifyContent::Center,
                         ..default()
                     },
-                    plate(),
                 ))
-                .with_child(fonts.label(
-                    "Tab   Open pack     /     Shift + 1–0   Bind a stack",
-                    19.,
-                    true,
-                    CREAM,
-                ));
-            });
-    });
+                .with_children(|row| {
+                    row.spawn((
+                        Node {
+                            padding: UiRect::axes(Px(14.), Px(7.)),
+                            ..default()
+                        },
+                        plate(),
+                    ))
+                    .with_child(fonts.label(
+                        "Tab   Open pack     /     Shift + 1–0   Bind a stack",
+                        19.,
+                        true,
+                        CREAM,
+                    ));
+                });
+        });
 
     // Center feedback below navigation, between the objective and the recipe pin.
     commands

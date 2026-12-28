@@ -177,17 +177,19 @@ impl Panel {
         self.message = message;
     }
 
+    pub(crate) fn open_menu(&mut self) {
+        self.open = true;
+        self.message = self.notice;
+        self.selected = Setting::Preset;
+        self.draft = self.saved;
+    }
+
     fn act(&mut self, action: Action, graphics: &mut Graphics, adapter: Option<&RenderAdapter>) {
         if matches!(action, Action::Edit(..) | Action::Reset | Action::Defaults) {
             self.message = "";
         }
         match action {
-            Action::Open => {
-                self.open = true;
-                self.message = self.notice;
-                self.selected = Setting::Preset;
-                self.draft = self.saved;
-            }
+            Action::Open => self.open_menu(),
             Action::Cancel => {
                 self.draft = self.saved;
                 self.open = false;
@@ -287,10 +289,10 @@ pub(crate) fn interact(
 ) {
     use KeyCode::*;
     let lost = input.focus.read().any(|event| !event.focused);
-    if !session.paused {
+    if !session.paused || (session.title && !panel.open) {
         return;
     }
-    if input.window.visible && (!input.window.focused || lost) {
+    if session.background || (input.window.visible && (!input.window.focused || lost)) {
         if panel.remaining.is_some() {
             panel.revert(&mut graphics, "Preview cancelled on focus loss.");
         }

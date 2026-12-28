@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 //! Solfall • First Shift. The original movement yard remains available with --yard.
 mod backdrop;
+mod brand;
 pub mod building;
 pub mod checkpoint;
 mod graphics;
@@ -8,6 +9,7 @@ mod hud;
 #[cfg(test)]
 mod input_tests;
 pub mod install;
+mod launch;
 mod look;
 mod machines;
 #[cfg(feature = "dev-mcp")]
@@ -40,6 +42,7 @@ const STEP: f32 = 1. / 60.;
 
 #[derive(Resource)]
 pub struct Session {
+    pub title: bool,
     pub paused: bool,
     pub pause_on_focus_loss: bool,
     pub background: bool,
@@ -62,6 +65,7 @@ pub struct Session {
 impl Default for Session {
     fn default() -> Self {
         Self {
+            title: false,
             paused: false,
             pause_on_focus_loss: solfall::preferences::Settings::default().pause_on_focus_loss,
             background: false,
@@ -224,6 +228,10 @@ fn controls(
         p.mouse_filter = default();
         s.samples = default();
         p.held_on_close.clear();
+    }
+    // Focus changes still clear stale input while the launch screen owns the cursor.
+    if s.title {
+        return;
     }
     let keys = &input.keys;
     let can_open = !unfocused
@@ -418,8 +426,12 @@ fn camera(
     let p = &*player;
     let (mut transform, mut projection) = view.into_inner();
     let eye = p.prior.lerp(p.motion.feet, p.accumulator / STEP) + Vec3::Y * EYE_HEIGHT;
-    transform.translation = eye;
-    transform.rotation = Quat::from_rotation_y(p.yaw) * Quat::from_rotation_x(p.pitch);
+    if s.title {
+        *transform = launch::vista();
+    } else {
+        transform.translation = eye;
+        transform.rotation = Quat::from_rotation_y(p.yaw) * Quat::from_rotation_x(p.pitch);
+    }
     if matches!(&*projection, Projection::Perspective(lens) if lens.fov != s.fov.to_radians())
         && let Projection::Perspective(lens) = projection.as_mut()
     {
@@ -469,6 +481,7 @@ fn main() -> AppExit {
     let workshop = workshop || movie.as_deref() == Some("--record=workshop");
     let tour =
         recording || (demo || valley_review || workshop) && !remote && !yard_review && !record;
+    let title = launch::requested(test, tour, remote, layout);
     let layout = if tour && workshop {
         Some(0)
     } else if tour {
@@ -510,7 +523,7 @@ fn main() -> AppExit {
     };
     app.add_plugins(plugins.set(WindowPlugin {
         primary_window: Some(Window {
-            title: format!("Solfall {VERSION}  |  {site}"),
+            title: format!("{} {VERSION}  |  {site}", brand::NAME),
             present_mode: bevy::window::PresentMode::Fifo,
             visible: !test && !tour,
             focused: !test && !tour,
@@ -542,6 +555,9 @@ fn main() -> AppExit {
             .insert_resource(Player::in_valley());
         if !tour {
             app.add_plugins((site::SitePlugin, shift::ShiftPlugin));
+            if title {
+                launch::install(&mut app);
+            }
             shift::saves::install(&mut app, n, test);
             if audible {
                 shift::feedback::install(&mut app);

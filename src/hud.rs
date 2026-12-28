@@ -135,7 +135,7 @@ pub(crate) fn centered(x: f32, y: f32, w: f32, h: f32) -> Node {
 }
 
 // A few tiny startup textures keep the icon edges smooth without a custom shader.
-fn texture(
+pub(crate) fn texture(
     images: &mut Option<ResMut<Assets<Image>>>,
     width: u32,
     height: u32,
@@ -256,7 +256,14 @@ fn menu(
         at(38., 45., 53., 53.),
         Icon::Sun.image(images, rgb(0xf6b966)),
     ));
-    f.heading(panel, "SOLFALL", at(108., 45., 197., 53.), 39., IVORY);
+    let name = crate::brand::NAME.to_uppercase();
+    f.heading(
+        panel,
+        &name,
+        at(108., 45., 327., 53.),
+        crate::brand::size(&name, 327., 39.),
+        IVORY,
+    );
     for x in [453., 461.] {
         panel.spawn((at(x, 63., 4., 16.), BackgroundColor(rgb(0xf5bf7c))));
     }
@@ -454,7 +461,10 @@ pub fn setup(
         ))
         .with_children(|debug| {
             debug.spawn(f.label(
-                &format!("SOLFALL    /    {VERSION}     F3"),
+                &format!(
+                    "{}    /    {VERSION}     F3",
+                    crate::brand::NAME.to_uppercase()
+                ),
                 18.,
                 true,
                 GOLD,
@@ -591,6 +601,9 @@ pub fn buttons(
     mut fill: Query<&mut Node, With<FootstepFill>>,
     mut dirty: Local<bool>,
 ) {
+    if session.title {
+        return;
+    }
     if session.paused
         && panel.as_ref().is_none_or(|p| !p.open)
         && let Ok((Interaction::Pressed, pos)) = slider.single()
@@ -697,7 +710,9 @@ pub fn refresh(
         let show = match layer {
             Layer::Aim => visible,
             Layer::Debug => debug,
-            Layer::Menu => session.paused && panel.as_ref().is_none_or(|p| !p.open),
+            Layer::Menu => {
+                !session.title && session.paused && panel.as_ref().is_none_or(|p| !p.open)
+            }
         };
         let display = if show { Display::Flex } else { Display::None };
         if node.display != display {

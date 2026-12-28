@@ -2,9 +2,9 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { constants, copyFileSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { constants, copyFileSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, utimesSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -81,7 +81,7 @@ function connect(server) {
 }
 
 export async function withGame(run, {
-  layout, settingsFrom, lowGraphics = !process.argv.includes('--default-graphics'),
+  layout, settingsFrom, title = false, worldsFrom, lowGraphics = !process.argv.includes('--default-graphics'),
 } = {}) {
   if (process.platform !== 'win32') throw new Error('This test launcher targets Windows.');
   const port = await freePort();
@@ -97,9 +97,32 @@ export async function withGame(run, {
   mkdirSync(captures, { recursive: true });
   const cwd = mkdtempSync(join(captures, 'mcp-'));
   console.log('Test directory', cwd);
-  if (settingsFrom !== undefined) {
+  if (worldsFrom !== undefined) {
+    // A title replay can restart from a previous hidden game. Never read
+    // the desktop profile or allow a caller to supply arbitrary file names.
+    const previous = realpathSync(worldsFrom);
+    if (dirname(previous) !== realpathSync(captures) || !/^mcp-[a-z0-9]+$/i.test(basename(previous))) {
+      throw new Error('Pass an isolated MCP game directory');
+    }
+    const source = join(previous, 'saves');
+    if (realpathSync(source) !== source) throw new Error('Unexpected save directory');
     const saves = join(cwd, 'saves');
     mkdirSync(saves);
+    for (const name of ['manual-1', 'manual-2', 'manual-3', 'auto']) {
+      for (const ext of ['sav', 'bak1', 'bak2']) {
+        const file = join(source, name + '.' + ext);
+        if (!existsSync(file)) continue;
+        if (realpathSync(file) !== file) throw new Error('Unexpected save path');
+        const destination = join(saves, basename(file));
+        const { mtime } = statSync(file);
+        copyFileSync(file, destination, constants.COPYFILE_EXCL);
+        utimesSync(destination, mtime, mtime);
+      }
+    }
+  }
+  if (settingsFrom !== undefined) {
+    const saves = join(cwd, 'saves');
+    mkdirSync(saves, { recursive: true });
     copyFileSync(settingsFrom, join(saves, 'settings.sav'), constants.COPYFILE_EXCL);
   }
   const opts = { windowsHide: true, cwd };
@@ -113,6 +136,10 @@ export async function withGame(run, {
     if (layout !== undefined) {
       if (![0, 1, 2].includes(layout)) throw new Error('Unknown valley layout.');
       args.push('--valley=' + layout);
+    }
+    if (title) {
+      if (layout === undefined) throw new Error('The launch screen needs a valley');
+      args.push('--mcp-title');
     }
     if (lowGraphics) args.push('--low-graphics');
     child = spawn(game, args, { ...opts, env: { ...process.env, SOLFALL_MCP_TOKEN: token } });

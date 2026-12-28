@@ -173,7 +173,7 @@ pub(super) fn install(app: &mut App) {
     .add_systems(Update, watchdog)
     .configure_sets(
         Update,
-        shift::Gameplay.run_if(|d: Res<Driver>| d.remaining > 0),
+        (shift::Gameplay, crate::launch::Input).run_if(|d: Res<Driver>| d.remaining > 0),
     )
     .add_systems(
         Update,
@@ -209,6 +209,7 @@ struct View<'w, 's> {
     field_layers: Query<'w, 's, (&'static shift::FieldLayer, &'static Node)>,
     site: Option<Res<'w, site::Site>>,
     saves: Option<Res<'w, shift::saves::Report>>,
+    title: Option<Res<'w, crate::launch::Presentation>>,
     valley: Option<Res<'w, valley::Valley>>,
     player: Res<'w, Player>,
     session: Res<'w, Session>,
@@ -360,6 +361,7 @@ fn request(
         "field": view.field.as_deref().map(|field| field.report(&view.field_layers)),
         "site": view.site.as_deref().zip(view.field.as_deref()).map(|(site,field)|field.site_report(site)),
         "saves": view.saves.as_deref(),
+        "title": view.title.as_deref().filter(|menu| menu.visible),
         "copper": copper,
         "hidden": !window.visible && window.cursor_options.grab_mode == CursorGrabMode::None,
         "low": view.graphics.low(),
