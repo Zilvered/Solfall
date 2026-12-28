@@ -78,8 +78,61 @@ impl Layout {
             capacity,
             radius,
             height,
+            deep: false,
         });
     }
+
+    /// Generation 2 reuses the full original scatter before changing any ore.
+    /// The second set of hand seams north of the terrace remains accessible.
+    pub fn split_deposits(&mut self) {
+        for node in &mut self.nodes {
+            // Beyond the guaranteed starting sites, keep thick veins on
+            // level drill pads as industrial deposits throughout the valley.
+            if node.kind.drillable() && node.height >= 1.42 && industrial_site(node.position) {
+                node.deep = true;
+                node.radius *= 1.27;
+                node.height += 0.58;
+                continue;
+            }
+            node.capacity = match node.kind {
+                Copper | Coal => 160,
+                Iron => 128,
+                Tin => 64,
+                _ => continue,
+            };
+            node.radius *= 0.67;
+            node.height = 0.86 + node.height * 0.12;
+        }
+        // Append IDs only. These snapped sites lie on level ground north
+        // of the west mill, outside its floor plan and the starter routes.
+        for (kind, x, z, height) in [
+            (Copper, -42., -14., 2.35),
+            (Iron, -54., -18., 2.2),
+            (Tin, -50., -26., 2.25),
+            (Coal, -36., -22., 1.95),
+        ] {
+            self.add(Some(kind), x, z, height);
+            let node = self.nodes.last_mut().expect("new deposit");
+            node.radius *= 1.27;
+            node.deep = true;
+        }
+    }
+}
+
+fn industrial_site(position: Vec3) -> bool {
+    let p = position.xz();
+    let tile = (p * 0.5).round() * 2.;
+    if p.length_squared() < 90. * 90. || p.distance_squared(tile) > 0.72 * 0.72 {
+        return false;
+    }
+    let level = super::height(tile.x, tile.y);
+    // The LV drill sits on a two-metre bay, with no foundation underneath.
+    [-1., 0., 1.].into_iter().all(|x| {
+        [-1., 0., 1.].into_iter().all(|z| {
+            let y = super::height(tile.x + x, tile.y + z);
+            y > super::WATER_Y && (y - level).abs() < 0.17
+        })
+    })
 }
 
 pub(super) fn generate(layout: u8) -> Layout {

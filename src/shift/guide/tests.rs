@@ -11,6 +11,7 @@ fn opening() -> App {
         .insert_resource(Player::in_valley())
         .insert_resource(Valley::new(0))
         .insert_resource(Report {
+            machine_tour: false,
             slot: 1,
             layout: 0,
             busy: false,
@@ -30,9 +31,12 @@ fn opening() -> App {
 fn following_can_stop_without_a_waypoint_and_does_not_survive_a_reload() {
     let mut app = opening();
     let mut field = app.world_mut().resource_mut::<Field>();
-    for (item, n) in [(Item::Wood, 2), (Item::Stone, 3), (Item::Fiber, 1)] {
-        field.works.factory.inventory.add(item, n);
+    let f = &mut field.works.factory;
+    for (item, n) in [(Item::Wood, 6), (Item::Stone, 3), (Item::Fiber, 1)] {
+        f.inventory.add(item, n);
     }
+    f.place(StationKind::Workbench, solfall_sim::Tile::default())
+        .unwrap();
     app.world_mut()
         .resource_mut::<Guide>()
         .choose(Choice::Follow);
@@ -48,9 +52,45 @@ fn following_can_stop_without_a_waypoint_and_does_not_survive_a_reload() {
 }
 
 #[test]
+fn disabling_tutorial_clears_steps_but_manual_navigation_is_independent() {
+    let mut app = opening();
+    app.world_mut()
+        .resource_mut::<Guide>()
+        .choose(Choice::Track);
+    app.update();
+    let mut guide = app.world_mut().resource_mut::<Guide>();
+    assert!(guide.show_compass);
+    guide.choose(Choice::Follow);
+    app.update();
+    let guide = app.world().resource::<Guide>();
+    assert!(guide.instruction().unwrap().action.contains("wood"));
+    assert!(!guide.show_compass && guide.pin.is_none() && guide.route.is_none());
+    app.world_mut().resource_mut::<Session>().tutorial = false;
+    app.update();
+    let mut guide = app.world_mut().resource_mut::<Guide>();
+    assert!(guide.instruction().is_none() && guide.following.is_none());
+    guide.open = true;
+    guide.opening = true;
+    app.update();
+    let mut guide = app.world_mut().resource_mut::<Guide>();
+    guide.choose(Choice::Follow);
+    assert!(guide.open && guide.following.is_none());
+    guide.choose(Choice::Track);
+    app.update();
+    assert!(app.world().resource::<Guide>().show_compass);
+    app.world_mut().resource_mut::<Session>().tutorial = true;
+    app.update();
+    let guide = app.world().resource::<Guide>();
+    assert!(guide.show_compass && guide.following.is_none());
+}
+
+#[test]
 fn selection_survives_a_live_update_and_tracks_the_chosen_source() {
     let mut app = opening();
     let mut guide = app.world_mut().resource_mut::<Guide>();
+    assert_eq!(guide.entries[guide.selected].title, "Workbench");
+    guide.choose(Choice::Select(1));
+    assert_eq!(guide.entries[guide.selected].title, "Stone pick");
     assert_eq!(guide.destination(), Some(Destination::Resource(Item::Wood)));
     guide.choose(Choice::Next);
     app.update();

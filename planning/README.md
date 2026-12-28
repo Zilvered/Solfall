@@ -1,10 +1,14 @@
 # Project status
 
-**Phase** — First Shift 0.0.2a opens in the valley with playable gathering, [station panels](../README.md#station-panel) and local saves. Local binaries stay out of Git.
+**Phase** — First Shift 0.0.2a opens on a [title screen](../README.md#run-the-game) with new shifts, recent saves, [backup recovery](../README.md#saving-a-shift) and graphics settings. The valley has playable gathering, [station panels](../README.md#station-panel), [movement controls](../README.md#run-the-game) and [manual saving from the pause menu](../README.md#saving-a-shift). Local binaries stay out of Git.
+
+**Private First Plate demo.** The [Windows package](../README.md#first-plate-demo) uses a separate profile and stops progression at the electric plate. Players can keep building after the trial. The [replays](../tools/mcp/README.md#first-plate-demo) cover the four studies, a stalled press, recovery and continued play. A clean install on another PC, fresh player sessions and distribution through Steam still need verification against the [weekly release plan](early-access.md#weekly-release-plan).
+
+**Friends playtest.** The optional [Machine tour](../README.md#machine-tour-for-friends) has 43 stations covering all 21 types, including working steam machines, split conveyors and two drill lines. [Test the tour](../tools/mcp/README.md#machine-tour) independently from a new First Plate shift. Keep cold-start feedback distinct from feedback after seeing the examples.
 
 ## Powered Lines tester pilot
 
-The [offline Windows benchmark](../README.md#powered-lines-benchmark-pilot) and First Shift share the reviewed NanoLize factory simulation. Build `utility-routing-1` uses the integrated Low graphics profile with VSync off. Keep its reports separate from the [original pilot](https://github.com/Zilvered/Solfall/releases/tag/benchmark-v1). Route powered-v1 uses seed 0. Each line has five processors, three warmed boilers, two turbines, one crate, five belts, three steam links and two power cables. Testing uses preloaded materials, direct placement and a 110-tick head start. Expected measured production for 50, 250, 1,000 and 5,000 processors is 30, 250, 1,000 and 3,000 coils respectively.
+The [offline Windows benchmark](../README.md#powered-lines-benchmark-pilot) and First Shift share the reviewed NanoLize factory simulation. Build `ports-2` uses the integrated Low graphics profile with VSync off. Route `powered-v2` keeps seed 0 and the original section counts, with straight utility lanes clear of neighboring machines on a level deck above the terrain. Keep these results separate from `ports-1`, `clearance-1` and `powered-v1` reports. Each line has five processors, three warmed boilers, two turbines, one crate, five belts, three steam links and two power cables. Testing uses preloaded materials, direct placement and a 110-tick head start. Expected measured production for 50, 250, 1,000 and 5,000 processors is 30, 250, 1,000 and 3,000 coils respectively.
 
 Phase 0 compared the full rewrite and the simulation-only hybrid against d31038e. In four local pairs with 5,000 powered processors, the hybrid took 21.55 ms per step versus 21.20 ms for the original. Production and end states matched. The earlier speedup on simpler smelters did not carry over. The original whole-game rewrite and the experimental conveyor-only change stay separate from the playable game.
 
@@ -24,9 +28,37 @@ Our primary performance goal is a playable late-game factory with thousands of a
 
 Apply [decision 020](decisions.md) from the first workshop onward. For each milestone, play the same factory on both [hardware targets](../design/09-technology.md#low-end-pc-support). Check responsiveness, UI readability and production while walking the line. Record regressions and any untested hardware on the milestone test card. Include the [two-line factory and stress test](early-access.md#release-gates-and-cut-order) in release planning.
 
+The [50-furnace replay](../tools/mcp/README.md#fifty-powered-furnaces) loads a supplied workshop with independent water, steam, power and output belts. The two simulated hours check production and save integrity. The real-time session and hardware targets still need separate testing.
+
 ## UI and inventory overhaul
 
-The [field pack](../README.md#field-pack) now has counted stacks, real hotbar and offhand slots, tool wear, a searchable catalog and favorites. [Pack checks](../tools/mcp/README.md#field-pack) cover keyboard and pointer transfers within the pack. The [crusher, wiremill and LV bender](../README.md#crusher-wiremill-and-lv-bender) share that grid with their live controls. [Crusher checks](../tools/mcp/README.md#crusher-controls) cover blocked output and steam loss. [Wiremill and bender checks](../tools/mcp/README.md#wiremill-and-bender-controls) cover recipe selection, power use, transfers and pausing across tabs.
+### Workshop playtest changes
+
+**Ready for an owner playtest.** [Decisions 028–030](decisions.md) apply to the whole pass. Have someone who skipped the tutorial play from an empty pack. They should be able to predict what a click will do, recover from a mistake and explain where their items went. The engineering challenge is designing the factory and keeping it supplied.
+
+| # | Change | Playtest check |
+| --- | --- | --- |
+| 1 | Machine recipes | Open the recipe name at the top, see every applicable recipe and select one directly. Explain research requirements and protect work already underway. |
+| 2 | Build shortcuts | Drag a card from B straight onto a highlighted hotbar slot. Cancel outside the bar without spending or assigning. Keep Shift plus number. |
+| 3 | Workbench | Show the bench recipes first in a scrollable grid with icons, search, craftable filter, ingredients and output. No Next button. Click Craft for one batch. Shift-click Craft for up to one stack of output, limited by unlocked supplies and complete batches. |
+| 4 | Inventory drag | Drag a stack from the first row across occupied slots to the hotbar. Only the destination changes. Preserve deliberate stack distribution, splitting and cancellation. Hover over an item in the pack, hotbar, machine, crafting or build menu to see its name. Keep labels visible near screen edges. In storage show the container above the backpack, support dragging, splitting and Shift-click transfers both ways and hide machine controls. |
+| 5 | Quiet objectives | Remove stock-ready announcements from the HUD and tutorial. Keep quantities in the machine panel and guide players toward the next production goal. |
+| 6 | Replaceable shortcuts | Drop an iron pick on a hearth shortcut. The pick takes its place with its wear intact. Make clearing visible and protect explicitly locked items. |
+| 7 | Components | Graduate from a basic bench to mechanical and engineering benches. Make casings, gears, valves, pistons and electrical parts. Inspect each missing component in B, place a whole machine, recover its parts on dismantle and automate components later. |
+| 8 | Background simulation | Save a pause-on-focus-loss option. Check both modes with a running machine and with a panel open. Restore movement and mouse control after Alt-Tab. Preserve manual pause, release held inputs and limit background rendering. |
+| 9 | Sound | Hear fire at a working furnace, distinct impacts on wood, stone, iron, coal and soil, and silence on a missed punch. Check repeated contacts and distance falloff. |
+| 10 | Construction reach | Aim farther from the nearest face for previews, placement, rotation, movement, removal and connections. Keep ordinary interaction and gathering within arm's reach. |
+| 11 | Manual collection | Open the machine and Shift-click or drag its output into the pack. Right-click takes one. Remove Z and bulk collection buttons. Test stale output, occupied slots, cancellation and a split copper pair. |
+| 12 | Logistics | Start a directed belt from B or a shortcut. Preview arrows, snap ports, chain sections through turns and slopes, leave a partial line, reconnect, save and recover it. Check cargo at the physical ports and clearance against machines, terrain and other lines. Snap water pipes, steam pipes and power cables to matching input and output sockets. Check rotated machines, occupied ports, diagonal runs and save recovery. |
+| 13 | LV milestone | Keep primitive and steam item handling manual. Connect a ported industrial container and a powered LV furnace. Check a drill line, automated component production and the six-coil order. |
+
+**December 28 checks.** Hidden Low replays reached the first steam batch on all three layouts. Two used builds without private gathering. The longer [First Shift replay](../tools/mcp/README.md#first-shift-progression) used private gathering and player-made checkpoints. It reached a powered plate, finished the studies, delivered ore from both drills, reloaded at five coils and recorded the sixth exactly once. A separate stocked fixture exercised LV smelting and assembly. Interrupted saves, an older workshop, protected stacks and both focus settings passed. The [benchmark](../README.md#powered-lines-benchmark-pilot) ran its fixed reference load of 5,000 active machines for 600 measured ticks.
+
+**Still to verify.** Check real window switching, repeated tool impacts and furnace sound in the audible build. Have a new player try the controls without hints. Measure low-end performance on the target PC before quoting a frame rate.
+
+[Decision 027](decisions.md) separates the [field pack](../README.md#field-pack), [crafting](../README.md#crafting) and [build menu](../README.md#first-workshop). Saved building shortcuts share the hotbar with real stacks. The [station panel](../README.md#station-panel) shows the pack, recipe picker, progress and input and output slots for production machines. Storage opens a separate grid above the pack. Right-clicking a bench opens the scrollable crafting grid.
+
+The [field pack](../README.md#field-pack) has counted stacks, real hotbar and offhand slots, tool wear, a searchable catalog and favorites. [Pack checks](../tools/mcp/README.md#field-pack) cover keyboard and pointer transfers within the pack. The [crusher, wiremill and LV bender](../README.md#crusher-wiremill-and-lv-bender) share that grid with their live controls. [Crusher checks](../tools/mcp/README.md#crusher-controls) cover blocked output and steam loss. [Wiremill and bender checks](../tools/mcp/README.md#wiremill-and-bender-controls) cover recipe selection, power use, transfers and pausing across tabs.
 
 The [Advanced Graphics](../design/09-technology.md#advanced-graphics) menu supports individual settings, a 15-second preview and restoring choices after restart. Before handing off to the public factory benchmark, compare runs with one setting changed and complete the [benchmark readiness checks](../design/09-technology.md#graphics-checks-before-the-public-benchmark) on both target PCs.
 
@@ -42,23 +74,43 @@ Keep the field pack's colors, icons and industrial panels. Give the player direc
 
 ## Immediate milestone
 
-The optional [field guide](../README.md#field-guide) follows live supplies and nearby resources from the first hand tool through steam crushing. Its Industry chapter unlocks after double copper and tracks research, the first electric plate, factory checks and accepted coil deliveries. A tracked destination adds a heading and distance to the valley HUD.
+The [workshop tutorial](../README.md#field-guide) follows live supplies from the first tool through steam crushing. Taking one finished item or an entire output stack retires the collection lesson in that save. Later stock counts stay in the station. Follow steps moves on without a ready-stock prompt. Players can turn off its prompts in the pause menu. Only a destination chosen with **Track** adds a compass. The field guide's Industry chapter unlocks after double copper and tracks research, the first electric plate, factory checks and accepted coil deliveries.
+
+In the full game, the [research bench](../README.md#station-panel) shows all seven studies, their prerequisites and sample counts. The guide checks water, unlocked fuel and the steel still available for the LV bender. Aiming at a powered machine highlights its supply route. The [machine checks](../tools/mcp/README.md#first-production-and-saves) cover interrupted production and recovery.
 
 [The Workshop Yard](prototype-0.0.1.md) remains the movement and rendering test scene. The [river valley](../README.md#run-the-game) has three resource layouts, an empty starting pack, hand tools and a working [first workshop](../README.md#first-workshop). Use [local saves](../README.md#saving-a-shift) to continue. [Workshop construction](../README.md#build-a-workshop) includes walkable decks, stairs, doors and support checks. Live tests cover dismantling, refunds and restoring a raised machine beside a stair.
 
-The [First Shift replay](../tools/mcp/README.md#first-shift-progression) now runs from an empty pack through the first solar reading on layout 0. One drill moves between copper and iron. A wiremill and a plate crate feed the assembler by belt. The game restarts at five deliveries, accepts the sixth coil and restores the completed order for a second reading.
+The [First Shift replay](../tools/mcp/README.md#first-shift-progression) starts empty on layout 0. Move a drill between copper and iron, belt ore to an LV furnace and supply the assembler from industrial storage. Restart at five deliveries, accept the sixth coil and restore the completed order for a second reading. A [separate replay](../tools/mcp/README.md#two-automated-production-lines) checks the [fully automated route](early-access.md#final-order--the-first-shift) on Valley 1. Both drills feed the line through real ports. The shared boiler serves two turbines in turn. The companion installation tests cover all three valleys with a shared boiler and with two independent boilers. Each layout accounts for ore on the belts, inside machines and delivered to the bench at five and six coils. Repeat these routes with players before release.
+
+Try facing the first boiler the wrong way. Use [Move](../README.md#first-workshop) to turn it before connecting the steam pipe. Try a blocked destination with a working hearth, then move it while paused and confirm that the batch resumes where it left off. Drill claims and connected lines must stay intact.
 
 ### Phase 1 playtest
 
+Before sending a playtest to other people, build without `playtest-tools` or `dev-mcp`. Repeat the [crafting and placement checks](../tools/mcp/README.md#field-pack) with normal gathering. Check that binding a building over a worn tool preserves the tool, that a locked slot refuses the change and that reloading restores both hotbar choices and completed lessons. Make a first ingot using the machine panel without world transfer keys.
+
+Try the [workshop batch](../README.md#first-workshop) with 13 copper ore, 4 tin ore, 3 iron ore and 6 coal. Reserve one wood and two stone after the basic bench and hearths for the mechanical bench. Run two hearths together, retrofit one and check that the other can smelt the crushed pair. Compare the displayed cost with the actual transfer after locking a stack or pausing a machine.
+
+Try reserving your last wood with **L** in the [field pack](../README.md#field-pack). Check the pick and workbench bills, try paying with a different stack and verify the reserved stack stays put. Try a full hotbar and a locked pick. Check that the guidance tells you how to recover. Right-click to take one ingot from a finished batch. Verify the remaining count on the output slot and check that the HUD stays quiet. Keep one ore for crushing.
+
 The [opening route](../README.md#field-guide) now follows missing materials, tool selection, placement and ingot collection. Test the first 30 minutes with a new player. Can they recover from spending the last wood, using the wrong tool, choosing the wrong recipe or pausing the hearth? Check whether they can explain how one ore becomes two ingots after crushing. Keep time to first copper and points of confusion separate from scripted replay results.
 
+The [double copper check](../tools/mcp/README.md#crusher-controls) covers a split pair, a dropped piece under another pile, reloading and resuming a paused hearth. In a playtest, check whether the player understands that the first ingot still counts after they spend it.
+
 ## Primitive Industry opening
+
+[Surface seams and deep deposits](../README.md#surface-seams-and-deep-deposits) split the first mining trip from later extraction. In a new valley, try a pick on both sizes of deposit, empty a small seam and find another one. Compare raw and crushed tin, iron and copper. Check that only a matching copper pair advances the opening trial. Use the full game for a powered drill and belt delivery from a large deposit.
+
+Inspect both ends of each [connection](../README.md#first-workshop) while a machine runs. The roller deck should meet a real opening. Follow steam and water into the plumbing and a power lead to a fixed box. Rotate the receiving machine and repeat. Check [Audio](../README.md#audio) from the title and pause screens, then restart to verify the saved levels.
+
+Test the [four-wood opening](../README.md#run-the-game) from an empty pack. Follow the HUD without opening J. Build the Workbench, craft a pick, smelt the first ingots, then build the Mechanical bench for steam parts. Check that the prompt changes when a part is made, a tool breaks or a machine loses its supply. Verify that the [crafting grid](../README.md#crafting) and field guide use the same station names. Wear values are doubled for gathering tools with existing damage preserved proportionally.
+
+The [workshop vent check](../tools/mcp/README.md#workshop-vents) covers a low ceiling, a crusher exhaust behind a railing and a reload during a stalled batch. In a playtest, check whether the amber preview and station message help the player find the obstruction, clear it and finish the batch.
 
 [Decision 022](decisions.md) applies from the first gathering trip. The player starts empty, makes tools and builds a workshop without personal upkeep. Water still feeds the boiler. See [controls and older saves](../README.md#saving-a-shift).
 
 - [x] Remove eating, hunger penalties and food items from play. Keep tool wear and finite seams.
 - [x] Preserve resource IDs, placements, existing industrial progress and other bindings. Retire old harvest patches and food stacks during load with a notice. Check the [legacy workshop](../tools/mcp/README.md#legacy-workshop) on a private copy.
-- [x] Test all three layouts from an empty pack, with 64 ore per fresh pick batch. Load a zero-hunger save, sprint and build a hearth on a retired patch. Power a bender, collect one steel plate and restore the machine from a save.
+- [x] Test all three layouts from an empty pack, with private batch gathering enabled. Load a zero-hunger save, sprint and build a hearth on a retired patch. Power a bender, collect one steel plate and restore the machine from a save.
 - [ ] Verify the same rules and HUD in the public benchmark when it is available.
 
 ## Next milestone after the UI and inventory overhaul

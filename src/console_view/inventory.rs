@@ -38,7 +38,7 @@ pub(super) fn page(f: &Factory, id: Id) -> Result<Page, String> {
                 0
             }
             Action::Inventory(Command::Insert { .. }) if button.disabled.is_none() => 1,
-            Action::Inventory(Command::CollectAll(_)) => 2,
+            Action::Inventory(Command::TakeOutput { .. }) => 2,
             Action::Inventory(Command::ReturnInputs { .. }) => 3,
             _ => 4,
         }
@@ -49,7 +49,7 @@ pub(super) fn page(f: &Factory, id: Id) -> Result<Page, String> {
         stats: [
             Stat::new("Pack stacks", f.inventory.iter().count().to_string()),
             Stat::new("Loadable stacks", insertable.to_string()),
-            Stat::new("Ready to collect", ready.to_string()),
+            Stat::new("Output", ready.to_string()),
         ],
     })
 }
@@ -129,16 +129,16 @@ mod tests {
             .rows
             .iter()
             .find(|r| {
-                r.buttons
-                    .first()
-                    .is_some_and(|b| matches!(b.action, Action::Inventory(Command::CollectAll(_))))
+                r.buttons.first().is_some_and(|b| {
+                    matches!(b.action, Action::Inventory(Command::TakeOutput { .. }))
+                })
             })
             .unwrap();
-        assert!(row.detail.contains("credit"));
+        assert!(row.hint.as_deref().unwrap().contains("credit"));
         let collect = row.buttons[0].action;
         assert!(QuickTransfer::default().visit(collect).is_none());
         apply(&mut f, collect).unwrap();
-        assert_eq!(f.inventory.get(Coil), 6);
-        assert_eq!(page(&f, id).unwrap().stats[2].value, "0");
+        assert_eq!(f.inventory.get(Coil), 1);
+        assert_eq!(page(&f, id).unwrap().stats[2].value, "5");
     }
 }

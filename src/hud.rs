@@ -10,6 +10,7 @@ use bevy::{
         render_resource::{Extent3d, TextureDimension, TextureFormat},
     },
 };
+use solfall::preferences::{Action as Binding, Movement, key_label};
 
 pub(crate) const fn rgb(hex: u32) -> Color {
     Color::srgb_u8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
@@ -32,7 +33,12 @@ pub enum Layer {
 pub enum Readout {
     Fov,
     Sensitivity,
+    Directions,
+    Sprint,
+    Jump,
     Footsteps,
+    Tutorial,
+    FocusPause,
     Telemetry,
 }
 
@@ -41,6 +47,10 @@ pub enum Action {
     Play,
     Restart,
     Quit,
+    Controls,
+    Audio,
+    Tutorial,
+    FocusPause,
     Fov(f32),
     Sensitivity(f32),
 }
@@ -131,7 +141,7 @@ pub(crate) fn centered(x: f32, y: f32, w: f32, h: f32) -> Node {
 }
 
 // A few tiny startup textures keep the icon edges smooth without a custom shader.
-fn texture(
+pub(crate) fn texture(
     images: &mut Option<ResMut<Assets<Image>>>,
     width: u32,
     height: u32,
@@ -246,13 +256,21 @@ fn menu(
     f: &Fonts,
     images: &mut Option<ResMut<Assets<Image>>>,
     site: &'static str,
+    can_save: bool,
 ) {
     panel.spawn((at(0., 0., 584., 3.), BackgroundColor(rgb(0xecac5b))));
     panel.spawn((
         at(38., 45., 53., 53.),
         Icon::Sun.image(images, rgb(0xf6b966)),
     ));
-    f.heading(panel, "SOLFALL", at(108., 45., 197., 53.), 39., IVORY);
+    let name = crate::brand::NAME.to_uppercase();
+    f.heading(
+        panel,
+        &name,
+        at(108., 45., 327., 53.),
+        crate::brand::size(&name, 327., 39.),
+        IVORY,
+    );
     for x in [453., 461.] {
         panel.spawn((at(x, 63., 4., 16.), BackgroundColor(rgb(0xf5bf7c))));
     }
@@ -288,7 +306,13 @@ fn menu(
         });
     for (x, width, action, icon, title) in [
         (38., 305., Action::Restart, Icon::Reset, "Reset position"),
-        (355., 191., Action::Quit, Icon::Exit, "Quit"),
+        (
+            355.,
+            191.,
+            Action::Quit,
+            Icon::Exit,
+            if can_save { "Save / quit" } else { "Quit" },
+        ),
     ] {
         let node = Node {
             border: UiRect::all(Px(1.)),
@@ -297,13 +321,36 @@ fn menu(
         panel
             .spawn((action.button(node), BorderColor(rgb(0x3e5458))))
             .with_children(|button| {
-                button.spawn((at(22., 19., 24., 24.), icon.image(images, PALE)));
+                if can_save && matches!(action, Action::Quit) {
+                    button
+                        .spawn(centered(12., 0., 36., 61.))
+                        .with_child(f.label("F6", 18., true, GOLD));
+                } else {
+                    button.spawn((at(22., 19., 24., 24.), icon.image(images, PALE)));
+                }
                 button
                     .spawn(at(61., 0., width - 66., 61.))
                     .with_child(f.label(title, 21., true, rgb(0xe4ecea)));
             });
     }
-    crate::graphics::menu::shortcut(panel, f);
+    crate::graphics::menu::shortcut(panel, f, can_save);
+    if can_save {
+        for (x, action, title, key) in [
+            (212., Action::Audio, "Audio", "A"),
+            (386., Action::Controls, "Controls", "F2"),
+        ] {
+            panel
+                .spawn(action.button(at(x, 330., 160., 52.)))
+                .with_children(|button| {
+                    button
+                        .spawn(at(16., 0., 98., 52.))
+                        .with_child(f.label(title, 21., true, IVORY));
+                    button
+                        .spawn(centered(114., 0., 34., 52.))
+                        .with_child(f.label(key, 18., true, PALE));
+                });
+        }
+    }
     for (name, width, y) in [("CAMERA", 77., 408.), ("CONTROLS", 98., 561.)] {
         f.heading(
             panel,
@@ -372,13 +419,13 @@ fn menu(
     panel
         .spawn(centered(461., 686., 85., 40.))
         .with_child((Readout::Footsteps, f.label("", 21., true, GOLD)));
-    for (x, y, width, key, action) in [
-        (38., 594., 69., "WASD", "Move"),
-        (207., 594., 57., "Shift", "Sprint"),
-        (377., 594., 65., "Space", "Jump"),
-        (38., 642., 36., "R", "Reset"),
-        (207., 642., 43., "Esc", "Pause"),
-        (377., 642., 38., "F3", "Stats"),
+    for (x, y, width, key, action, binding) in [
+        (38., 594., 78., "", "Move", Some(Readout::Directions)),
+        (207., 594., 65., "", "Sprint", Some(Readout::Sprint)),
+        (377., 594., 65., "", "Jump", Some(Readout::Jump)),
+        (38., 642., 36., "R", "Reset", None),
+        (207., 642., 43., "Esc", "Pause", None),
+        (377., 642., 38., "F3", "Stats", None),
     ] {
         let keycap = Node {
             border: UiRect::all(Px(2.)),
@@ -390,7 +437,12 @@ fn menu(
                 BorderColor(rgb(0x647578)),
                 BorderRadius::all(Px(5.)),
             ))
-            .with_child(f.label(key, 16.5, true, IVORY));
+            .with_children(|cap| {
+                let mut text = cap.spawn(f.label(key, 16.5, true, IVORY));
+                if let Some(field) = binding {
+                    text.insert(field);
+                }
+            });
         panel
             .spawn(at(x + width + 10., y, 165., 32.))
             .with_child(f.label(action, 18.5, false, rgb(0xd1dddd)));
@@ -450,7 +502,10 @@ pub fn setup(
         ))
         .with_children(|debug| {
             debug.spawn(f.label(
-                &format!("SOLFALL    /    {VERSION}     F3"),
+                &format!(
+                    "{}    /    {VERSION}     F3",
+                    crate::brand::NAME.to_uppercase()
+                ),
                 18.,
                 true,
                 GOLD,
@@ -530,7 +585,33 @@ pub fn setup(
                 } else {
                     "Workshop Yard"
                 };
-                menu(panel, &f, &mut images, site);
+                menu(panel, &f, &mut images, site, valley.is_some());
+                for (x, action, readout, title) in [
+                    (
+                        38.,
+                        Action::FocusPause,
+                        Readout::FocusPause,
+                        "Pause on Alt-Tab",
+                    ),
+                    (
+                        298.,
+                        Action::Tutorial,
+                        Readout::Tutorial,
+                        "Workshop tutorial",
+                    ),
+                ] {
+                    if matches!(action, Action::Tutorial) && valley.is_none() {
+                        continue;
+                    }
+                    panel
+                        .spawn(action.button(at(x, 733., 248., 39.)))
+                        .with_children(|row| {
+                            row.spawn(at(10., 0., 187., 39.))
+                                .with_child(f.label(title, 19., false, IVORY));
+                            row.spawn(centered(192., 0., 54., 39.))
+                                .with_child((readout, f.label("", 19., true, GOLD)));
+                        });
+                }
             });
         });
     commands.insert_resource(f);
@@ -542,48 +623,74 @@ pub struct FootstepSlider;
 #[derive(Component)]
 pub struct FootstepFill;
 
-pub fn load_footsteps(panel: Res<crate::graphics::Panel>, mut session: ResMut<Session>) {
+pub fn load_pause_settings(panel: Res<crate::graphics::Panel>, mut session: ResMut<Session>) {
     if let Some(path) = &panel.root
-        && let Ok(level) = solfall::preferences::video::footsteps(path)
+        && let Ok(settings) = solfall::preferences::video::pause_settings(path)
     {
-        session.footsteps = level;
+        session.mix = (&settings).into();
+        session.movement = Movement::from_settings(&settings);
+        session.tutorial = settings.tutorial;
+        session.pause_on_focus_loss = settings.pause_on_focus_loss;
     }
 }
 
 pub fn buttons(
-    panel: Option<Res<crate::graphics::Panel>>,
-    mut session: ResMut<Session>,
-    mut controls: Query<(&Interaction, &Action, &mut BackgroundColor), Changed<Interaction>>,
+    (panel, saves): (
+        Option<Res<crate::graphics::Panel>>,
+        Option<Res<crate::shift::saves::Report>>,
+    ),
+    (window, mut focus, mut session): (Single<&Window>, crate::InputFocus, ResMut<Session>),
+    mut controls: Query<(&mut Interaction, &Action, &mut BackgroundColor), Without<FootstepSlider>>,
     mut exit: EventWriter<AppExit>,
-    slider: Query<(&Interaction, &bevy::ui::RelativeCursorPosition), With<FootstepSlider>>,
+    mut slider: Query<(&mut Interaction, &bevy::ui::RelativeCursorPosition), With<FootstepSlider>>,
     mut fill: Query<&mut Node, With<FootstepFill>>,
     mut dirty: Local<bool>,
 ) {
+    if focus.background(&window) {
+        // A release outside the game might never reach Bevy. Cancel the drag
+        // and allow the first fresh click on the same control after refocus.
+        if let Ok((mut state, _)) = slider.single_mut() {
+            state.set_if_neq(Interaction::None);
+        }
+        for (mut state, action, mut color) in &mut controls {
+            if state.set_if_neq(Interaction::None) {
+                color.0 = action.color(Interaction::None);
+            }
+        }
+        return;
+    }
+    if session.title || session.save_menu || session.controls_menu || session.audio_menu.is_some() {
+        return;
+    }
     if session.paused
         && panel.as_ref().is_none_or(|p| !p.open)
         && let Ok((Interaction::Pressed, pos)) = slider.single()
         && let Some(xy) = pos.normalized
     {
         let level = ((xy.x * 1.06 - 0.03).clamp(0., 1.) * 100.).round() / 100.;
-        if level != session.footsteps {
-            session.footsteps = level;
+        if level != session.mix.footstep_volume {
+            session.mix.footstep_volume = level;
             *dirty = true;
         }
     } else if std::mem::take(&mut *dirty)
         && let Some(path) = panel.as_ref().and_then(|p| p.root.as_ref())
-        && let Err(error) = solfall::preferences::video::save_footsteps(path, session.footsteps)
+        && let Err(error) =
+            solfall::preferences::video::save_footsteps(path, session.mix.footstep_volume)
     {
         warn!("Could not save footstep volume: {error}");
     }
     if session.paused
         && let Ok(mut bar) = fill.single_mut()
     {
-        let width = Percent(session.footsteps * 100.);
+        let width = Percent(session.mix.footstep_volume * 100.);
         if bar.width != width {
             bar.width = width;
         }
     }
     for (interaction, action, mut background) in &mut controls {
+        if !interaction.is_changed() {
+            continue;
+        }
         background.0 = action.color(*interaction);
         if !session.paused
             || panel.as_ref().is_some_and(|p| p.open)
@@ -597,8 +704,31 @@ pub fn buttons(
                 session.reset = true;
                 session.paused = false;
             }
+            Action::Controls => session.controls_menu = true,
+            Action::Audio => session.open_audio(),
+            Action::Quit if saves.is_some() => session.save_menu = true,
             Action::Quit => {
                 exit.write(AppExit::Success);
+            }
+            Action::FocusPause => {
+                session.pause_on_focus_loss = !session.pause_on_focus_loss;
+                if let Some(path) = panel.as_ref().and_then(|p| p.root.as_ref())
+                    && let Err(error) = solfall::preferences::video::save_focus_pause(
+                        path,
+                        session.pause_on_focus_loss,
+                    )
+                {
+                    warn!("Could not save focus preference: {error}");
+                }
+            }
+            Action::Tutorial => {
+                session.tutorial = !session.tutorial;
+                if let Some(path) = panel.as_ref().and_then(|p| p.root.as_ref())
+                    && let Err(error) =
+                        solfall::preferences::video::save_tutorial(path, session.tutorial)
+                {
+                    warn!("Could not save tutorial preference: {error}");
+                }
             }
             Action::Fov(step) => session.fov = (session.fov + step).clamp(50., 95.),
             Action::Sensitivity(step) => {
@@ -610,8 +740,31 @@ pub fn buttons(
 
 #[derive(Default)]
 pub struct HudCache {
-    camera: Option<(f32, f32, f32)>,
+    controls: Option<(f32, f32, f32, bool, bool)>,
+    movement: Movement,
     next_sample: Option<f64>,
+}
+
+fn short_key(key: KeyCode) -> &'static str {
+    use KeyCode::*;
+    match key {
+        ArrowUp => "↑",
+        ArrowLeft => "←",
+        ArrowDown => "↓",
+        ArrowRight => "→",
+        ShiftRight => "R Shift",
+        _ => key_label(key),
+    }
+}
+
+fn directions(movement: &Movement) -> String {
+    use Binding::{Backward, Forward, Left, Right};
+    let labels = [Forward, Left, Backward, Right].map(|action| short_key(movement.key(action)));
+    if labels.iter().all(|label| label.chars().count() == 1) {
+        labels.concat()
+    } else {
+        "Custom".into()
+    }
 }
 
 // Bevy caches an atlas for each scaled font size. Limit resizes to eight scales.
@@ -645,7 +798,14 @@ pub fn refresh(
         let show = match layer {
             Layer::Aim => visible,
             Layer::Debug => debug,
-            Layer::Menu => session.paused && panel.as_ref().is_none_or(|p| !p.open),
+            Layer::Menu => {
+                !session.title
+                    && !session.save_menu
+                    && !session.controls_menu
+                    && session.audio_menu.is_none()
+                    && session.paused
+                    && panel.as_ref().is_none_or(|p| !p.open)
+            }
         };
         let display = if show { Display::Flex } else { Display::None };
         if node.display != display {
@@ -659,18 +819,36 @@ pub fn refresh(
     } else if sample {
         cache.next_sample = Some(now + 0.1);
     }
-    let camera = (session.fov, session.sensitivity, session.footsteps);
-    let changed = session.paused && cache.camera != Some(camera);
+    let controls = (
+        session.fov,
+        session.sensitivity,
+        session.mix.footstep_volume,
+        session.tutorial,
+        session.pause_on_focus_loss,
+    );
+    let changed =
+        session.paused && (cache.controls != Some(controls) || cache.movement != session.movement);
     if !sample && !changed {
         return;
     }
     if changed {
-        cache.camera = Some(camera);
+        cache.controls = Some(controls);
+        cache.movement = session.movement;
     }
     for (field, mut text) in &mut readouts {
         let value = match field {
-            Readout::Footsteps if changed && session.footsteps == 0. => "Muted".into(),
-            Readout::Footsteps if changed => format!("{:.0}%", session.footsteps * 100.),
+            Readout::Directions if changed => directions(&session.movement),
+            Readout::Sprint if changed => short_key(session.movement.key(Binding::Sprint)).into(),
+            Readout::Jump if changed => short_key(session.movement.key(Binding::Jump)).into(),
+            Readout::FocusPause if changed => if session.pause_on_focus_loss {
+                "On"
+            } else {
+                "Off"
+            }
+            .into(),
+            Readout::Tutorial if changed => if session.tutorial { "On" } else { "Off" }.into(),
+            Readout::Footsteps if changed && session.mix.footstep_volume == 0. => "Muted".into(),
+            Readout::Footsteps if changed => format!("{:.0}%", session.mix.footstep_volume * 100.),
             Readout::Fov if changed => format!("{:.0}°", session.fov),
             Readout::Sensitivity if changed => format!("{:.2}", session.sensitivity),
             Readout::Telemetry if sample => {

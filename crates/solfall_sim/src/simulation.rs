@@ -38,6 +38,18 @@ struct Load {
     total: u32,
 }
 
+impl Item {
+    /// Whole hearth operations paid for by one piece of fuel.
+    pub fn smelts(self) -> u32 {
+        match self {
+            Self::Coal => 8,
+            Self::Charcoal => 4,
+            Self::Wood => 2,
+            _ => 0,
+        }
+    }
+}
+
 impl Station {
     fn fuel_item(&self) -> Option<Item> {
         for i in actions::FUELS {
@@ -51,11 +63,7 @@ impl Station {
     fn consume(&mut self) -> Option<u32> {
         let i = self.fuel_item()?;
         assert!(self.input.take(i, 1));
-        Some(match i {
-            Item::Coal => 8,
-            Item::Charcoal => 4,
-            _ => 2,
-        })
+        Some(i.smelts())
     }
     fn burn(&mut self, units: u32) -> bool {
         if units > self.fuel {
@@ -126,7 +134,8 @@ impl Station {
                             return Some((
                                 NeedsInput,
                                 if verbose {
-                                    format!("Needs {n} {}", input.name())
+                                    let more = if n < count { " more" } else { "" };
+                                    format!("Needs {n}{more} {}", input.name())
                                 } else {
                                     String::new()
                                 },
@@ -375,6 +384,14 @@ impl Factory {
             show!(Removed, "Station removed")
         };
         if let Some(stop) = m.stop(&self.progress, verbose) {
+            if verbose
+                && m.kind == ResearchBench
+                && stop.0 == Ready
+                && self.is_demo()
+                && self.progress.researched(Study::ElectricalTheory)
+            {
+                return (Ready, "All demo studies complete".into());
+            }
             return stop;
         }
         let mut upstream = m;
@@ -411,7 +428,9 @@ impl Factory {
             upstream = &self.stations[&self.links[inlet].from];
         }
         match m.kind {
-            Workbench => show!(Ready, "Ready for hand crafting"),
+            Workbench | MechanicalBench | EngineeringBench => {
+                show!(Ready, "Ready for crafting")
+            }
             Boiler if m.running => show!(Running, "Supplying steam · {:.2} L", m.water_litres()),
             Boiler => show!(Ready, "Hot · standing by · {:.2} L", m.water_litres()),
             Turbine if m.running => show!(Running, "Supplying 32 LV/step"),
@@ -436,14 +455,14 @@ impl Factory {
                 }
                 show!(NeedsService, "Connect a boiler")
             }
-            Merger | Crate | Splitter => {
+            Merger | Crate | IndustrialCrate | Splitter | BeltPost => {
                 if m.running {
                     show!(Running, "Transferring")
                 }
                 if m.output.is_empty() {
                     show!(NeedsInput, "Empty")
                 }
-                if m.kind != Crate {
+                if !m.kind.storage() {
                     show!(OutputFull, "Waiting for space")
                 }
                 for (i, _) in m.output.iter() {

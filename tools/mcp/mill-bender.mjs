@@ -1,7 +1,7 @@
 // The plate replay leaves the player facing the bender. run() loads a private copy.
 import assert from 'node:assert/strict';
 import { controls } from './field-kit.mjs';
-import { face, machine, run } from './progress/kit.mjs';
+import { face, machine, run, shiftOutput } from './progress/kit.mjs';
 
 assert.equal(process.argv.length, 3, 'Usage: node tools/mcp/mill-bender.mjs <electric.sav>');
 await run(async function millBender(game) {
@@ -51,12 +51,11 @@ await run(async function millBender(game) {
     const y = small ? 0.419 + 0.070 * Math.floor(slot / 10) : 0.397 + 0.077 * Math.floor(slot / 10);
     await game.perform({ op: 'step', frames: 2, pointer: [x, y], left: true, keys: ['Shift'] });
     const rejected = await step(2);
-    assert.match(rejected.console.notice, /no inlet for Copper/);
+    assert.match(rejected.console.notice, /This recipe doesn't use Copper/);
     assert.deepEqual(rejected.field.items, stock);
     assert.deepEqual(machine(rejected, id), initial);
 
-    // Hovering a slot gives R and numbers to recipe lookup and hotbar swaps.
-    await game.perform({op:'step', frames:2, pointer:[0.98,0.98]});
+    // The pointer can stay over copper while R switches the wiremill job.
     if (kind === 'Steam wiremill') {
       assert.equal(initial.job, 'Draw tin');
       assert.equal(machine(await panel('R'), id).job, recipe);
@@ -90,7 +89,7 @@ await run(async function millBender(game) {
     assert.deepEqual(machine(done, id).output, { [output]: count });
     assert.equal(machine(done, id).produced, initial.produced + count);
     assert.deepEqual(done.field.items, spent);
-    const collected = await panel('Z');
+    const collected = await shiftOutput(game);
     assert.deepEqual(collected.field.items, { ...spent, [output]: (stock[output] ?? 0) + count });
     assert.deepEqual(machine(collected, id).output, {});
     const closed = await press('Escape');

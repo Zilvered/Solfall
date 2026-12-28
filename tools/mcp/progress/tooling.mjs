@@ -40,12 +40,14 @@ export async function tooling(game) {
   assert.equal(dismantled.field.items['Tin cable'], 6);
 
   await press('R');
-  await face(game, id('Workbench'));
+  await face(game, id('Engineering bench'));
   await craft(game, 'Plank', 1, 4);
   await craft(game, 'Belt section', 1, 8);
   await craft(game, 'Drill head');
   const ready = await press('Tab');
   assert.equal(ready.field.items['Steel plate'], 8);
+  assert.equal(ready.field.items.Firebrick, 8);
+  assert.equal(ready.field.items['LV hull'], 1);
   assert.ok(ready.field.items.Plank >= 4);
   assert.equal(ready.field.items.Copper, 12);
   assert.ok(ready.pack && ready.field.pack.slots.some(([, name]) => name === 'Drill head'));

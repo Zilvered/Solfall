@@ -6,7 +6,10 @@ use serde::{
 };
 use std::{fmt, io};
 
+mod movement;
 pub mod video;
+
+pub use movement::Movement;
 
 // One declaration keeps the menu order, input lookup and default keys aligned.
 macro_rules! actions {
@@ -122,6 +125,8 @@ pub struct Settings {
     pub fov: f32,
     pub sensitivity: f32,
     pub smooth: bool,
+    pub tutorial: bool,
+    pub pause_on_focus_loss: bool,
     pub toggle_sprint: bool,
     pub low_graphics: bool,
     pub vsync: bool,
@@ -133,6 +138,8 @@ pub struct Settings {
     pub ui_scale: f32,
     pub master_volume: f32,
     pub footstep_volume: f32,
+    pub gathering_volume: f32,
+    pub interaction_volume: f32,
     pub music_volume: f32,
     pub machinery_volume: f32,
     pub voice_volume: f32,
@@ -147,6 +154,8 @@ impl Default for Settings {
             fov: 70.,
             sensitivity: 0.12,
             smooth: true,
+            tutorial: true,
+            pause_on_focus_loss: true,
             toggle_sprint: false,
             low_graphics: false,
             vsync: true,
@@ -157,6 +166,8 @@ impl Default for Settings {
             ui_scale: 1.,
             master_volume: 0.5,
             footstep_volume: 0.2,
+            gathering_volume: 1.,
+            interaction_volume: 1.,
             music_volume: 0.,
             machinery_volume: 1.,
             voice_volume: 1.,
@@ -221,6 +232,8 @@ impl Settings {
         for (value, fallback) in [
             (&mut self.master_volume, defaults.master_volume),
             (&mut self.footstep_volume, defaults.footstep_volume),
+            (&mut self.gathering_volume, defaults.gathering_volume),
+            (&mut self.interaction_volume, defaults.interaction_volume),
             (&mut self.music_volume, defaults.music_volume),
             (&mut self.machinery_volume, defaults.machinery_volume),
             (&mut self.voice_volume, defaults.voice_volume),

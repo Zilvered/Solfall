@@ -86,6 +86,8 @@ pub(super) fn bench(a: &mut Assembly, kind: StationKind) {
         a.moving.push((Motion::Stroke(V::X * 0.50, 0.37), arm));
         gauge(a, V::new(0.248, 1.298, 0.018));
         gauge(a, V::new(0.613, 1.298, 0.018));
+    } else if kind == EngineeringBench {
+        super::industry::instruments(a);
     } else {
         y.slab(V::new(0., 1.317, -0.474), V::new(1.729, 0.689, 0.103), DEEP);
         for i in 0..6 {
@@ -104,6 +106,15 @@ pub(super) fn bench(a: &mut Assembly, kind: StationKind) {
                 if i % 2 == 0 { GRAIN } else { RED },
             );
         }
+        if kind == Workbench {
+            // A hand mallet and a square laid across the bare timber.
+            y.slab(V::new(0.26, 1., 0.14), V::new(0.74, 0.06, 0.065), GRAIN);
+            y.slab(V::new(0.58, 1.05, 0.14), V::new(0.14, 0.16, 0.32), IRON);
+            y.slab(V::new(-0.36, 0.99, 0.32), V::new(0.61, 0.03, 0.074), BRASS);
+            y.slab(V::new(-0.62, 0.99, 0.10), V::new(0.09, 0.03, 0.44), BRASS);
+            return;
+        }
+        super::industry::gears(y);
         // Bench vise with a lead screw and the exposed handle.
         let p = V::new(0.422, 1., 0.195);
         y.disc(p, V::Y, 0.207, 0.089, IRON);
@@ -153,7 +164,12 @@ pub(super) fn wiremill(a: &mut Assembly) {
         0xe48b4e,
     );
     y.slab(V::new(0., 1.247, 0.194), V::new(0.157, 0.122, 0.421), IRON);
-    gauge(a, V::new(0., 1.467, 0.161));
+    y.slab(
+        V::new(-0.44, 1.458, 0.011),
+        V::new(0.14, 0.122, 0.115),
+        IRON,
+    );
+    gauge(a, V::new(-0.44, 1.502, 0.161));
 }
 
 pub(super) fn drill(a: &mut Assembly) {
@@ -246,7 +262,7 @@ pub(super) fn intake(a: &mut Assembly) {
     let mut spindle = Shape::default();
     wheel(&mut spindle, p + V::Z * 0.277, 0.253, 0x4c9da2);
     a.moving.push((Motion::Spin(p, V::Z, 0.36), spindle));
-    gauge(a, V::new(-0.354, 1.184, 0.42));
+    gauge(a, V::new(-0.235, 1.123, 0.42));
 }
 
 pub(super) fn storage(y: &mut Shape) {

@@ -1,5 +1,8 @@
 //! Complete station silhouettes, in metres around a local foot point.
+mod conveyor;
 mod foundry;
+mod industry;
+mod utilities;
 mod workshop;
 use super::{Activity, geometry::*, size};
 use bevy::prelude::*;
@@ -66,7 +69,7 @@ struct Assembly {
 
 pub(super) fn build(kind: StationKind) -> Vec<(Motion, Shape)> {
     let mut assembly = Assembly::default();
-    if !matches!(kind, Workbench | ResearchBench | Crate) {
+    if !kind.is_bench() && !matches!(kind, ResearchBench | Crate | BeltPost) {
         let s = size(kind);
         let y = &mut assembly.body;
         y.slab(V::Y * 0.056, V::new(s.x, 0.112, s.z), DARK);
@@ -81,7 +84,9 @@ pub(super) fn build(kind: StationKind) -> Vec<(Motion, Shape)> {
         }
     }
     match kind {
-        Workbench | ResearchBench => workshop::bench(&mut assembly, kind),
+        Workbench | MechanicalBench | EngineeringBench | ResearchBench => {
+            workshop::bench(&mut assembly, kind)
+        }
         Hearth | FirebrickFurnace => foundry::kiln(&mut assembly, kind),
         Boiler => foundry::boiler(&mut assembly),
         ForgeHammer | Bender => foundry::press(&mut assembly, kind),
@@ -92,8 +97,13 @@ pub(super) fn build(kind: StationKind) -> Vec<(Motion, Shape)> {
         Assembler => workshop::assembler(&mut assembly),
         Intake => workshop::intake(&mut assembly),
         Crate => workshop::storage(&mut assembly.body),
+        BeltPost => industry::post(&mut assembly.body),
+        IndustrialCrate => industry::container(&mut assembly.body),
+        ElectricFurnace => industry::electric(&mut assembly),
         Splitter | Merger => workshop::junction(&mut assembly, kind),
     }
+    conveyor::add(&mut assembly.body, kind);
+    utilities::add(&mut assembly.body, kind);
     let mut parts = vec![(Motion::Fixed, assembly.body)];
     parts.extend(assembly.moving);
     parts

@@ -1,0 +1,51 @@
+SOLFALL   /   FIRST PLATE                              Private test · Windows x64
+
+Extract the entire ZIP and open solfall.exe. Choose New Shift and pick a valley.
+The game selects the first empty manual slot or asks you to choose one if
+all three are full. Power an LV bender with a steam turbine and press your
+first steel plate. The game runs offline.
+
+FIRST STEPS
+Walk with WASD and look with the mouse. Hold left-click on fallen branches
+for 4 wood. Press B then 1 for the Workbench. Aim at clear ground and press E.
+Collect 3 loose stone, 2 more wood and 1 fiber from tall grass.
+Right-click the Workbench, choose Stone pick and click Craft. Esc closes it.
+Use the number keys or mouse wheel to select the pick before mining.
+Mine the low seams. Tall deposits require a drill in the full game.
+A Steam crusher doubles copper, tin and iron yield. For the copper trial,
+smelt both pieces from a single crushed ore and collect both ingots.
+
+J opens the field guide. E opens your pack. Close it before pressing B
+to build. Right-click a machine to inspect it and take finished items.
+Use the Workbench for tools and planks. Use the Mechanical bench for
+parts such as casings and bronze pipe. V lets you browse all three benches.
+
+To change movement, jump or sprint, press Esc, then F2 for Controls.
+Use Settings then Audio at the title or press Esc then A during a shift.
+Adjust footsteps, tools, machinery, interactions and warnings separately.
+Choose Apply and back to keep your changes. Esc cancels pending edits.
+
+If the game stutters, press Esc, then G for Graphics. Try Low,
+then Potato if needed. Press Enter to preview and again within 15 seconds
+to keep the settings. Esc cancels the preview.
+
+SAVE AND RETURN
+Press Esc and choose Save / quit. Pick Save shift to keep playing or Save
+and quit to exit. Select a manual slot and confirm any replacement.
+
+While playing, F7 cycles through three manual slots and Auto. F6 saves to
+the selected manual slot. Auto updates every five minutes of play and is
+shared across demo shifts. A new shift can replace it.
+
+Choose Continue to return to a save. If offered a backup, check the slot
+before accepting. Choose Back to leave it untouched. During play, F9 loads
+the selected slot, F10 accepts a backup and F7 cancels recovery.
+
+Demo saves and settings stay in %LOCALAPPDATA%\Solfall\demo\saves.
+The demo and full game cannot load each other's saves.
+
+FEEDBACK
+Tell the person who gave you the demo where you first got stuck, how long
+it took to reach steam and the plate, and whether you could save and return.
+For stutters, include the graphics preset, resolution and GPU if known.
+Nothing uploads automatically. Please keep the test private.

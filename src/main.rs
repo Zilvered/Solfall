@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 //! Solfall • First Shift. The original movement yard remains available with --yard.
 mod backdrop;
+mod brand;
 pub mod building;
 pub mod checkpoint;
 mod graphics;
@@ -8,6 +9,7 @@ mod hud;
 #[cfg(test)]
 mod input_tests;
 pub mod install;
+mod launch;
 mod look;
 mod machines;
 #[cfg(feature = "dev-mcp")]
@@ -32,6 +34,7 @@ use bevy::{
 };
 use graphics::{Graphics, render::setup};
 use motion::{EYE_HEIGHT, Motion};
+use solfall::preferences::Movement;
 use yard::{SPAWN, Walls};
 const VERSION: &str = "0.0.2a";
 const FONT_REGULAR: &[u8] = include_bytes!("../assets/fonts/Lato-Regular.ttf");
@@ -40,12 +43,20 @@ const STEP: f32 = 1. / 60.;
 
 #[derive(Resource)]
 pub struct Session {
+    pub title: bool,
+    pub save_menu: bool,
+    pub controls_menu: bool,
+    pub movement: Movement,
     pub paused: bool,
+    pub pause_on_focus_loss: bool,
+    pub background: bool,
     pub pack: bool,
     pub debug: bool,
     pub reset: bool,
     pub sensitivity: f32,
-    pub footsteps: f32,
+    pub mix: solfall::sound::Mix,
+    pub(crate) audio_menu: Option<launch::audio::Editor>,
+    pub tutorial: bool,
     pub fov: f32,
     pub fps: f32,
     pub position: Vec3,
@@ -59,12 +70,20 @@ pub struct Session {
 impl Default for Session {
     fn default() -> Self {
         Self {
+            title: false,
+            save_menu: false,
+            controls_menu: false,
+            movement: Movement::default(),
             paused: false,
+            pause_on_focus_loss: solfall::preferences::Settings::default().pause_on_focus_loss,
+            background: false,
             pack: false,
             debug: false,
             reset: false,
             sensitivity: 0.12,
-            footsteps: solfall::preferences::Settings::default().footstep_volume,
+            mix: default(),
+            audio_menu: None,
+            tutorial: solfall::preferences::Settings::default().tutorial,
             fov: 70.,
             fps: 0.,
             position: SPAWN,
@@ -88,7 +107,9 @@ struct Player {
     lane: Option<f32>,
     last_time: Option<f32>,
     ignore_mouse: u8,
-    waiting_for_release: bool,
+    // Only the keys held during recapture wait for a release. A missing
+    // key-up for one modifier must not suppress a new movement key.
+    held_on_close: Vec<KeyCode>,
     mouse_filter: look::MouseFilter,
 }
 
@@ -104,7 +125,7 @@ impl Default for Player {
             lane: None,
             last_time: None,
             ignore_mouse: 2,
-            waiting_for_release: true,
+            held_on_close: Vec::new(),
             mouse_filter: default(),
         }
     }
@@ -162,14 +183,35 @@ impl Player {
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
+struct InputFocus<'w, 's> {
+    events: EventReader<'w, 's, bevy::window::WindowFocused>,
+    #[cfg(feature = "dev-mcp")]
+    driver: Option<Res<'w, mcp::Driver>>,
+}
+
+impl InputFocus<'_, '_> {
+    // The pause UI runs before world controls, so both need this frame's
+    // focus state. Session::background still describes the previous frame.
+    fn background(&mut self, window: &Window) -> bool {
+        let lost = self.events.read().any(|event| !event.focused);
+        #[cfg(feature = "dev-mcp")]
+        if !window.visible {
+            return self.driver.as_ref().is_some_and(|d| d.background);
+        }
+        window.visible && (!window.focused || lost)
+    }
+}
+
+#[derive(bevy::ecs::system::SystemParam)]
 struct PlayerInput<'w, 's> {
     graphics: Option<Res<'w, graphics::Panel>>,
     console: Option<ResMut<'w, solfall::console_view::ConsoleView>>,
     guide: Option<ResMut<'w, shift::guide::Guide>>,
     saves: Option<Res<'w, shift::saves::Report>>,
-    keys: Res<'w, ButtonInput<KeyCode>>,
+    keys: ResMut<'w, ButtonInput<KeyCode>>,
+    buttons: Option<ResMut<'w, ButtonInput<MouseButton>>>,
     mouse: Res<'w, AccumulatedMouseMotion>,
-    focus: EventReader<'w, 's, bevy::window::WindowFocused>,
+    focus: InputFocus<'w, 's>,
     virtual_grab: Local<'s, CursorGrabMode>,
     valley: Option<Res<'w, valley::Valley>>,
     site: Option<Res<'w, site::Site>>,
@@ -186,35 +228,95 @@ fn controls(
     time: Res<Time<Real>>,
 ) {
     use KeyCode::*;
-    let keys = &input.keys;
+    use solfall::preferences::Action::{Backward, Forward, Jump, Left, Right, Sprint};
     let p = &mut *player;
     let s = &mut *session;
     let dt = time.delta_secs();
     if dt > 0. {
         s.fps += ((1. / dt) - s.fps) * (5. * dt).min(1.);
     }
-    let lost_focus = input.focus.read().any(|e| !e.focused);
     let in_console = input.console.as_ref().is_some_and(|view| view.is_open());
-    let unfocused = window.visible && (!window.focused || lost_focus);
+    let unfocused = input.focus.background(&window);
+    // Windows can swallow a release when Alt-Tab moves keyboard focus. A
+    // stale Shift or W must never keep the entire movement gate closed.
+    if unfocused {
+        input.keys.reset_all();
+        if let Some(buttons) = input.buttons.as_mut() {
+            buttons.reset_all();
+        }
+    }
+    if s.background != unfocused {
+        s.background = unfocused;
+        p.jump = false;
+        p.ignore_mouse = 2;
+        p.mouse_filter = default();
+        s.samples = default();
+        p.held_on_close.clear();
+    }
+    // Each dialog owns its keys and pointer, including Escape and F6.
+    // Still clear stale input above when the window loses focus.
+    if s.title || s.save_menu || s.controls_menu || s.audio_menu.is_some() {
+        return;
+    }
+    if s.paused
+        && !unfocused
+        && input.saves.is_some()
+        && input.graphics.as_ref().is_none_or(|g| !g.open)
+    {
+        if input.keys.just_pressed(F2) {
+            s.controls_menu = true;
+            return;
+        }
+        if input.keys.just_pressed(KeyA) {
+            s.open_audio();
+            return;
+        }
+        if input.keys.just_pressed(F6) {
+            s.save_menu = true;
+            return;
+        }
+    }
+    let keys = &input.keys;
+    let can_open = !unfocused
+        && !s.paused
+        && !s.pack
+        && !in_console
+        && input.saves.as_ref().is_none_or(|r| r.recovery == 0);
+    let build_input = input.field.as_deref_mut().is_some_and(|field| {
+        field.build_input(
+            keys,
+            can_open && input.guide.as_ref().is_none_or(|g| !g.open),
+        )
+    });
+    if build_input
+        && input
+            .field
+            .as_deref_mut()
+            .is_some_and(shift::Field::inspect_build_cost)
+    {
+        s.pack = true;
+    }
     let guide_input = input.guide.as_mut().is_some_and(|guide| {
         shift::guide::input(
             guide,
             keys,
             input.field.as_deref(),
-            !unfocused
-                && !s.paused
-                && !s.pack
-                && !in_console
-                && input.saves.as_ref().is_none_or(|r| r.recovery == 0),
+            can_open && !build_input,
         )
     });
     if unfocused {
-        if let Some(view) = input.console.as_mut() {
-            view.close();
+        if s.pause_on_focus_loss {
+            if let Some(view) = input.console.as_mut() {
+                view.close();
+            }
+            s.pack = false;
+            s.paused = true;
         }
-        s.pack = false;
-        s.paused = true;
-    } else if !in_console && !guide_input && input.graphics.is_none_or(|panel| !panel.open) {
+    } else if !in_console
+        && !guide_input
+        && !build_input
+        && input.graphics.is_none_or(|panel| !panel.open)
+    {
         let cancel_tool = !s.paused
             && !s.pack
             && keys.just_pressed(Escape)
@@ -222,7 +324,15 @@ fn controls(
                 .field
                 .as_deref_mut()
                 .is_some_and(shift::Field::cancel_tool);
-        if s.pack && keys.just_pressed(Escape) {
+        if s.pack
+            && input
+                .field
+                .as_deref()
+                .is_some_and(shift::Field::editing_recipe_search)
+            && !keys.just_pressed(Tab)
+        {
+            // Let the recipe search consume printable shortcuts and Escape.
+        } else if s.pack && keys.just_pressed(Escape) {
             s.pack = input
                 .field
                 .as_deref_mut()
@@ -230,14 +340,20 @@ fn controls(
         } else if keys.just_pressed(Escape) && !cancel_tool {
             s.paused = !s.paused;
         } else if !s.paused
-            && input.field.as_ref().is_some_and(|f| {
-                keys.just_pressed(Tab) || (keys.just_pressed(KeyE) && f.inventory_key())
-            })
+            && keys.just_pressed(KeyV)
+            && let Some(f) = input.field.as_deref_mut()
+            && f.inventory_key()
+            && input.saves.as_ref().is_none_or(|r| r.recovery == 0)
         {
-            s.pack = !s.pack;
-            if let Some(f) = input.field.as_deref_mut() {
-                f.cancel_tool();
-            }
+            s.pack = !f.crafting_open();
+            f.set_crafting(s.pack);
+        } else if !s.paused
+            && let Some(f) = input.field.as_deref_mut()
+            && (keys.just_pressed(Tab) || (keys.just_pressed(KeyE) && f.inventory_key()))
+        {
+            s.pack = !s.pack || f.crafting_open();
+            f.set_crafting(false);
+            f.cancel_tool();
         }
         if keys.just_pressed(F3) {
             s.debug = !s.debug;
@@ -251,6 +367,11 @@ fn controls(
             s.reset = true;
         }
     }
+    if !s.pack
+        && let Some(f) = input.field.as_deref_mut()
+    {
+        f.set_crafting(false);
+    }
     if s.reset {
         *p = if input.valley.is_some() {
             Player::in_valley()
@@ -259,7 +380,15 @@ fn controls(
         };
         s.reset = false;
     }
-    let menu = s.paused || s.pack || in_console || input.guide.as_ref().is_some_and(|g| g.open);
+    let menu = unfocused
+        || s.paused
+        || s.pack
+        || in_console
+        || input.guide.as_ref().is_some_and(|g| g.open)
+        || input
+            .field
+            .as_deref()
+            .is_some_and(shift::Field::build_menu_open);
     let mode = if menu {
         CursorGrabMode::None
     } else {
@@ -281,17 +410,27 @@ fn controls(
         p.ignore_mouse = 2;
         p.mouse_filter = default();
         s.samples = default();
-        p.waiting_for_release = true;
+        p.held_on_close.clear();
+        if !menu {
+            p.held_on_close.extend(
+                Movement::ACTIONS
+                    .iter()
+                    .map(|&action| s.movement.key(action))
+                    .chain([F5])
+                    .filter(|&key| keys.pressed(key)),
+            );
+        }
         p.jump = false;
     }
-    if s.paused {
+    if s.paused || unfocused {
         return;
     }
+    p.held_on_close.retain(|&key| keys.pressed(key));
     if p.ignore_mouse > 0 {
         p.ignore_mouse -= 1;
     } else if !menu {
         s.samples.record(dt, input.mouse.delta.x);
-        if keys.pressed(F5) && !p.waiting_for_release {
+        if keys.pressed(F5) && !p.held_on_close.contains(&F5) {
             // A constant pan bypasses both mouse sampling and the filter.
             p.mouse_filter = default();
             p.yaw = (p.yaw + 45_f32.to_radians() * dt.min(0.1)).rem_euclid(std::f32::consts::TAU);
@@ -299,14 +438,15 @@ fn controls(
             p.turn(input.mouse.delta, dt, s);
         }
     }
-    let movement = [KeyW, KeyS, KeyA, KeyD, Space, ShiftLeft, F5];
-    p.waiting_for_release &= keys.any_pressed(movement);
-    let ready = !p.waiting_for_release && !menu;
-    let down = |k| f32::from((ready && keys.pressed(k)) as u8);
+    let active = |action| {
+        let key = s.movement.key(action);
+        !menu && keys.pressed(key) && !p.held_on_close.contains(&key)
+    };
+    let down = |k| f32::from(active(k) as u8);
     let dir = Quat::from_rotation_y(p.yaw)
-        * Vec3::new(down(KeyD) - down(KeyA), 0., down(KeyS) - down(KeyW));
-    let sprint = ready && keys.pressed(ShiftLeft);
-    let jump = ready && keys.just_pressed(Space);
+        * Vec3::new(down(Right) - down(Left), 0., down(Backward) - down(Forward));
+    let sprint = active(Sprint);
+    let jump = active(Jump) && keys.just_pressed(s.movement.key(Jump));
     if let Some(region) = input.valley.as_deref() {
         input.nearby.clear();
         region.blocks(p.motion.feet, 2., &mut input.nearby);
@@ -334,8 +474,12 @@ fn camera(
     let p = &*player;
     let (mut transform, mut projection) = view.into_inner();
     let eye = p.prior.lerp(p.motion.feet, p.accumulator / STEP) + Vec3::Y * EYE_HEIGHT;
-    transform.translation = eye;
-    transform.rotation = Quat::from_rotation_y(p.yaw) * Quat::from_rotation_x(p.pitch);
+    if s.title {
+        *transform = launch::vista();
+    } else {
+        transform.translation = eye;
+        transform.rotation = Quat::from_rotation_y(p.yaw) * Quat::from_rotation_x(p.pitch);
+    }
     if matches!(&*projection, Projection::Perspective(lens) if lens.fov != s.fov.to_radians())
         && let Projection::Perspective(lens) = projection.as_mut()
     {
@@ -368,6 +512,18 @@ fn main() -> AppExit {
     let yard_review = shadows || std::env::args().any(|v| v == "--review");
     let review = valley_review || workshop_review;
     let test = remote || record || yard_review || review;
+    // Public demos use the title and their own profile. Developer tours show
+    // later factories and must never impersonate this playable trial.
+    if cfg!(all(feature = "first-plate-demo", not(feature = "dev-mcp")))
+        && (test
+            || recording
+            || demo
+            || workshop
+            || layout.is_some()
+            || std::env::args_os().any(|v| v == "--yard"))
+    {
+        return AppExit::error();
+    }
     // Reject malformed or conflicting captures before creating any window.
     if recording
         && (!matches!(
@@ -385,6 +541,7 @@ fn main() -> AppExit {
     let workshop = workshop || movie.as_deref() == Some("--record=workshop");
     let tour =
         recording || (demo || valley_review || workshop) && !remote && !yard_review && !record;
+    let title = launch::requested(test, tour, remote, layout);
     let layout = if tour && workshop {
         Some(0)
     } else if tour {
@@ -424,23 +581,47 @@ fn main() -> AppExit {
     } else {
         plugins.disable::<bevy::audio::AudioPlugin>()
     };
-    app.add_plugins(plugins.set(WindowPlugin {
-        primary_window: Some(Window {
-            title: format!("Solfall {VERSION}  |  {site}"),
-            present_mode: bevy::window::PresentMode::Fifo,
-            visible: !test && !tour,
-            focused: !test && !tour,
-            skip_taskbar: test,
-            resolution: WindowResolution::new(size.0, size.1).with_scale_factor_override(1.),
-            resize_constraints: WindowResizeConstraints {
-                min_width: 800.,
-                min_height: 500.,
+    app.add_plugins(
+        plugins.set(WindowPlugin {
+            primary_window: Some(Window {
+                // The standalone packager verifies this application ID before staging.
+                #[cfg(all(
+                    feature = "first-plate-demo",
+                    not(any(
+                        debug_assertions,
+                        feature = "dev-mcp",
+                        feature = "playtest-tools",
+                        feature = "benchmark"
+                    ))
+                ))]
+                name: Some(
+                    if cfg!(feature = "machine-tour") {
+                        "SOLFALL_FIRST_PLATE_TOUR_1"
+                    } else {
+                        "SOLFALL_FIRST_PLATE_PUBLIC_1"
+                    }
+                    .into(),
+                ),
+                title: if cfg!(feature = "first-plate-demo") {
+                    format!("{} First Plate Demo  |  {site}", brand::NAME)
+                } else {
+                    format!("{} {VERSION}  |  {site}", brand::NAME)
+                },
+                present_mode: bevy::window::PresentMode::Fifo,
+                visible: !test && !tour,
+                focused: !test && !tour,
+                skip_taskbar: test,
+                resolution: WindowResolution::new(size.0, size.1).with_scale_factor_override(1.),
+                resize_constraints: WindowResizeConstraints {
+                    min_width: 800.,
+                    min_height: 500.,
+                    ..default()
+                },
                 ..default()
-            },
+            }),
             ..default()
         }),
-        ..default()
-    }))
+    )
     .insert_resource(ClearColor(yard::SKY))
     .insert_resource(graphics::Panel::launch(
         (remote || (!test && !tour)).then(|| checkpoint::root(remote)),
@@ -458,6 +639,7 @@ fn main() -> AppExit {
             .insert_resource(Player::in_valley());
         if !tour {
             app.add_plugins((site::SitePlugin, shift::ShiftPlugin));
+            launch::install(&mut app, title);
             shift::saves::install(&mut app, n, test);
             if audible {
                 shift::feedback::install(&mut app);
@@ -467,12 +649,20 @@ fn main() -> AppExit {
         app.add_systems(Startup, yard::setup);
     }
     if !tour {
-        app.add_systems(Startup, (hud::setup, hud::load_footsteps))
+        app.add_systems(Startup, (hud::setup, hud::load_pause_settings))
             .add_systems(PostStartup, graphics::menu::setup)
             .add_systems(
                 Update,
                 (graphics::render::apply, graphics::menu::paint).after(graphics::interact),
             );
+    }
+    if !test && !tour {
+        // A background factory still needs a regular clock. Avoid drawing at
+        // full speed while the owner uses another window.
+        app.insert_resource(WinitSettings {
+            focused_mode: UpdateMode::Continuous,
+            unfocused_mode: UpdateMode::reactive_low_power(std::time::Duration::from_millis(100)),
+        });
     }
     if test || tour {
         app.insert_resource(WinitSettings {

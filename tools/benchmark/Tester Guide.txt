@@ -1,4 +1,4 @@
-SOLFALL   /   POWERED LINES   •   Windows x64   •   utility-routing-1
+SOLFALL   /   POWERED LINES   •   Windows x64   •   ports-2
 
 Extract the whole ZIP into a writable folder. Double-click Solfall Benchmark.exe.
 Type a choice and press Enter. No account, game installation or network is required.

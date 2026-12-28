@@ -8,11 +8,14 @@ mod catalog;
 mod inventory;
 #[cfg(test)]
 mod scale;
+mod scope;
 mod simulation;
 mod transport;
 mod validation;
+pub use actions::FUELS;
 pub use catalog::{Bill, Item, LinkKind, Recipe, StationKind, Study};
 pub use inventory::Inventory;
+pub use scope::DEMO_LIMIT;
 pub use simulation::StationState;
 pub type Id = u32;
 pub const BUFFER: u32 = 64;
@@ -36,12 +39,17 @@ pub struct Factory {
     saved_smelts: u64,
     saved_fuel: u64,
     saved_water: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    first_plate_demo: bool,
 }
 
 #[derive(Default, Eq, PartialEq, Clone, Debug, Serialize, Deserialize)]
 pub struct Progress {
     pub studies: BTreeSet<Study>,
     pub bronze: u64,
+    /// Teach the output tray once, including after a partial withdrawal.
+    #[serde(default)]
+    pub collected_output: bool,
     pub copper_trial: bool,
     pub steel: u64,
     pub wire: u64,
@@ -58,6 +66,26 @@ pub struct Progress {
 }
 
 impl Progress {
+    /// The largest number collected from any one ore. Two unmatched
+    /// receipts from different runs still count as one.
+    pub fn paired_ingots(&self) -> u8 {
+        if self.copper_trial {
+            2
+        } else {
+            u8::from(!self.halves.is_empty())
+        }
+    }
+
+    /// Keep the serials private. A matching part can still be crushed
+    /// material or an ingot sitting in a tray.
+    pub fn other_half(&self, stock: &Inventory, item: Item) -> bool {
+        !self.halves.is_empty()
+            && stock.proofs().any(|(i, proof)| {
+                i == item
+                    && matches!(proof, inventory::Proof::Pair(id) if self.halves.contains(&id))
+            })
+    }
+
     pub fn researched(&self, s: Study) -> bool {
         self.studies.contains(&s)
     }
@@ -159,11 +187,7 @@ impl Station {
             tile,
             input: Inventory::default(),
             output: Inventory::default(),
-            recipe: kind
-                .recipes()
-                .first()
-                .copied()
-                .filter(|_| kind != K::Workbench),
+            recipe: kind.recipes().first().copied().filter(|_| !kind.is_bench()),
             turns: Turns::default(),
             last_in: 0,
             last_out: 0,
@@ -187,6 +211,13 @@ impl Station {
         match self.kind {
             K::Drill => 5,
             K::Assembler => 10,
+            K::ElectricFurnace => {
+                if self.recipe == Some(Recipe::Steel) {
+                    15
+                } else {
+                    3
+                }
+            }
             K::Boiler => 120,
             K::ResearchBench => self.study.map_or(0, Study::seconds),
             _ => self.recipe.map_or(0, Recipe::seconds),

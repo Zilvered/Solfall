@@ -7,6 +7,36 @@ use std::collections::BTreeSet;
 
 impl Snapshot {
     pub(super) fn decode(bytes: &[u8]) -> Result<Self> {
+        let mut snapshot = Self::decode_goods(bytes)?;
+        // Wear records uses spent. When the lifetime doubles, double spent
+        // uses too so each old tool keeps its remaining percentage.
+        if !snapshot.extended_tool_life {
+            snapshot.wear = snapshot.wear.saturating_mul(2);
+            snapshot.pack.scale_wear(2);
+            for drop in &mut snapshot.drops {
+                drop.wear = drop.wear.saturating_mul(2);
+            }
+            snapshot.extended_tool_life = true;
+        }
+        if !snapshot.directed_belts {
+            if snapshot
+                .works
+                .factory
+                .links
+                .iter()
+                .any(|e| e.kind == solfall_sim::LinkKind::Belt)
+            {
+                snapshot.returned_belts = snapshot
+                    .works
+                    .factory
+                    .retire_direct_belts(snapshot.drops.iter().map(|d| &d.stock))
+                    .map_err(serde::de::Error::custom)?;
+            }
+            snapshot.directed_belts = true;
+        }
+        Ok(snapshot)
+    }
+    fn decode_goods(bytes: &[u8]) -> Result<Self> {
         // Current saves and old saves with only a hunger value take the direct
         // path. Serde ignores the old top-level food field, including zero.
         let error = match serde_json::from_slice(bytes) {

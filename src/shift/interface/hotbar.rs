@@ -97,6 +97,7 @@ fn slot(parent: &mut ChildSpawnerCommands, fonts: &Fonts, i: usize) {
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct Stack {
     item: Option<Item>,
+    build: Option<Blueprint>,
     count: u32,
     uses: u32,
     active: bool,
@@ -110,6 +111,7 @@ impl Stack {
         let count = layout.count(slot);
         Self {
             item,
+            build: layout.blueprint(i),
             count,
             uses: layout
                 .stock(slot)
@@ -121,6 +123,9 @@ impl Stack {
     // Use the pack's compact notation, including an explicit zero for an
     // exhausted stack. An unassigned shortcut has no quantity at all.
     fn amount(self) -> String {
+        if self.build.is_some() {
+            return "Build".into();
+        }
         match self.count {
             _ if self.item.is_none() => String::new(),
             n @ 1_000_000.. => format!("{}M", n / 1_000_000),
@@ -158,7 +163,7 @@ pub(in crate::shift) fn refresh(field: Res<Field>, icons: Res<HudIcons>, mut cel
             edge.0 = if s.active { GOLD } else { FRAME };
             fill.0 = if s.active {
                 rgb(0x49391e)
-            } else if s.count > 0 {
+            } else if s.count > 0 || s.build.is_some() {
                 BAY
             } else {
                 INK
@@ -167,7 +172,10 @@ pub(in crate::shift) fn refresh(field: Res<Field>, icons: Res<HudIcons>, mut cel
     }
     for (Icon(i), mut image) in &mut cells.art {
         if let Some(s) = changed(*i) {
-            if let Some(item) = s.item {
+            if let Some(b) = s.build {
+                image.image = icons.builds.get(&b).cloned().unwrap_or_default();
+                image.color = Color::WHITE;
+            } else if let Some(item) = s.item {
                 image.image = icons.get(item);
                 image.color = Color::WHITE.with_alpha(if s.count > 0 { 1. } else { 0.34 });
             } else {
@@ -181,7 +189,7 @@ pub(in crate::shift) fn refresh(field: Res<Field>, icons: Res<HudIcons>, mut cel
                 if let Some(s) = changed(i) {
                     color.0 = if s.active {
                         GOLD
-                    } else if s.item.is_some() {
+                    } else if s.item.is_some() || s.build.is_some() {
                         CREAM
                     } else {
                         MUTED
@@ -191,7 +199,13 @@ pub(in crate::shift) fn refresh(field: Res<Field>, icons: Res<HudIcons>, mut cel
             Label::Count(i) => {
                 if let Some(s) = changed(i) {
                     text.0 = s.amount();
-                    color.0 = if s.count == 0 { BAD } else { CREAM };
+                    color.0 = if s.build.is_some() {
+                        TEAL
+                    } else if s.count == 0 {
+                        BAD
+                    } else {
+                        CREAM
+                    };
                 }
             }
         }
@@ -216,6 +230,9 @@ pub(in crate::shift) fn report(
     };
     let slots: [_; 10] = std::array::from_fn(|i| {
         let s = Stack::read(field, i);
+        if let Some(b) = s.build {
+            return Some(serde_json::json!({"build":b.name(),"active":s.active}));
+        }
         s.item.map(|item| {
             serde_json::json!({
                 "item": item.name(), "count": s.count, "active": s.active,
@@ -225,6 +242,8 @@ pub(in crate::shift) fn report(
     });
     serde_json::json!({
         "visible": shown(Group::Hud), "packVisible": shown(Group::Pack), "slots": slots,
+        "objectiveVisible": shown(Group::Hud) && shown(Group::Objective),
+        "tipVisible": shown(Group::Hud) && shown(Group::Tip),
         "pinned": field.pack.layout.pinned.map(Recipe::name)
     })
 }
@@ -264,7 +283,7 @@ mod tests {
         field.works.factory.inventory.add(Item::Hammer, 1);
         field.pack.layout.reconcile(&field.works.factory.inventory);
         field.pack.layout.damage(BAR, 64);
-        assert_eq!(Stack::read(&field, 0).uses, 128);
+        assert_eq!(Stack::read(&field, 0).uses, 320);
         assert_eq!(Stack::read(&field, 1).uses, 0);
         assert!(field.works.factory.inventory.take(Item::Pick, 2));
         field.pack.layout.reconcile(&field.works.factory.inventory);

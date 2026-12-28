@@ -14,7 +14,7 @@ mod tests;
 
 use bevy::prelude::*;
 use solfall_console::{Action, Panel, Row, routing::RouteKey};
-use solfall_sim::{Factory, HZ, Id, StationKind};
+use solfall_sim::{Factory, HZ, Id, StationKind, Study};
 
 const ROWS: usize = 4;
 
@@ -59,6 +59,7 @@ const TABS: [Tab; 5] = [
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Intent {
     Execute(Action),
+    WorkshopBatch(Id),
     PickDestination(Id),
     Close,
 }
@@ -89,11 +90,16 @@ struct Screen {
     id: Id,
     kind: StationKind,
     tab: Tab,
+    details: bool,
     target: Option<Id>,
     batches: u32,
     updated: u64,
     page: Page,
     row: usize,
+    // Keep the selected study visible while the player operates the wells.
+    study: Option<usize>,
+    studies: &'static [Study],
+    wells: usize,
     column: usize,
     hint: u8,
     notice: String,
@@ -121,6 +127,9 @@ enum Control {
 pub enum StationInput {
     Close,
     Tab(Tab),
+    Details,
+    Message(&'static str),
+    WorkshopBatch(solfall_console::inventory::Port),
     Execute(Action, &'static str),
 }
 
@@ -134,8 +143,10 @@ fn matches_station(action: Action, station: &solfall_sim::Station) -> bool {
     match action {
         Action::Inventory(
             Transfer::Insert { port, .. }
-            | Transfer::Withdraw { port, .. }
-            | Transfer::CollectAll(port),
+            | Transfer::TakeInput { port, .. }
+            | Transfer::ReturnInputs { port, .. }
+            | Transfer::DepositMatching(port)
+            | Transfer::TakeOutput { port, .. },
         ) => port == Port::from(station),
         Action::Station(Command::Pause { id, kind, .. }) => {
             id == station.id && kind == station.kind
@@ -162,7 +173,7 @@ impl ConsoleView {
     pub fn custom_station_id(&self) -> Option<Id> {
         let s = self.screen.as_ref()?;
         let supports = self.custom_station?;
-        (s.tab == Tab::Station && supports(s.kind)).then_some(s.id)
+        (s.tab == Tab::Station && !s.details && supports(s.kind)).then_some(s.id)
     }
 
     pub fn station_input(
@@ -178,13 +189,35 @@ impl ConsoleView {
             self.close();
             return Some(Intent::Close);
         };
+        if s.pending.is_some() {
+            return None;
+        }
         s.pointer = Some(match request? {
             StationInput::Close => Control::Close,
             StationInput::Tab(tab) => Control::Tab(tab),
-            StationInput::Execute(action, label) => {
-                if s.pending.is_some() {
+            StationInput::Details => {
+                // Keep retrofits, the full recipe list and live meters one click away.
+                s.details = true;
+                s.focus(0, 0);
+                if s.refresh(f).is_err() {
+                    self.close();
+                    return Some(Intent::Close);
+                }
+                self.dirty = true;
+                return None;
+            }
+            StationInput::Message(message) => {
+                self.inform(message.into());
+                return None;
+            }
+            StationInput::WorkshopBatch(port) => {
+                if port != station.into() {
+                    self.inform("Station or recipe changed".into());
                     return None;
                 }
+                return Some(Intent::WorkshopBatch(id));
+            }
+            StationInput::Execute(action, label) => {
                 if !matches_station(action, station) {
                     s.notice = "Station or recipe changed".into();
                     self.dirty = true;
@@ -216,11 +249,15 @@ impl ConsoleView {
             id,
             kind: f.stations[&id].kind,
             tab,
+            details: false,
             target,
             batches: 1,
             updated: f.ticks,
             page,
             row: 0,
+            study: None,
+            studies: f.studies(),
+            wells: solfall_console::research::wells(f).len(),
             column: 0,
             hint: 0,
             notice: String::new(),
@@ -251,6 +288,59 @@ impl ConsoleView {
         self.screen.as_ref().map_or("", |s| &s.notice)
     }
 
+    /// Apply the player's pack reservations to a freshly drawn bill. Other
+    /// rows can refer to station buffers or research wells, not the pack.
+    pub fn restrict_pack_costs(&mut self, available: impl Fn(solfall_sim::Item) -> u32) {
+        use solfall_console::{
+            routing::Command::Connect,
+            station::Command::{Craft, Retrofit},
+        };
+        let Some(screen) = self.screen.as_mut().filter(|_| self.dirty) else {
+            return;
+        };
+        if screen.tab == Tab::Research {
+            research::restrict(&mut screen.page, screen.wells, available);
+            return;
+        }
+        let mut adjusted = false;
+        for row in &mut screen.page.panel.rows {
+            let Some(button) = row.buttons.iter_mut().find(|b| {
+                matches!(
+                    b.action,
+                    Action::Station(Craft { .. } | Retrofit { .. }) | Action::Routing(Connect(_))
+                )
+            }) else {
+                continue;
+            };
+            for cost in &mut row.costs {
+                let free = available(cost.item);
+                if free < cost.have {
+                    adjusted = true;
+                    cost.have = free;
+                    if free < cost.need && button.disabled.is_none() {
+                        button.disabled =
+                            Some(format!("Unlock {} in the pack with L", cost.item.name()));
+                    }
+                }
+            }
+        }
+        if adjusted && screen.workbench() {
+            screen.page.stats[2].value = screen
+                .rows()
+                .iter()
+                .filter(|r| r.buttons.iter().any(|b| b.disabled.is_none()))
+                .count()
+                .to_string();
+        }
+    }
+
+    pub fn inform(&mut self, message: String) {
+        if let Some(s) = &mut self.screen {
+            s.notice = message;
+            self.dirty = true;
+        }
+    }
+
     pub fn close(&mut self) {
         self.screen = None;
         self.dirty = true;
@@ -273,9 +363,15 @@ impl ConsoleView {
         let Some((action, label)) = s.pending.take() else {
             return;
         };
+        let filled = result.is_ok()
+            && matches!(
+                action,
+                Action::Research(solfall_console::research::Command::FillBoth(_))
+            );
         s.notice = match result {
             Err(reason) => reason,
             Ok(()) if custom => label,
+            Ok(()) if let Action::Research(cmd) = action => research::feedback(cmd),
             Ok(()) => {
                 if matches!(
                     action,
@@ -289,6 +385,12 @@ impl ConsoleView {
         self.dirty = true;
         if s.refresh(f).is_err() {
             self.close();
+        } else if filled
+            && let Some(study) = s.study
+            && research::ready(&s.rows()[study])
+        {
+            s.row = study;
+            s.column = 0;
         }
     }
 
@@ -318,8 +420,9 @@ impl ConsoleView {
             match c {
                 Control::Close => unreachable!(),
                 Control::Tab(tab) => {
-                    if s.tabs().contains(&tab) && tab != s.tab {
+                    if s.tabs().contains(&tab) && (tab != s.tab || s.details) {
                         s.tab = tab;
+                        s.details = false;
                         s.focus(0, 0);
                         s.trace = None;
                         s.sweep.clear();
@@ -342,6 +445,16 @@ impl ConsoleView {
                     refresh = true;
                 }
                 Control::Batches(_) => {}
+                Control::Page(next) if s.tab == Tab::Research => {
+                    s.focus(
+                        if next {
+                            s.rows().len() - 1
+                        } else {
+                            s.first_study()
+                        },
+                        0,
+                    );
+                }
                 Control::Page(next) => {
                     let page = s.row / ROWS;
                     let index = if next {
@@ -356,7 +469,7 @@ impl ConsoleView {
                 Control::Focus(r, c) => s.focus(r, c),
                 Control::Hint => {
                     s.notice.clear();
-                    if let Some(row) = s.selected().filter(|r| r.hint.is_some()) {
+                    if let Some(row) = s.hint_row().filter(|r| r.hint.is_some()) {
                         let levels = if s.tab == Tab::Order && order::diagram(row).is_some() {
                             3
                         } else {
@@ -409,18 +522,30 @@ impl Screen {
     fn selected(&self) -> Option<&Row> {
         self.rows().get(self.row)
     }
+    fn hint_row(&self) -> Option<&Row> {
+        self.rows().get(self.study.unwrap_or(self.row))
+    }
     fn workbench(&self) -> bool {
-        self.tab == Tab::Station && self.kind == StationKind::Workbench
+        self.tab == Tab::Station && self.kind.is_bench()
     }
     fn tabs(&self) -> &'static [Tab] {
         if self.kind == StationKind::ResearchBench {
-            &TABS
-        } else {
+            if self.studies.contains(&Study::AutomatedAssembly) {
+                &TABS
+            } else {
+                &TABS[..4]
+            }
+        } else if self.kind.has_ports() {
             &TABS[..3]
+        } else {
+            &TABS[..2]
         }
     }
     fn focus(&mut self, row: usize, column: usize) {
         self.row = row.min(self.rows().len().saturating_sub(1));
+        if self.tab == Tab::Research && self.row >= self.first_study() {
+            self.study = Some(self.row);
+        }
         self.column = column.min(
             self.selected()
                 .map_or(0, |r| r.buttons.len().saturating_sub(1)),
@@ -469,6 +594,15 @@ impl Screen {
         if page == self.page {
             return Ok(false);
         }
+        // Starting or reopening a live study must never leave Cancel as
+        // the default Enter action. Keep the study visible and focus Pause.
+        let follow_live = self.tab == Tab::Research
+            && self.study.is_none_or(|i| self.rows()[i].progress.is_none());
+        if self.tab == Tab::Research {
+            self.refresh_study(&page);
+        } else {
+            self.study = None;
+        }
         let next = page.panel.rows.get(self.row);
         if let Some(old) = self.selected().and_then(|r| r.buttons.get(self.column))
             && old.disabled.as_ref() == Some(&self.notice)
@@ -482,6 +616,14 @@ impl Screen {
             self.hint = 0;
         }
         self.page = page;
+        if follow_live
+            && self
+                .study
+                .is_some_and(|i| self.rows()[i].progress.is_some())
+        {
+            self.row = self.wells;
+            self.column = 1;
+        }
         self.row = self.row.min(self.rows().len().saturating_sub(1));
         Ok(true)
     }
@@ -492,12 +634,12 @@ impl Screen {
         if hit(Escape) || hit(KeyE) || hit(Tab) {
             return Some(Control::Close);
         }
-        for (i, k) in [Digit1, Digit2, Digit3, Digit4, Digit5]
+        for (k, &tab) in [Digit1, Digit2, Digit3, Digit4, Digit5]
             .into_iter()
-            .enumerate()
+            .zip(self.tabs())
         {
             if hit(k) {
-                return Some(Control::Tab(TABS[i]));
+                return Some(Control::Tab(tab));
             }
         }
         let (r, c) = (self.row, self.column);

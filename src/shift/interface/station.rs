@@ -1,15 +1,15 @@
 //! Targeted production equipment. The workshop retains specialist and tool prompts.
 use super::*;
-use solfall_sim::{Factory, Inventory, Station, StationKind as Kind, StationState};
+use solfall_sim::{Factory, Id, Inventory, LinkKind, Station, StationKind as Kind, StationState};
 
 #[derive(Component)]
 pub(in crate::shift) enum Part {
     Card,
+    Panel,
     Rate,
     Fill,
-    Load,
-    Collect,
-    Return,
+    Line,
+    Move,
 }
 
 #[derive(Component)]
@@ -22,6 +22,7 @@ pub(in crate::shift) enum Caption {
     Input,
     Output,
     Switch,
+    Batch,
 }
 
 fn target(f: &Field) -> Option<&Station> {
@@ -54,6 +55,7 @@ pub(super) fn spawn(parent: &mut ChildSpawnerCommands, fonts: &Fonts) {
         ))
         .with_children(|row| {
             row.spawn((
+                Part::Panel,
                 Node {
                     width: Px(790.),
                     height: Px(155.),
@@ -76,6 +78,7 @@ pub(super) fn spawn(parent: &mut ChildSpawnerCommands, fonts: &Fonts) {
                     (Caption::Progress, end(at(701., 41., 68., 32.)), 22.),
                     (Caption::Input, at(17., 73., 370., 28.), 19.),
                     (Caption::Output, end(at(390., 73., 379., 28.)), 19.),
+                    (Caption::Batch, at(17., 146., 752., 28.), 19.),
                 ] {
                     p.spawn(node)
                         .with_child((caption, fonts.label("", size, true, CREAM)));
@@ -122,18 +125,16 @@ pub(super) fn spawn(parent: &mut ChildSpawnerCommands, fonts: &Fonts) {
 
 fn shortcuts(parent: &mut ChildSpawnerCommands, fonts: &Fonts) {
     for (key, action, visibility) in [
-        ("I", "Panel", None),
-        ("C", "Load", Some(Part::Load)),
-        ("Z", "Collect", Some(Part::Collect)),
-        ("U", "Return", Some(Part::Return)),
+        ("I", "Open machine   /   Right-click", None),
         ("P", "Pause", None),
-        ("X", "Line", None),
+        ("X", "Line", Some(Part::Line)),
         ("T", "Copy", None),
+        ("M", "Move", Some(Part::Move)),
         ("K", "Remove", None),
     ] {
         let mut group = parent.spawn(Node {
             align_items: AlignItems::Center,
-            column_gap: Px(5.),
+            column_gap: Px(4.),
             ..default()
         });
         if let Some(visibility) = visibility {
@@ -142,7 +143,7 @@ fn shortcuts(parent: &mut ChildSpawnerCommands, fonts: &Fonts) {
         group.with_children(|pair| {
             pair.spawn((
                 Node {
-                    width: Px(26.),
+                    width: Px(24.),
                     height: Px(27.),
                     justify_content: JustifyContent::Center,
                     align_items: AlignItems::Center,
@@ -154,12 +155,54 @@ fn shortcuts(parent: &mut ChildSpawnerCommands, fonts: &Fonts) {
                 BackgroundColor(BAY),
             ))
             .with_child(fonts.label(key, 18., true, CREAM));
-            let mut label = pair.spawn(fonts.label(action, 18., true, CREAM));
+            let mut label = pair.spawn(fonts.label(action, 17., true, CREAM));
             if key == "P" {
                 label.insert(Caption::Switch);
             }
         });
     }
+}
+
+// Follow the inlet even when an empty tray hides the fault on this machine.
+// Preserve the immediate supplier for the live meter and name the actual fault.
+pub(in crate::shift) fn supply(f: &Factory, s: &Station) -> (Option<Id>, Option<String>) {
+    let inlet = |to, kind| {
+        f.links
+            .iter()
+            .find(|l| l.to == to && l.kind == kind)
+            .map(|l| l.from)
+    };
+    let power = s.kind.can_receive(LinkKind::Power);
+    if !power && !s.kind.can_receive(LinkKind::Steam) {
+        return (None, None);
+    }
+    let mut target = s.id;
+    if power {
+        let Some(id) = inlet(target, LinkKind::Power) else {
+            return (None, Some("LV cable\nX turbine · E here".into()));
+        };
+        target = id;
+        match f.station_state(id) {
+            StationState::Paused => return (Some(id), Some(format!("Turbine paused\nP at #{id}"))),
+            StationState::NeedsService | StationState::Warming => {}
+            _ => return (Some(id), None),
+        }
+    }
+    let Some(id) = inlet(target, LinkKind::Steam) else {
+        let end = if power { "turbine" } else { "here" };
+        return (
+            power.then_some(target),
+            Some(format!("Steam pipe\nX boiler · E {end}")),
+        );
+    };
+    let warning = match f.station_state(id) {
+        StationState::Paused => Some(format!("Boiler paused\nP at #{id}")),
+        StationState::VentBlocked => Some(format!("Boiler #{id}\nClear chimney")),
+        StationState::Warming => Some(format!("Boiler #{id}\nWait for heat")),
+        StationState::NeedsService => Some(format!("{}\nI at #{id}", f.status(id))),
+        _ => None,
+    };
+    (Some(if power { target } else { id }), warning)
 }
 
 // The simulation owns fault priority, including upstream supply interruptions.
@@ -171,10 +214,18 @@ fn status(f: &Factory, s: &Station) -> (String, Color) {
         Running => ("Running".into(), TEAL),
         Ready => ("Ready".into(), TEAL),
         WaitingTurn => ("Waiting for turn".into(), GOLD),
+        NeedsService
+            if s.kind.can_receive(LinkKind::Power) || s.kind.can_receive(LinkKind::Steam) =>
+        {
+            let action = supply(f, s)
+                .1
+                .map_or(text, |hint| hint.replace('\n', " · "));
+            (action, BAD)
+        }
         Warming => (text, GOLD),
         Paused => ("Paused   ·   P to resume".into(), GOLD),
-        OutputFull => ("Output full   ·   Z to collect".into(), BAD),
-        VentBlocked => ("Clear the space above the vent".into(), BAD),
+        OutputFull => ("Output tray full".into(), BAD),
+        VentBlocked => (crate::shift::vents::fix(s.kind).into(), BAD),
         _ => (text, BAD),
     }
 }
@@ -228,10 +279,18 @@ pub(in crate::shift) fn refresh(
     *last = Some(f.revision);
     let station = target(&f);
     let rate = station.and_then(rated);
+    let batch = station.and_then(|s| f.batch_hint(s));
     for (part, mut node) in &mut parts {
         let show = match (part, station) {
             (Part::Card, _) => station.is_some(),
             (_, None) => continue,
+            (Part::Panel, _) => {
+                let height = Px(if batch.is_some() { 182. } else { 155. });
+                if node.height != height {
+                    node.height = height;
+                }
+                continue;
+            }
             (Part::Fill, Some(s)) => {
                 let width = Percent(s.fraction() * 100.);
                 if node.width != width {
@@ -240,9 +299,8 @@ pub(in crate::shift) fn refresh(
                 continue;
             }
             (Part::Rate, _) => rate.is_some(),
-            (Part::Load, Some(s)) => s.kind != Kind::Drill,
-            (Part::Return, Some(s)) => !s.input.is_empty(),
-            (Part::Collect, Some(s)) => s.kind != Kind::Boiler,
+            (Part::Line, Some(s)) => s.kind.has_ports(),
+            (Part::Move, Some(s)) => s.kind != Kind::Drill,
         };
         let display = if show { Display::Flex } else { Display::None };
         if node.display != display {
@@ -278,6 +336,7 @@ pub(in crate::shift) fn refresh(
                 if s.output.is_empty() { MUTED } else { TEAL },
             ),
             Caption::Switch => (if s.paused { "Resume" } else { "Pause" }.into(), CREAM),
+            Caption::Batch => (batch.clone().unwrap_or_default(), GOLD),
         };
         if text.0 != value {
             text.0 = value;
@@ -348,13 +407,15 @@ mod tests {
         let mut f = Factory::default();
         f.inventory.add(Item::Wood, 4);
         f.inventory.add(Item::Stone, 2);
-        f.inventory.add(Item::Bronze, 6);
+        for &(i, n) in Kind::Crusher.cost() {
+            f.inventory.add(i, n);
+        }
         f.place(Kind::Workbench, Tile::default()).unwrap();
         let id = f.place(Kind::Crusher, Tile::new(2, 0, 0)).unwrap();
         f.inventory.add(Item::RawCopper, 1);
         f.auto_feed(id).unwrap();
         let crusher = &f.stations[&id];
-        assert!(status(&f, crusher).0.contains("Steam pipe"));
+        assert_eq!(status(&f, crusher).0, "Steam pipe · X boiler · E here");
         assert!(job(crusher).contains(Recipe::CrushedCopper.name()));
         assert_eq!(rated(crusher), Some(12.));
     }

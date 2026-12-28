@@ -1,7 +1,7 @@
 //! Direction and validation for the socket run that scene::draw already previews.
 //! The ghost and the markers read the same proposed endpoints. The workshop
 //! owns the actual connection, price, and reason a route may be blocked.
-use super::{LinkKind, LinkPreview, Plant, hitbox};
+use super::{LinkKind, LinkPreview, Plant, belt, hitbox};
 use crate::Session;
 use bevy::{pbr::NotShadowCaster, prelude::*};
 use solfall::placement_mark;
@@ -19,6 +19,32 @@ struct View {
 }
 
 impl View {
+    // A diagonal conveyor rounds a corner. Projecting straight between
+    // its ports would point through empty space, or through an obstruction.
+    fn on_deck(mut self, arch: bool) -> Self {
+        let (kind, a, b, _) = self.link;
+        if kind != LinkKind::Belt {
+            return self;
+        }
+        let score = |&(start, end): &(Vec3, Vec3)| {
+            // A long leg can run almost directly away from the player and
+            // hide its arrow. Prefer a visible width close to the reticle.
+            let a = start - self.camera.translation;
+            let b = end - self.camera.translation;
+            let facing = self.camera.forward().dot((a + b).normalize_or_zero());
+            let width = a.normalize_or_zero().distance(b.normalize_or_zero());
+            facing + 0.7 * width.min(0.5)
+        };
+        if let Some((start, end)) = belt::Deck::new(a, b, arch)
+            .spans()
+            .max_by(|x, y| score(x).total_cmp(&score(y)))
+        {
+            self.link.1 = start;
+            self.link.2 = end;
+        }
+        self
+    }
+
     fn layout(self, plant: &Plant) -> Option<Poses> {
         let (kind, from, to, _) = self.link;
         let eye = self.camera.translation;
@@ -59,6 +85,7 @@ impl View {
         // Cover the last few metres, even if the source is across the valley.
         // A close-coupled pair only gets one mark halfway between its ports.
         let span = length.min(4.8);
+        let belt = kind == LinkKind::Belt;
         let count = ((span / 1.6).round() as usize).clamp(1, MARKS - 1);
         let mut poses = [None; MARKS];
         let [verdict, pointers @ ..] = &mut poses;
@@ -72,8 +99,9 @@ impl View {
                 continue;
             }
             let height = depth(point) * half;
-            let scale = (0.28 * height)
-                .min((1.6 * length).max(0.14 * height))
+            let (small, large) = if belt { (0.28, 0.40) } else { (0.14, 0.28) };
+            let scale = (1.6 * length)
+                .clamp(small * height, large * height)
                 .min(1.6);
             let Some(mark) = self.visible(plant, point, kind, scale) else {
                 continue;
@@ -163,17 +191,28 @@ pub(super) fn draw(
 ) {
     let next = plant
         .proposed
+        .map(|mut line| {
+            if let Some([a, b]) = plant.proposed_leads {
+                line.1 = a;
+                line.2 = b;
+            }
+            line
+        })
+        .or(plant.port_marker)
         .filter(|_| session.is_some_and(|s| !s.paused && !s.pack))
         .and_then(|link| {
             let (camera, Projection::Perspective(lens)) = camera.single().ok()? else {
                 return None;
             };
-            Some(View {
-                link,
-                camera: *camera,
-                fov: lens.fov,
-                near: lens.near,
-            })
+            Some(
+                View {
+                    link,
+                    camera: *camera,
+                    fov: lens.fov,
+                    near: lens.near,
+                }
+                .on_deck(plant.proposed_arch),
+            )
         });
     if cache.last == next {
         return;
@@ -230,6 +269,22 @@ mod tests {
             camera: Transform::from_xyz(0., 1.65, 0.),
             near: 0.035,
             fov: 70_f32.to_radians(),
+        }
+    }
+
+    #[test]
+    fn bent_preview_points_along_the_visible_leg_when_the_long_leg_is_end_on() {
+        let a = Vec3::new(-4., 0.74, -1.18);
+        let b = Vec3::new(-7.6, 0.74, 0.);
+        for (from, to) in [(a, b), (b, a)] {
+            let mut v = view(LinkKind::Belt, from, to);
+            v.camera.look_at(Vec3::new(-8., 0., 0.), Vec3::Y);
+            let preview = v.on_deck(false);
+            let (_, first, last, _) = preview.link;
+            assert!((last.z - first.z) * (to.z - from.z) > 0.);
+            let marks = preview.layout(&Plant::default()).unwrap();
+            let arrow = marks[1].unwrap().rotation * Vec3::Y;
+            assert!(arrow.dot(*v.camera.right()).abs() > 0.9);
         }
     }
 

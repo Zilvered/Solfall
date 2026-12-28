@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { constants, copyFileSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { controls } from './field-kit.mjs';
-import { machine } from './progress/kit.mjs';
+import { machine, shiftOutput, takeOutput } from './progress/kit.mjs';
 import { withGame } from './session.mjs';
 
 const source = process.env.SOLFALL_CRUSHER_SAVE;
@@ -50,7 +50,7 @@ await withGame(async game => {
     assert.deepEqual(blocked.input, { 'Copper ore': 20 });
     await capture();
     assert.deepEqual(crusher(await step(600)), blocked);
-    const emptied = await press('Z');
+    const emptied = await shiftOutput(game);
     assert.equal(emptied.field.items['Crushed copper'], (ready.field.items['Crushed copper'] ?? 0) + 64);
     assert.deepEqual(crusher(emptied).output, {});
     const restarted = await step(100);
@@ -59,7 +59,7 @@ await withGame(async game => {
     console.log('Full buffer stopped the crusher. Collecting 64 units restarted it.');
     return;
   }
-  await press('Z');
+  await takeOutput(game, target);
   const clean = await press('U');
   const stock = { ...ready.field.items };
   for (const [item, amount] of Object.entries({ ...initial.input, ...initial.output })) {
@@ -126,17 +126,19 @@ await withGame(async game => {
   assert.equal(crusher(finished).produced, initial.produced + 2);
   assert.deepEqual(finished.field.items, spent);
   await capture();
-  const collected = await panel('Z');
+  const collected = await shiftOutput(game);
   const expected = { ...spent, 'Crushed copper': stock['Crushed copper'] + 2 };
   assert.deepEqual(collected.field.items, expected);
   assert.deepEqual(crusher(collected).output, {});
-  const repeated = await panel('Z');
-  assert.match(repeated.console.notice, /nothing ready to collect/i);
+  const repeated = await shiftOutput(game);
+  assert.ok(repeated.console.open);
   assert.deepEqual(repeated.field.items, expected);
   assert.deepEqual(crusher(repeated), crusher(collected));
 
-  // Between batches both recipe changes work. Cancel a grab without closing the station.
+  // Between batches cycle all four recipes. Cancel a grab without closing the station.
   assert.equal(crusher(await panel('R')).job, 'Grind coal');
+  assert.equal(crusher(await panel('R')).job, 'Crush tin');
+  assert.equal(crusher(await panel('R')).job, 'Crush iron');
   assert.equal(crusher(await panel('R')).job, initial.job);
   const grabbed = await panel('Enter');
   assert.ok(grabbed.field.pack.moving);

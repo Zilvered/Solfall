@@ -73,14 +73,14 @@ impl Cache {
             // staged item this tick. Only flag a due parcel in those cases.
             if src.kind != StationKind::Splitter && !src.output.is_empty() {
                 belt.jammed |= dst.paused
-                    || (!matches!(dst.kind, StationKind::Merger | StationKind::Splitter)
-                        && src.output.iter().all(|(item, _)| dst.space(item) == 0));
+                    || (!matches!(
+                        dst.kind,
+                        StationKind::Merger | StationKind::Splitter | StationKind::BeltPost
+                    ) && src.output.iter().all(|(item, _)| dst.space(item) == 0));
             }
             // Keep one-tick transfer symbols visible until the next dispatch.
-            belt.moving |= matches!(
-                src.kind,
-                StationKind::Crate | StationKind::Merger | StationKind::Splitter
-            ) && link.transfers != 0
+            belt.moving |= src.kind.staging()
+                && link.transfers != 0
                 && f.ticks.saturating_sub(link.last_tick) < 2 * u64::from(HZ);
         }
     }
@@ -306,8 +306,8 @@ mod marker_checks {
     #[test]
     fn due_parcel_conveys_backpressure_until_destination_accepts() {
         let mut f = stocked();
-        let a = f.place(Crate, Tile::default()).unwrap();
-        let b = f.place(Crate, Tile::new(2, 0, 0)).unwrap();
+        let a = f.place(IndustrialCrate, Tile::default()).unwrap();
+        let b = f.place(IndustrialCrate, Tile::new(2, 0, 0)).unwrap();
         f.connect(a, b, LinkKind::Belt).unwrap();
         f.insert(a, Item::Stone, 1).unwrap();
         for _ in 0..2 * HZ {
@@ -332,8 +332,8 @@ mod marker_checks {
     #[test]
     fn full_destination_blocks_dispatch_before_first_parcel() {
         let mut f = stocked();
-        let a = f.place(Crate, Tile::default()).unwrap();
-        let b = f.place(Crate, Tile::new(2, 0, 0)).unwrap();
+        let a = f.place(IndustrialCrate, Tile::default()).unwrap();
+        let b = f.place(IndustrialCrate, Tile::new(2, 0, 0)).unwrap();
         f.connect(a, b, LinkKind::Belt).unwrap();
         f.insert(a, Item::Stone, 1).unwrap();
         f.insert(b, Item::Stone, CRATE_CAPACITY).unwrap();
@@ -398,17 +398,16 @@ mod marker_checks {
         let mut keys = ButtonInput::default();
         keys.press(KeyCode::KeyB);
         app.world_mut()
-            .resource_scope(|world, mut field: Mut<Field>| {
-                let mut plant = world.resource_mut::<Plant>();
-                field.handle_workshop(
-                    &keys,
-                    &crate::Player::in_valley(),
-                    &mut crate::valley::Valley::new(0),
-                    &mut plant,
-                    &crate::building::Buildings::default(),
-                );
-                assert!(field.building());
-            });
+            .resource_mut::<Field>()
+            .build_input(&keys, true);
+        app.update();
+        assert_eq!(app.world().get::<Visibility>(e), Some(&Visibility::Hidden));
+        keys.reset_all();
+        keys.press(KeyCode::Digit1);
+        app.world_mut()
+            .resource_mut::<Field>()
+            .build_input(&keys, true);
+        assert!(app.world().resource::<Field>().building());
         app.update();
         assert_eq!(app.world().get::<Visibility>(e), Some(&Visibility::Hidden));
         assert!(app.world_mut().resource_mut::<Field>().cancel_tool());

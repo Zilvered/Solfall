@@ -22,6 +22,10 @@ impl Inventory {
     pub fn get(&self, item: Item) -> u32 {
         self.0.get(&item).map_or(0, |v| v.count)
     }
+    /// Finished copper from the crusher trial, even after a recipe change.
+    pub fn has_trial_ingot(&self) -> bool {
+        matches!(self.mark(Item::Copper), Some(Pair(_)))
+    }
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -78,6 +82,17 @@ impl Inventory {
             let dest = &mut to.0.get_mut(&item).unwrap().marks;
             dest.extend(self.0[&item].marks.iter().copied().take(n as usize));
         }
+        self.take(item, n);
+    }
+    /// Split off a product stack before applying the player's collection rules.
+    pub(super) fn split_to(&mut self, to: &mut Self, item: Item, n: u32) {
+        let stack = &self.0[&item];
+        assert!(n > 0 && n <= stack.count);
+        to.add(item, n);
+        to.0.get_mut(&item)
+            .unwrap()
+            .marks
+            .extend(stack.marks.iter().copied().take(n as usize));
         self.take(item, n);
     }
     pub(super) fn drain_to(&mut self, to: &mut Self, progress: &mut Progress) {
@@ -157,5 +172,38 @@ impl Inventory {
         for &(i, count) in bill {
             self.add(i, count)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Item::{Copper, CrushedCopper};
+
+    #[test]
+    fn only_a_matching_pair_completes_the_receipt_even_after_the_first_is_spent() {
+        let mut progress = Progress::default();
+        let mut bag = Inventory::default();
+        let mut tray = Inventory::default();
+        tray.add(Copper, 8);
+        tray.drain_to(&mut bag, &mut progress);
+        assert_eq!(progress.paired_ingots(), 0);
+        for id in [7, 9] {
+            tray.put(Copper, 1, Some(Pair(id)));
+            tray.drain_to(&mut bag, &mut progress);
+            assert_eq!(progress.paired_ingots(), 1);
+        }
+        assert!(bag.take(Copper, 10));
+        let mut pile = Inventory::default();
+        pile.put(CrushedCopper, 1, Some(Pair(11)));
+        assert!(!progress.other_half(&pile, CrushedCopper));
+        pile.put(CrushedCopper, 1, Some(Pair(9)));
+        assert!(progress.other_half(&pile, CrushedCopper));
+        assert!(!progress.other_half(&pile, Copper));
+        tray.put(Copper, 1, Some(Pair(7)));
+        assert!(progress.other_half(&tray, Copper));
+        tray.drain_to(&mut bag, &mut progress);
+        assert_eq!(progress.paired_ingots(), 2);
+        assert!(!progress.other_half(&pile, CrushedCopper));
     }
 }

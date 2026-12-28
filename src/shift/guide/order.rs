@@ -17,9 +17,9 @@ pub(super) fn entries(f: &Factory) -> [Entry; 4] {
         } else if bench.is_none() {
             "Build a research bench near the coil line."
         } else if !p.researched(Study::AutomatedAssembly) {
-            "I at the research bench · 4 Research · Finish Automated Assembly."
+            "Right-click the bench · Click 4 Research · Finish Automated Assembly."
         } else {
-            "I at the research bench · 5 Order · Choose Start order."
+            "Right-click the research bench · Click 5 Order · Choose Start order."
         }
         .into(),
         detail: "The bench records deliveries. Factory checks also count before you start.".into(),
@@ -34,13 +34,13 @@ pub(super) fn entries(f: &Factory) -> [Entry; 4] {
         } else if bench.is_none() {
             "Build a research bench for the instrument."
         } else if p.ready_to_read() {
-            "I at the research bench · 5 Order · Select Read trace and press Enter."
+            "Click 5 Order at the bench · Select Read trace and press Enter."
         } else {
             p.order_hint()
         }
         .into(),
         detail: format!(
-            "{} / {ORDER_SIZE} coils received · I then 5 shows the four factory checks.",
+            "{} / {ORDER_SIZE} coils received · Order shows the four factory checks.",
             p.coils
         ),
         done: p.complete,
@@ -123,10 +123,7 @@ fn checks(f: &Factory) -> Entry {
 }
 
 fn ore_route(f: &Factory, ore: Item) -> (String, Vec<Destination>) {
-    let mut targets = stations(f, &[Turbine, Crusher, Hearth]);
-    if ore == Item::RawIron {
-        targets.retain(|t| *t != Station(Crusher));
-    }
+    let mut targets = stations(f, &[Turbine, ElectricFurnace]);
     let name = ore.name();
     // The last load can still be on the belt after the seam runs out.
     if let Some(link) = f
@@ -159,22 +156,19 @@ fn ore_route(f: &Factory, ore: Item) -> (String, Vec<Destination>) {
         {
             if s.output.get(ore) > 0 {
                 return (
-                    format!("{name} ready · Check the receiving inlet for a pause or full buffer."),
+                    format!("{name} · Check the inlet for a pause or full buffer."),
                     vec![Unit(link.to), Unit(s.id)],
                 );
             }
             format!("{name} · {}. Output belt connected.", f.status(s.id))
         } else if s.output.get(ore) > 0 {
-            format!("{name} ready · X at the drill, then E at a hearth to belt it in.")
+            format!("{name} · B → Conveyor. Connect the drill to an LV electric furnace.")
         } else {
-            format!(
-                "{name} · {}. Belt the drill output to a hearth.",
-                f.status(s.id)
-            )
+            format!("{name} · {}. Belt it to an LV furnace.", f.status(s.id))
         }
     } else {
         targets.insert(0, Resource(ore));
-        format!("{name} · Power a drill on the seam and belt its output to a hearth.")
+        format!("{name} · Power a drill on the seam and belt it to an LV furnace.")
     };
     (action, targets)
 }

@@ -2,8 +2,9 @@
 //! owns physical poses and drill claims. Every commit rechecks the current site.
 mod geometry;
 mod routes;
+pub(crate) use routes::{BeltEnd, BeltRequest};
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use crate::{
     motion::{Block, EYE_HEIGHT},
@@ -17,6 +18,10 @@ use solfall_sim::{Factory, HZ, Id, StationKind, Tile};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const REACH: f32 = 6.0;
+/// Construction is measured to the nearest face. Handling stock and
+/// operating machines still require the shorter interaction reach.
+pub const BUILD_REACH: f32 = 14.0;
+pub(crate) type RecoveredLines = Vec<(Id, Id, solfall_sim::LinkKind)>;
 const BAY: f32 = 2.;
 const EDGE: f32 = valley::LIMIT - BAY;
 const EPS: f32 = 0.002;
@@ -45,6 +50,9 @@ pub struct Installations {
     // The simulation bills whole metres of rise. Keep the actual terrain height
     // separately so an intake on the bank neither floats nor sinks on restore.
     pub(crate) levels: BTreeMap<Id, f32>,
+    /// Ordinary deck paths are derived entirely from station poses.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    arches: BTreeSet<(Id, Id)>,
 }
 
 struct Fit {
@@ -66,6 +74,7 @@ impl Installations {
 
     pub fn sync(&self, plant: &mut Plant) {
         plant.sync(&self.factory);
+        plant.set_arches(&self.arches);
         for &id in self.factory.stations.keys() {
             if let Some((base, turns)) = self.pose(id) {
                 plant.pose(id, base, turns);
@@ -131,7 +140,7 @@ impl Installations {
             .keys()
             .filter_map(|&id| {
                 let d = ray_box(origin, dir, self.bounds(id)?)?;
-                (d <= reach.min(REACH)).then_some((id, d))
+                (d <= reach.min(BUILD_REACH)).then_some((id, d))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))?;
         let mut t = 0.;
@@ -146,7 +155,12 @@ impl Installations {
     }
 
     pub fn reachable(&self, feet: Vec3, id: Id) -> bool {
-        self.bounds(id).is_some_and(|b| in_reach(feet, b))
+        self.bounds(id).is_some_and(|b| in_reach(feet, b, REACH))
+    }
+
+    fn build_reachable(&self, feet: Vec3, id: Id) -> bool {
+        self.bounds(id)
+            .is_some_and(|b| in_reach(feet, b, BUILD_REACH))
     }
 
     fn plan(
@@ -156,6 +170,7 @@ impl Installations {
         kind: StationKind,
         point: Vec3,
         turns: u8,
+        moving: Option<Id>,
     ) -> (Fit, Result<(), String>) {
         let sane = point.is_finite();
         let target = if sane { point } else { Vec3::ZERO };
@@ -187,19 +202,32 @@ impl Installations {
                 return Err("Outside the valley".into());
             }
             let b = plant::hitbox(kind, base, ghost.turns);
-            if !in_reach(area.feet, b) {
+            if !in_reach(area.feet, b, BUILD_REACH) {
                 return Err("Move closer to the site".into());
+            }
+            if let Some(id) = moving {
+                self.can_move(area.feet, id)?;
+                if self.pose(id) == Some((base, ghost.turns)) {
+                    return Err("Aim at a new site or press F to rotate".into());
+                }
             }
             // An existing hearth must use the explicit retrofit action. A
             // placement click must never silently detach a working line.
-            if self.factory.station_at(tile).is_some() {
+            if self
+                .factory
+                .station_at(tile)
+                .is_some_and(|id| Some(id) != moving)
+            {
                 return Err("Tile occupied".into());
             }
             if kind == StationKind::Drill && seam.is_none() {
                 return Err("Aim at a free ore seam".into());
             }
-            self.check_site(valley, area, &fit, None)?;
-            self.factory.can_place(kind, tile)
+            self.check_site(valley, area, &fit, moving)?;
+            if moving.is_none() {
+                self.factory.can_place(kind, tile)?;
+            }
+            Ok(())
         })();
         fit.ghost.valid = check.is_ok();
         (fit, check)
@@ -213,8 +241,69 @@ impl Installations {
         point: Vec3,
         turns: u8,
     ) -> (Preview, Result<(), String>) {
-        let (fit, check) = self.plan(valley, area, kind, point, turns);
+        let (fit, check) = self.plan(valley, area, kind, point, turns, None);
         (fit.ghost, check)
+    }
+
+    pub fn can_move(&self, feet: Vec3, id: Id) -> Result<(), String> {
+        let s = self
+            .factory
+            .stations
+            .get(&id)
+            .ok_or("Station no longer exists")?;
+        if !self.build_reachable(feet, id) {
+            return Err("Stay within reach of the original machine".into());
+        }
+        if s.kind == StationKind::Drill {
+            return Err("Drill bound to a seam · Dismantle with K to change deposits".into());
+        }
+        if self
+            .factory
+            .links
+            .iter()
+            .any(|l| l.from == id || l.to == id)
+        {
+            return Err("Disconnect lines first · X at the source, Q at the destination".into());
+        }
+        Ok(())
+    }
+
+    pub fn preview_move(
+        &self,
+        valley: &Valley,
+        area: Area,
+        id: Id,
+        point: Vec3,
+        turns: u8,
+    ) -> (Option<Preview>, Result<(), String>) {
+        let Some(s) = self.factory.stations.get(&id) else {
+            return (None, Err("Station no longer exists".into()));
+        };
+        let (fit, check) = self.plan(valley, area, s.kind, point, turns, Some(id));
+        (Some(fit.ghost), check)
+    }
+
+    /// Only change the pose. A live machine keeps its identity, stock,
+    /// service reserves and partial work through the entire preview.
+    pub fn relocate(
+        &mut self,
+        valley: &Valley,
+        area: Area,
+        id: Id,
+        point: Vec3,
+        turns: u8,
+    ) -> Result<(), String> {
+        let s = self
+            .factory
+            .stations
+            .get(&id)
+            .ok_or("Station no longer exists")?;
+        let (fit, check) = self.plan(valley, area, s.kind, point, turns, Some(id));
+        check?;
+        self.factory.stations.get_mut(&id).unwrap().tile = fit.tile;
+        self.turns.insert(id, fit.ghost.turns);
+        self.levels.insert(id, fit.ghost.base.y);
+        Ok(())
     }
 
     pub fn place(
@@ -225,7 +314,7 @@ impl Installations {
         point: Vec3,
         turns: u8,
     ) -> Result<Id, String> {
-        let (fit, check) = self.plan(valley, area, kind, point, turns);
+        let (fit, check) = self.plan(valley, area, kind, point, turns, None);
         check?;
         let id = self.factory.place(kind, fit.tile)?;
         if let Some(seam) = fit.seam {
@@ -243,8 +332,8 @@ impl Installations {
         Ok(id)
     }
 
-    pub fn upgrade(
-        &mut self,
+    pub(crate) fn check_upgrade(
+        &self,
         valley: &Valley,
         area: Area,
         id: Id,
@@ -252,7 +341,7 @@ impl Installations {
     ) -> Result<(), String> {
         self.factory.can_upgrade(id, kind)?;
         solfall_console::station::retrofit_ready(&self.factory.stations[&id])?;
-        if !self.reachable(area.feet, id) {
+        if !self.build_reachable(area.feet, id) {
             return Err("Move closer to the hearth".into());
         }
         let (base, turns) = self.pose(id).ok_or("Missing hearth")?;
@@ -267,13 +356,24 @@ impl Installations {
             seam: None,
         };
         self.check_site(valley, area, &fit, Some(id))?;
+        Ok(())
+    }
+
+    pub fn upgrade(
+        &mut self,
+        valley: &Valley,
+        area: Area,
+        id: Id,
+        kind: StationKind,
+    ) -> Result<(), String> {
+        self.check_upgrade(valley, area, id, kind)?;
         self.factory.upgrade(id, kind)
     }
 
     /// Recover the full purchase, loose contents and routed cargo. A replacement
     /// drill must claim an actual seam again and cannot inherit the old reserve.
     pub fn dismantle(&mut self, valley: &mut Valley, feet: Vec3, id: Id) -> Result<(), String> {
-        if !self.reachable(feet, id) {
+        if !self.build_reachable(feet, id) {
             return Err("Move closer to the station".into());
         }
         if let Some(&seam) = self.deposits.get(&id) {
@@ -283,6 +383,7 @@ impl Installations {
             }
         }
         self.factory.dismantle(id)?;
+        self.arches.retain(|&(a, b)| a != id && b != id);
         if let Some(seam) = self.deposits.remove(&id) {
             valley.set_drilled(seam, false);
         }
@@ -315,7 +416,11 @@ impl Installations {
     }
 
     /// Check the entire candidate before hiding a single restored resource.
-    pub fn validate(&self, valley: &mut Valley, area: Area) -> Result<(), String> {
+    pub(crate) fn validate(
+        &self,
+        valley: &mut Valley,
+        area: Area,
+    ) -> Result<RecoveredLines, String> {
         self.factory.validate()?;
         let stations = &self.factory.stations;
         if stations.len() != self.turns.len()
@@ -366,14 +471,12 @@ impl Installations {
                 tile: s.tile,
                 seam: self.deposits.get(&id).copied(),
             };
-            self.check_site(valley, area, &fit, Some(id))?;
+            self.check_footprint(valley, area, &fit, Some(id))?;
         }
-        for link in &self.factory.links {
-            self.check_run(valley, area, link.from, link.to, link.kind)?;
-        }
+        let recover = self.saved_routes(valley, area)?;
         for seam in claimed {
             valley.set_drilled(seam, true);
         }
-        Ok(())
+        Ok(recover)
     }
 }

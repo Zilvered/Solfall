@@ -1,12 +1,47 @@
 //! Field connections share panel validation and add a meter for the line in view.
 use super::{Area, Field, LinkKind, Plant, Target, Valley, cycle};
 use bevy::prelude::*;
-use solfall_console::routing::{self, Rate, RouteKey};
+use solfall_console::routing::{self, CONVEYOR_HINT, Rate, RouteKey};
 
 #[cfg(test)]
 mod operator_tests;
 
 impl Field {
+    pub(super) fn quote_line(
+        &self,
+        valley: &Valley,
+        area: Area,
+        key: RouteKey,
+    ) -> Result<(solfall_sim::Item, u32), String> {
+        if key.kind == LinkKind::Belt {
+            return Err(CONVEYOR_HINT.into());
+        }
+        let bill = self
+            .works
+            .quote_link(valley, area, key.from, key.to, key.kind)?;
+        self.check_payment(&[bill])?;
+        Ok(bill)
+    }
+
+    // Both the panel and the field tool must recheck at confirmation. The
+    // player can change a lock or spend stock after seeing a valid preview.
+    pub(super) fn connect_line(
+        &mut self,
+        valley: &Valley,
+        area: Area,
+        key: RouteKey,
+    ) -> Result<(), String> {
+        if key.kind == LinkKind::Belt {
+            return Err(CONVEYOR_HINT.into());
+        }
+        let bill = self.works.factory.link_cost(key.from, key.to, key.kind)?;
+        self.check_payment(&[bill])?;
+        self.works
+            .connect(valley, area, key.from, key.to, key.kind)?;
+        self.paid(&[bill], 1);
+        Ok(())
+    }
+
     pub(super) fn route(
         &mut self,
         keys: &ButtonInput<KeyCode>,
@@ -26,29 +61,49 @@ impl Field {
             plant.preview_link(None);
             self.workshop.meter = default();
             self.workshop.connected = false;
-            self.note("Aim at a destination".into());
+            self.note("Aim at the receiving machine".into());
             return;
         };
+        let kind = self.works.factory.stations[&to].kind;
+        if !kind.has_ports() {
+            plant.preview_link(None);
+            self.workshop.meter = default();
+            self.workshop.connected = false;
+            self.note(format!(
+                "{} is manual   ·   No connection ports",
+                kind.name()
+            ));
+            return;
+        }
         if keys.just_pressed(KeyX) {
             self.workshop.source = Some(to);
             self.workshop.service = None;
             self.workshop.meter = default();
             self.workshop.connected = false;
             plant.preview_link(None);
-            self.note("Aim at a destination".into());
+            self.note("Aim at the receiving machine".into());
             self.revision += 1;
             return;
         }
         let f = &self.works.factory;
+        let existing = f.links.iter().find(|l| l.from == from && l.to == to);
         let mut kind = self
             .workshop
             .service
+            .or_else(|| existing.map(|l| l.kind))
             .or_else(|| f.route(from, to))
-            .unwrap_or(LinkKind::Belt);
+            .or_else(|| f.route(to, from))
+            .unwrap_or(LinkKind::Steam);
         if keys.any_just_pressed([BracketLeft, BracketRight]) {
             let list = LinkKind::ALL;
-            let i = list.iter().position(|k| *k == kind).unwrap();
-            kind = list[cycle(i, list.len(), keys.just_pressed(BracketLeft))];
+            let mut i = list.iter().position(|k| *k == kind).unwrap();
+            loop {
+                i = cycle(i, list.len(), keys.just_pressed(BracketLeft));
+                if list[i] != LinkKind::Belt || existing.is_some_and(|l| l.kind == LinkKind::Belt) {
+                    break;
+                }
+            }
+            kind = list[i];
             self.workshop.service = Some(kind);
         }
         let link = f
@@ -58,9 +113,9 @@ impl Field {
         self.workshop.connected = link.is_some();
         let source = &f.stations[&from];
         let receiver = &f.stations[&to];
+        let key = RouteKey::new(source, receiver, kind);
         let detail = if let Some(link) = link {
             plant.preview_link(None);
-            let key = RouteKey::new(source, receiver, kind);
             let rate = match self.workshop.meter.sample(f, key) {
                 None => "Measuring 10 s".to_owned(),
                 Some(Rate::ItemsPerMinute(n)) => format!("{n:.0}/min"),
@@ -79,20 +134,24 @@ impl Field {
                 };
                 format!("{status}  ·  {rate}  ·  {} {unit}", link.sections)
             }
+        } else if kind == LinkKind::Belt {
+            self.workshop.meter = default();
+            plant.preview_link(None);
+            CONVEYOR_HINT.to_owned()
         } else {
             self.workshop.meter = default();
-            let quote = self.works.quote_link(valley, area, from, to, kind);
-            plant.preview_link(
-                plant
-                    .endpoints(from, to, kind)
-                    .map(|(a, b)| (kind, a, b, quote.is_ok())),
-            );
+            let quote = self.quote_line(valley, area, key);
+            let ports = self.works.service_ports(from, to, kind);
+            plant.preview_service(kind, ports, quote.is_ok());
             match quote {
-                Ok((item, n)) => format!(
-                    "Ready  ·  {n} {}  ·  {} in pack",
-                    item.name(),
-                    f.inventory.get(item)
-                ),
+                Ok((item, n)) => {
+                    let [out, inlet] = ports.expect("a quoted line has both ports").faces();
+                    format!(
+                        "Ready  ·  {n} {} of {}  ·  {out} OUT → {inlet} IN",
+                        item.name(),
+                        self.spendable(item)
+                    )
+                }
                 Err(_)
                     if self.workshop.service.is_none()
                         && f.route(from, to).is_none()
@@ -113,8 +172,7 @@ impl Field {
                 .disconnect(area.feet, from, to, kind)
                 .map(|_| "Line recovered".into())
         } else if keys.just_pressed(KeyE) && !self.workshop.connected {
-            self.works
-                .connect(valley, area, from, to, kind)
+            self.connect_line(valley, area, key)
                 .map(|_| format!("{} connected", kind.name()))
         } else {
             return;
@@ -150,7 +208,7 @@ mod tests {
     }
 
     #[test]
-    fn repeat_rechecks_a_blocked_belt_and_recovers_its_cargo_once() {
+    fn x_cannot_create_a_belt_but_can_inspect_and_recover_its_cargo_once() {
         use KeyCode::*;
         let mut valley = Valley::new(0);
         let mut f = Field::default();
@@ -168,35 +226,44 @@ mod tests {
         };
         let mut place = |x| {
             f.works
-                .place(&mut valley, area, Kind::Crate, Vec3::new(x, 0., 0.), 0)
+                .place(
+                    &mut valley,
+                    area,
+                    Kind::IndustrialCrate,
+                    Vec3::new(x, 0., 0.),
+                    0,
+                )
                 .unwrap()
         };
         let source = place(-14.);
         let dest = place(-6.);
+        let manual = f
+            .works
+            .place(&mut valley, area, Kind::Crate, Vec3::new(-10., 0., -4.), 0)
+            .unwrap();
         let mut plant = Plant::default();
         f.works.sync(&mut plant);
         f.works.factory.insert(source, Item::Iron, 10).unwrap();
         f.workshop.source = Some(source);
+        f.target = Target::Station(manual);
+        f.route(&keys(&[KeyX]), &valley, area, &mut plant);
+        assert_eq!(f.workshop.source, Some(source));
+        assert!(f.workshop.note.contains("No connection ports"));
         f.target = Target::Station(dest);
         let repeat = keys(&[ShiftLeft, KeyE]);
         let idle = keys(&[]);
         let before = f.works.clone();
         f.route(&idle, &valley, area, &mut plant);
-        assert!(f.workshop.note.contains("Ready"));
-        f.route(
-            &repeat,
-            &valley,
-            Area {
-                blocked: &|_| true,
-                ..area
-            },
-            &mut plant,
-        );
-        assert_eq!(f.works, before);
-        assert!(f.message.contains("structure"));
+        assert!(f.workshop.note.contains(CONVEYOR_HINT));
         f.route(&repeat, &valley, area, &mut plant);
+        assert_eq!(f.works, before);
+        assert!(f.message.contains(CONVEYOR_HINT));
+        f.works
+            .connect(&valley, area, source, dest, LinkKind::Belt)
+            .unwrap();
         assert_eq!(f.workshop.source, Some(source));
-        assert_eq!(f.works.factory.inventory.get(Item::Belt), 96);
+        let initial = before.factory.inventory.get(Item::Belt);
+        assert_eq!(f.works.factory.inventory.get(Item::Belt), initial - 4);
         f.route(&idle, &valley, area, &mut plant);
         assert!(f.workshop.note.contains("Measuring"));
         for _ in 0..10 * HZ {
@@ -213,7 +280,7 @@ mod tests {
         f.route(&remove, &valley, area, &mut plant);
         f.route(&remove, &valley, area, &mut plant);
         assert_eq!(f.workshop.source, Some(source));
-        assert_eq!(f.works.factory.inventory.get(Item::Belt), 100);
+        assert_eq!(f.works.factory.inventory.get(Item::Belt), initial);
         assert_eq!(f.works.factory.inventory.get(Item::Iron), 91);
         assert_eq!(f.works.factory.stations[&dest].output.get(Item::Iron), 4);
         assert_eq!(f.works.factory.stations[&source].output.get(Item::Iron), 5);
@@ -222,8 +289,8 @@ mod tests {
         assert_eq!(f.workshop.source, Some(dest));
         f.target = Target::Station(source);
         f.route(&keys(&[KeyE]), &valley, area, &mut plant);
-        assert_eq!(f.workshop.source, None);
-        assert_eq!(f.works.factory.links[0].to, source);
+        assert_eq!(f.workshop.source, Some(dest));
+        assert!(f.works.factory.links.is_empty());
         f.works.validate(&mut valley, area).unwrap();
     }
 }

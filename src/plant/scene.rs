@@ -21,6 +21,7 @@ pub(super) struct Scene {
     placed: BTreeMap<Id, Placed>,
     links: BTreeMap<Key, Connected>,
     ghost: Option<Placed>,
+    ghost_warning: bool,
     preview: Option<(LinkPreview, Connected)>,
 }
 
@@ -43,7 +44,9 @@ struct Library {
 struct Palette {
     body: Handle<StandardMaterial>,
     active: Handle<StandardMaterial>,
+    supply: Handle<StandardMaterial>,
     allowed: Handle<StandardMaterial>,
+    warning: Handle<StandardMaterial>,
     denied: Handle<StandardMaterial>,
     shadow: Handle<StandardMaterial>,
     contact: BoundedMesh,
@@ -51,6 +54,7 @@ struct Palette {
 
 struct Placed {
     pose: Preview,
+    supply: bool,
     activity: Activity,
     parts: Vec<(Motion, Entity)>,
     shadow: Option<Entity>,
@@ -60,6 +64,7 @@ struct Connected {
     path: Vec<Vec3>,
     frame: Entity,
     active: bool,
+    supply: bool,
     treads: Vec<(Vec3, Entity)>,
     cargo: Vec<(Item, Entity)>,
 }
@@ -118,7 +123,9 @@ impl Painter<'_, '_> {
         Palette {
             body: mat(Color::WHITE, AlphaMode::Opaque),
             active: mat(Color::linear_rgb(1.28, 1.38, 1.29), AlphaMode::Opaque),
+            supply: mat(Color::linear_rgb(1.35, 2.65, 2.55), AlphaMode::Opaque),
             allowed: mat(Color::srgba(0.38, 0.99, 0.86, 0.35), AlphaMode::Blend),
+            warning: mat(Color::srgba(1., 0.68, 0.15, 0.42), AlphaMode::Blend),
             denied: mat(Color::srgba(1., 0.34, 0.22, 0.4), AlphaMode::Blend),
             shadow: mat(Color::WHITE, AlphaMode::Blend),
             contact: self.upload(geometry::shadow()),
@@ -186,6 +193,7 @@ impl Placed {
         });
         Self {
             pose: p,
+            supply: false,
             activity: state,
             parts,
             shadow,
@@ -247,6 +255,7 @@ impl Connected {
             path: path.to_owned(),
             frame,
             active: false,
+            supply: false,
             treads,
             cargo: Vec::new(),
         }
@@ -258,9 +267,13 @@ impl Connected {
             let active = run
                 .last_flow
                 .is_some_and(|t| plant.ticks.saturating_sub(t) < 3);
-            if self.active != active {
+            let supply = plant.inspected.is_some()
+                && (plant.inspected == Some(key.1) || plant.suppliers.contains(&key.1));
+            if self.active != active || self.supply != supply {
                 let palette = lib.palette.as_ref().unwrap();
-                let material = if active {
+                let material = if supply {
+                    &palette.supply
+                } else if active {
                     &palette.active
                 } else {
                     &palette.body
@@ -270,6 +283,7 @@ impl Connected {
                     .entity(self.frame)
                     .insert(MeshMaterial3d(material.clone()));
                 self.active = active;
+                self.supply = supply;
             }
             return;
         }
@@ -330,46 +344,102 @@ pub(super) fn draw(plant: Res<Plant>, mut state: Local<Scene>, mut brush: Painte
     let scene = &mut *state;
     let lib = &mut scene.library;
     let palette = lib.palette.get_or_insert_with(|| brush.palette());
-    if scene.preview.as_ref().map(|x| x.0) != plant.proposed {
+    let preview = plant.preview_path();
+    if scene.preview.as_ref().map(|x| x.0) != plant.proposed
+        || scene
+            .preview
+            .as_ref()
+            .is_some_and(|(_, old)| preview.is_some_and(|path| path.points() != old.path))
+    {
         if let Some((_, old)) = scene.preview.take() {
             old.remove(&mut brush);
         }
-        if let Some(spec @ (kind, a, b, valid)) = plant.proposed {
+        if let Some(spec @ (kind, _, _, valid)) = plant.proposed
+            && let Some(path) = preview
+        {
             scene.preview = Some((
                 spec,
-                Connected::new(kind, &[a, b], Some(valid), palette, &mut brush),
+                Connected::new(kind, path.points(), Some(valid), palette, &mut brush),
             ));
         }
     }
-    scene.placed.retain(|&id, old| {
-        let keep = plant
+    // An in-place turn would draw two machines on the exact same surfaces.
+    // Show only the ghost for a legal turn. On rejection the real machine
+    // stays visible with the red marker, ready to cancel or aim elsewhere.
+    let overlaps = |p: Preview| {
+        plant
+            .candidate
+            .filter(|g| g.base == p.base && g.kind == p.kind)
+    };
+    let visible = |id| {
+        plant
             .station(id)
-            .is_some_and(|p| p.kind == old.pose.kind && p.turns == old.pose.turns);
+            .filter(|&p| !overlaps(p).is_some_and(|g| g.valid))
+    };
+    scene.placed.retain(|&id, old| {
+        let keep =
+            visible(id).is_some_and(|p| p.kind == old.pose.kind && p.turns == old.pose.turns);
         if !keep {
             old.remove(&mut brush);
         }
         keep
     });
+    let mut candidate = plant.candidate;
     for (&id, s) in &plant.stations {
-        let p = plant.station(id).unwrap();
+        let Some(p) = visible(id) else { continue };
+        if overlaps(p).is_some() {
+            candidate = None;
+        }
         let model = scene
             .placed
             .entry(id)
             .or_insert_with(|| Placed::new(p, s.activity, false, lib, &mut brush));
+        let supply = plant.suppliers.contains(&id);
+        if model.supply != supply {
+            let palette = lib.palette.as_ref().unwrap();
+            let material = if supply {
+                &palette.supply
+            } else {
+                &palette.body
+            };
+            for &(_, entity) in &model.parts {
+                brush
+                    .commands
+                    .entity(entity)
+                    .insert(MeshMaterial3d(material.clone()));
+            }
+            model.supply = supply;
+        }
         model.update(p, s.activity, &mut brush);
     }
     if let Some(old) = &scene.ghost
-        && plant.candidate.is_none_or(|p| {
+        && candidate.is_none_or(|p| {
             p.kind != old.pose.kind || p.turns != old.pose.turns || p.valid != old.pose.valid
         })
     {
+        scene.ghost_warning = false;
         old.remove(&mut brush);
         scene.ghost = None;
     }
-    if let Some(p) = plant.candidate {
+    if let Some(p) = candidate {
         let ghost = scene
             .ghost
             .get_or_insert_with(|| Placed::new(p, Activity::default(), true, lib, &mut brush));
+        if scene.ghost_warning != plant.preview_warning {
+            let palette = lib.palette.as_ref().unwrap();
+            let material = if plant.preview_warning {
+                &palette.warning
+            } else {
+                &palette.allowed
+            };
+            for &(_, entity) in &ghost.parts {
+                brush
+                    .commands
+                    .entity(entity)
+                    .insert(MeshMaterial3d(material.clone()));
+            }
+            scene.ghost_warning = plant.preview_warning;
+        }
         ghost.update(p, Activity::default(), &mut brush);
     }
     scene.links.retain(|&key, old| {

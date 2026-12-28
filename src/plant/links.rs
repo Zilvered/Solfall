@@ -1,19 +1,29 @@
 //! Connection meshes and cargo placement use identical piecewise-linear
 //! centerlines. The simulation supplies dispatch, arrival and queue order.
-use super::{Run, geometry::*};
+use super::{Run, belt, geometry::*};
 use bevy::prelude::*;
 use solfall_sim::{Item, LinkKind};
 
 #[derive(Clone, Copy)]
 pub(super) enum Path<'a> {
     Direct([V; 2]),
+    Deck(belt::Deck),
     Via(&'a [V]),
 }
 
 impl Path<'_> {
+    pub(super) fn between(kind: LinkKind, a: V, b: V, arch: bool) -> Self {
+        if kind == LinkKind::Belt && (arch || (a.x != b.x && a.z != b.z)) {
+            Self::Deck(belt::Deck::new(a, b, arch))
+        } else {
+            Self::Direct([a, b])
+        }
+    }
+
     pub fn points(&self) -> &[V] {
         match self {
             Self::Direct(p) => p,
+            Self::Deck(deck) => deck.points(),
             Self::Via(p) => p,
         }
     }
@@ -24,25 +34,42 @@ impl Path<'_> {
             .windows(2)
             .map(|p| p[0].distance(p[1]))
             .sum::<f32>();
-        let mut stop = (length - 0.161).max(length * 0.5);
+        // A staging post has an exposed turntable. Carry the parcel all
+        // the way to its center and leave from that same point. An occupied
+        // table, like a machine inlet, queues parcels outside the opening.
+        let table = super::size(solfall_sim::StationKind::BeltPost).x * 0.5;
+        // A parcel starts on the dispatch roller and crosses the receiving
+        // lip. Never make it appear or vanish in the middle of an open run.
+        let from = if run.from_post { -table } else { 0. };
+        let to = if run.onto_post {
+            length + table
+        } else {
+            length
+        };
+        let mut stop = to;
         run.cargo.iter().filter_map(move |c| {
             let elapsed = tick.saturating_sub(c.dispatched);
             let duration = c.arrival.saturating_sub(c.dispatched).max(1);
             let fraction = (elapsed as f32 / duration as f32).min(1.);
-            let margin = 0.16_f32.min(length * 0.25);
-            let s = (margin + (length - margin * 2.) * fraction).min(stop);
+            let s = (from + (to - from) * fraction).min(stop);
             // Maintain a queue when a receiver has no free space.
             stop = (s - 0.39).max(0.);
+            if s < 0. || s > length {
+                let p = self.points();
+                let last = p.len() - 1;
+                let (port, direction, offset) = if s < 0. {
+                    (p[0], p[1] - p[0], s)
+                } else {
+                    (p[last], p[last] - p[last - 1], s - length)
+                };
+                let frame = Segment::new(port, port + direction.with_y(0.))?;
+                return Some((c.item, frame.parcel(offset)));
+            }
             let mut offset = s;
             for ends in self.points().windows(2) {
                 let frame = Segment::new(ends[0], ends[1])?;
                 if offset <= frame.length + 0.0001 {
-                    let pose = Transform {
-                        translation: frame.point(0., 0.009, offset),
-                        rotation: frame.q,
-                        scale: V::splat(0.31),
-                    };
-                    return Some((c.item, pose));
+                    return Some((c.item, frame.parcel(offset)));
                 }
                 offset -= frame.length;
             }
@@ -55,31 +82,22 @@ pub(super) fn port_height(kind: LinkKind) -> f32 {
     match kind {
         LinkKind::Water => 0.41,
         LinkKind::Steam => 1.39,
-        LinkKind::Power => 1.57,
+        LinkKind::Power => 1.74,
         LinkKind::Belt => 0.74,
     }
 }
 
-// A terminal riser seats the end coupling on the base, even at an open
-// machine like the drill where an incoming cable could hit a moving shaft.
-fn terminal(g: &mut Shape, p: V, kind: LinkKind) {
-    let base = p - V::Y * port_height(kind);
-    let (radius, color) = match kind {
-        LinkKind::Steam => (0.079, BAND),
-        LinkKind::Power => (0.043, DARK),
-        LinkKind::Water => (0.069, 0x397688),
-        LinkKind::Belt => (0.054, IRON),
+fn belt_terminal(g: &mut Shape, p: V, toward: V, outlet: bool) {
+    // The machine already owns its mouth. Only the two rail clamps are
+    // installed with a belt, including on an exposed post or turntable.
+    let Some(frame) = Segment::new(p, toward) else {
+        return;
     };
-    let top = if kind == LinkKind::Belt {
-        p - V::Y * 0.08
-    } else {
-        p
-    };
-    g.rod(base + V::Y * 0.102, top, radius, color);
-    g.disc(base + V::Y * 0.139, V::Y, 0.112, 0.101, IRON);
-    g.disc(base + V::Y * 0.196, V::Y, 0.105, 0.031, STEEL);
-    if kind != LinkKind::Belt {
-        g.disc(top - V::Y * 0.15, V::Y, radius * 1.2, 0.048, BRASS);
+    let depth = (frame.length * 0.3).min(0.135);
+    let enamel = if outlet { 0xffc047 } else { 0x42d9d2 };
+    for side in [-1., 1.] {
+        let at = frame.point(side * 0.258, 0.014, depth * 0.5);
+        g.box_q(at, V::new(0.096, 0.153, depth), frame.q, enamel);
     }
 }
 
@@ -106,7 +124,15 @@ impl Segment {
         self.p + self.q * V::new(x, y, z)
     }
 
-    fn belt(&self, g: &mut Shape) -> (V, Shape) {
+    fn parcel(&self, z: f32) -> Transform {
+        Transform {
+            translation: self.point(0., 0.009, z),
+            rotation: self.q,
+            scale: V::splat(0.31),
+        }
+    }
+
+    fn belt(&self, g: &mut Shape, from: V, to: V) -> (V, Shape) {
         let mid = self.length * 0.5;
         let q = self.q;
         let deck = IRON;
@@ -132,16 +158,58 @@ impl Segment {
         }
         // Thin repeated details on long cross-valley spans. Neither route
         // length nor a bad imported coordinate should drive unbounded loops.
-        let supports = ((self.length / 2.4).ceil() as usize).clamp(1, 192);
+        let supports = belt::support_count(self.length);
         for j in 0..=supports {
             let z = self.length * (j as f32 / supports as f32);
             g.disc(self.point(0., -0.092, z), q * V::X, 0.078, 0.601, STEEL);
             if j == 0 || j == supports {
                 continue;
             }
-            let p = self.point(0., -0.123, z);
-            g.slab(p - V::Y * 0.301, V::new(0.098, 0.612, 0.104), IRON);
-            g.slab(p - V::Y * 0.578, V::new(0.527, 0.074, 0.216), DEEP);
+            let top = self.point(0., 0., z);
+            if let Some(foot) = belt::foot(from, to, top) {
+                let height = (top.y - foot.y - 0.10).max(0.04);
+                g.slab(
+                    foot + V::Y * (height * 0.5),
+                    V::new(0.098, height, 0.104),
+                    IRON,
+                );
+                g.slab(foot + V::Y * 0.037, V::new(0.527, 0.074, 0.216), DEEP);
+                if height > 0.9 {
+                    g.slab(
+                        foot + V::Y * (height - 0.15),
+                        V::new(0.13, 0.08, 0.13),
+                        BRASS,
+                    );
+                }
+            }
+        }
+        // Fixed high-contrast chevrons stay readable when the line is idle or
+        // full. The side markings remain visible under a queue of cargo.
+        let count = ((self.length / 1.15).round() as usize).clamp(1, 256);
+        let spacing = self.length / count as f32;
+        let run = (spacing * 0.4).min(0.32);
+        for j in 0..count {
+            let z = spacing * (j as f32 + 0.5);
+            let tip = self.point(0., 0.0075, z + run * 0.3);
+            let edge = q * V::Z * (run * 0.35);
+            for sign in [-1., 1.] {
+                let wing = self.point(0.175 * sign, 0.0075, z - run * 0.3);
+                if sign < 0. {
+                    g.face(wing - edge, wing, tip, tip - edge, 0xffcf56);
+                } else {
+                    g.face(tip - edge, tip, wing, wing - edge, 0xffcf56);
+                }
+                let x = sign * 0.297;
+                let middle = self.point(x, -0.035, z + run * 0.3);
+                for dy in [-0.075, 0.075] {
+                    let tail = self.point(x, -0.035 + dy, z - run * 0.3);
+                    if sign * dy > 0. {
+                        g.face(tail - edge, tail, middle, middle - edge, 0xffcf56);
+                    } else {
+                        g.face(middle - edge, middle, tail, tail - edge, 0xffcf56);
+                    }
+                }
+            }
         }
         let mut treads = Shape::default();
         let n = ((self.length / 0.41).ceil() as usize).clamp(1, 1024);
@@ -154,15 +222,6 @@ impl Segment {
                 q,
                 STEEL,
             );
-            if j % 4 == 0 {
-                // Two flush strips between 6 mm treads and a load at 9 mm.
-                let left = self.point(-0.129, 0.0075, z);
-                let right = self.point(0.129, 0.0075, z);
-                let d = q * V::Z * 0.022_f32.min(pitch * 0.09);
-                let tip = self.point(0., 0.0075, z + pitch * 0.20) - d;
-                treads.face(left, left + d, tip + d, tip, BRASS);
-                treads.face(tip, tip + d, right + d, right, BRASS);
-            }
         }
         (q * V::Z * pitch, treads)
     }
@@ -177,12 +236,32 @@ impl Segment {
         let axis = self.q * V::Z;
         let n = ((self.length / 2.72).ceil() as usize).clamp(1, 192);
         let pitch = self.length / n as f32;
-        y.rod(self.p, self.p + axis * self.length, r, material);
-        for j in 0..=n {
+        let face = axis.with_y(0.).try_normalize().unwrap_or(axis);
+        let sleeve = (pitch * 0.38).min(0.095);
+        let sides = if kind == LinkKind::Power { 6 } else { 12 };
+        for j in 0..n {
             let p = self.p + axis * (pitch * j as f32);
-            y.disc(p, axis, r * 1.42, 0.144, IRON);
-            y.disc(p, axis, r * 1.461, 0.082, trim);
-            if j > 0 && j < n {
+            // Inset both collars into the run. Even adjacent machines on
+            // different levels get a flush cap instead of a protruding rod.
+            y.sweep(
+                p,
+                axis,
+                face,
+                sides,
+                &[
+                    (0., 0., IRON),
+                    (0., r * 1.42, IRON),
+                    (sleeve * 0.42, r * 1.42, IRON),
+                    (sleeve, r * 1.42, trim),
+                    (sleeve, r, IRON),
+                    (pitch - sleeve, r, material),
+                    (pitch - sleeve, r * 1.42, IRON),
+                    (pitch - sleeve * 0.42, r * 1.42, trim),
+                    (pitch, r * 1.42, IRON),
+                    (pitch, 0., IRON),
+                ],
+            );
+            if j > 0 {
                 let base = p - V::Y * port_height(kind);
                 y.rod(base, p, 0.038, STEEL);
                 y.slab(base + V::Y * 0.034, V::new(0.24, 0.068, 0.24), IRON);
@@ -199,16 +278,22 @@ pub(super) struct Line {
 pub(super) fn build(kind: LinkKind, points: &[V]) -> Line {
     let mut frame = Shape::default();
     let mut treads = Vec::new();
-    if let [first, .., last] = points {
-        terminal(&mut frame, *first, kind);
-        terminal(&mut frame, *last, kind);
+    let [first, .., last] = points else {
+        return Line { frame, treads };
+    };
+    if kind == LinkKind::Belt {
+        belt_terminal(&mut frame, *first, points[1], true);
+        belt_terminal(&mut frame, *last, points[points.len() - 2], false);
+        for &joint in &points[1..points.len() - 1] {
+            frame.disc(joint - V::Y * 0.059, V::Y, 0.293, 0.112, IRON);
+        }
     }
     for p in points.windows(2) {
         let Some(segment) = Segment::new(p[0], p[1]) else {
             continue;
         };
         if kind == LinkKind::Belt {
-            treads.push(segment.belt(&mut frame));
+            treads.push(segment.belt(&mut frame, *first, *last));
         } else {
             segment.service(&mut frame, kind);
         }
@@ -222,7 +307,8 @@ pub(super) fn parcel(item: Item) -> Shape {
     let mut y = Shape::default();
     let color = match item {
         Copper | RawCopper | CopperWire | CrushedCopper => COPPER,
-        Steel | SteelPlate | Iron | RawIron | Tin | RawTin => STEEL,
+        Steel | SteelPlate | Iron | RawIron | Tin | RawTin | CrushedTin => STEEL,
+        CrushedIron => OXIDE,
         Coal | Charcoal | CoalDust => DARK,
         RedSample => RED,
         GreenSample => LIP,

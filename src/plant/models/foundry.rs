@@ -123,7 +123,7 @@ pub(super) fn boiler(a: &mut Assembly) {
     );
     valve(y, V::new(0.413, 1.44, 0.814));
     gauge(a, V::new(0.034, 1.79, 0.836));
-    firebox(a, V::new(0., 0.576, 0.789));
+    firebox(a, V::new(0., 0.746, 0.789));
 }
 
 pub(super) fn crusher(a: &mut Assembly) {
@@ -189,6 +189,16 @@ pub(super) fn crusher(a: &mut Assembly) {
     let mut flywheel = Shape::default();
     wheel(&mut flywheel, hub, 0.493, LIP);
     a.moving.push((Motion::Spin(hub, V::Z, -0.74), flywheel));
+    // Louvered exhaust on the opposite face to the flywheel.
+    y.slab(V::new(0., 0.94, -0.677), V::new(0.64, 0.44, 0.17), IRON);
+    y.slab(V::new(0., 0.94, -0.77), V::new(0.56, 0.35, 0.03), DARK);
+    for row in -2..=2 {
+        y.slab(
+            V::new(0., 0.94 + row as f32 * 0.068, -0.802),
+            V::new(0.55, 0.028, 0.056),
+            COPPER,
+        );
+    }
     y.disc(V::new(0.533, 0.95, 0.589), V::Y, 0.103, 0.66, COPPER);
     gauge(a, V::new(0.513, 1.34, 0.717));
 }

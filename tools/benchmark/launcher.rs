@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const BUILD: &str = "utility-routing-1";
+const BUILD: &str = "ports-2";
 const STAGES: [(&str, u64); 6] = [
     ("valley", 30),
     ("workshop", 30),
@@ -275,7 +275,7 @@ fn metric(v: &Value) -> String {
 
 fn review(report: &Value) -> String {
     let mut text = format!(
-        "Solfall benchmark | powered-v1 | {BUILD} | {} | low graphics | AutoNoVsync\n{} | {} | {}\nHardware (installed adapters): {}\n",
+        "Solfall benchmark | powered-v2 | {BUILD} | {} | low graphics | AutoNoVsync\n{} | {} | {}\nHardware (installed adapters): {}\n",
         report["display"],
         report["local_time"],
         report["mode"],
@@ -322,7 +322,7 @@ fn main() -> io::Result<()> {
         "hidden-test"
     } else {
         println!(
-            "Solfall benchmark | powered-v1 | {BUILD} | Native fullscreen\nClose other demanding apps. Leave the game visible. Escape stops the benchmark.\nResults stay on this PC. Review the reports before sharing."
+            "Solfall benchmark | powered-v2 | {BUILD} | Native fullscreen\nClose other demanding apps. Leave the game visible. Escape stops the benchmark.\nResults stay on this PC. Review the reports before sharing."
         );
         if env::args_os().any(|s| s == "--quick") {
             "quick"
@@ -362,7 +362,7 @@ fn main() -> io::Result<()> {
         "Reports: {}\nChecking hardware. Allow extra time for loading and warm-up.",
         dir.display()
     );
-    let mut report = json!({"route":"powered-v1","build":BUILD,"local_time":stamp,"mode":mode,
+    let mut report = json!({"route":"powered-v2","build":BUILD,"local_time":stamp,"mode":mode,
             "display":if hidden {"HIDDEN SMOKE TEST - diagnostic only"} else {"native fullscreen"},"graphics":"low","vsync":"AutoNoVsync","hardware":windows::hardware(),
             "status":"partial","results":[]});
     save(&dir, &report)?;

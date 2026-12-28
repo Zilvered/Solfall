@@ -12,6 +12,23 @@ pub enum Command {
     Pause(Id, bool),
 }
 
+/// The pack slots and the research desk share the same sample wells.
+pub fn wells(factory: &Factory) -> &'static [(Item, u32)] {
+    if factory.allows_item(Item::GreenSample) {
+        &[(Item::RedSample, 1), (Item::GreenSample, 1)]
+    } else {
+        &[(Item::RedSample, 1)]
+    }
+}
+
+pub fn plate_goal(factory: &Factory) -> &'static str {
+    if factory.progress.electric_plates > 0 {
+        "First electric plate complete"
+    } else {
+        "Press steel in an LV bender"
+    }
+}
+
 pub fn apply(factory: &mut Factory, command: Command) -> Result<(), String> {
     use Command::*;
     let id = match command {
@@ -43,12 +60,17 @@ pub fn panel(factory: &Factory, id: Id) -> Result<Panel, String> {
         format!(
             "{}/{} studies complete",
             factory.progress.studies.len(),
-            Study::ALL.len()
+            factory.studies().len()
         ),
     );
     let mut stocked = false;
     let mut can_fill = false;
-    for (item, color) in [(Item::RedSample, "Red"), (Item::GreenSample, "Green")] {
+    for &(item, _) in wells(factory) {
+        let color = if item == Item::RedSample {
+            "Red"
+        } else {
+            "Green"
+        };
         let pack = factory.inventory.get(item);
         stocked |= pack > 0;
         let loaded = bench.input.get(item);
@@ -66,6 +88,7 @@ pub fn panel(factory: &Factory, id: Id) -> Result<Panel, String> {
                 format!("{loaded}/{BUFFER} in well · {pack} in pack"),
             )
             .item(item)
+            .cost(Cost::pack(factory, item, 1))
             .button(Button::new("Insert one", InsertOne(id, item), available)),
         );
     }
@@ -84,8 +107,13 @@ pub fn panel(factory: &Factory, id: Id) -> Result<Panel, String> {
     } else {
         Ok(())
     };
-    let mut controls = Row::new("Sample wells", status)
-        .button(Button::new("Fill both", FillBoth(id), fill))
+    let (label, load) = if factory.is_demo() {
+        ("Sample well", "Fill well")
+    } else {
+        ("Sample wells", "Fill both")
+    };
+    let mut controls = Row::new(label, status)
+        .button(Button::new(load, FillBoth(id), fill))
         .button(Button::new(
             if bench.paused { "Resume" } else { "Pause" },
             Pause(id, !bench.paused),
@@ -101,7 +129,7 @@ pub fn panel(factory: &Factory, id: Id) -> Result<Panel, String> {
         ));
     }
     panel.rows.push(controls);
-    for &study in Study::ALL {
+    for &study in factory.studies() {
         panel.rows.push(study_row(factory, bench, study));
     }
     Ok(panel)
@@ -132,7 +160,7 @@ fn study_row(factory: &Factory, station: &Station, study: Study) -> Row {
                 Command::Cancel(station.id, study),
                 Ok(()),
             ))
-            .hint("Cancellation resets progress and returns both sample stacks to your pack.");
+            .hint("Cancellation resets progress and returns all samples to your pack.");
     }
 
     let availability = if station.paused {
@@ -158,12 +186,16 @@ fn blocked(factory: &Factory, station: &Station, study: Study, hint: String) -> 
     if !factory.progress.copper_trial {
         return ("Copper trial pending".into(), hint);
     }
-    if let Some(required) = study
+    let mut missing = study
         .requires()
         .iter()
-        .find(|&&s| !factory.progress.researched(s))
-    {
-        return (format!("{} pending", required.name()), hint);
+        .filter(|&&s| !factory.progress.researched(s));
+    if let Some(first) = missing.next() {
+        let reason = match missing.next() {
+            Some(second) => format!("{} + {} pending", first.name(), second.name()),
+            None => format!("{} pending", first.name()),
+        };
+        return (reason, hint);
     }
     if study == Study::MaterialHandling && factory.progress.electric_plates == 0 {
         return ("Electric plate trial pending".into(), hint);
@@ -175,7 +207,14 @@ fn blocked(factory: &Factory, station: &Station, study: Study, hint: String) -> 
         }
         let pack = factory.inventory.get(item);
         let advice = if pack >= need - loaded {
-            format!("{pack} in your pack. Insert one at a time or fill both wells.")
+            let action = if factory.is_demo() {
+                "Fill well"
+            } else {
+                "Fill both"
+            };
+            format!(
+                "{pack} in your pack. {action} loads unlocked samples. Press L over a pack stack to unlock it."
+            )
         } else {
             let recipe = if item == Item::RedSample {
                 Recipe::RedSample
@@ -183,9 +222,13 @@ fn blocked(factory: &Factory, station: &Station, study: Study, hint: String) -> 
                 Recipe::GreenSample
             };
             format!(
-                "{} · {} per batch at the workbench",
+                "{} · {} per batch at the {}",
                 recipe.name(),
-                recipe.output().1
+                recipe.output().1,
+                recipe
+                    .bench()
+                    .expect("Sample recipe requires a bench")
+                    .name()
             )
         };
         return (format!("{} · {loaded}/{need} in well", item.name()), advice);
@@ -199,7 +242,10 @@ mod tests {
     use solfall_sim::{HZ, Item::*, StationKind, Study::*, Tile};
 
     fn fixture() -> (Factory, Id) {
-        let mut f = Factory::default();
+        with_bench(Factory::default())
+    }
+
+    fn with_bench(mut f: Factory) -> (Factory, Id) {
         for (x, kind) in [StationKind::Workbench, StationKind::ResearchBench]
             .into_iter()
             .enumerate()
@@ -211,6 +257,34 @@ mod tests {
         }
         let id = f.station_at(Tile::new(1, 0, 0)).unwrap();
         (f, id)
+    }
+
+    #[test]
+    fn demo_offers_one_well_and_stops_research_at_the_electric_press() {
+        let (mut f, id) = with_bench(Factory::first_plate_demo());
+        f.progress.copper_trial = true;
+        f.inventory.add(RedSample, 20);
+        let view = panel(&f, id).unwrap();
+        assert_eq!(view.subtitle, "0/4 studies complete");
+        assert_eq!(view.rows[0].item, Some(RedSample));
+        let load = &view.rows[1].buttons[0];
+        assert_eq!(load.label, "Fill well");
+        assert_eq!(load.action, FillBoth(id).into());
+        assert_eq!(view.rows.len(), 6);
+        assert_eq!(view.rows.last().unwrap().label, ElectricalTheory.name());
+        apply(&mut f, FillBoth(id)).unwrap();
+        for &study in f.studies() {
+            apply(&mut f, Start(id, study)).unwrap();
+            for _ in 0..study.seconds() * HZ {
+                f.tick();
+            }
+        }
+        assert_eq!(panel(&f, id).unwrap().subtitle, "4/4 studies complete");
+        assert!(f.stations[&id].input.is_empty());
+        assert!(crate::order::panel(&f, id).is_err());
+        let craft = crate::station::crafting(&f, 1).unwrap();
+        assert!(!craft.rows.iter().any(|row| row.item == Some(GreenSample)));
+        assert!(craft.rows.iter().any(|row| row.item == Some(Circuit)));
     }
 
     #[test]
@@ -276,6 +350,32 @@ mod tests {
         assert!(row.hint.is_none());
         assert_eq!(row.costs.len(), 2);
         assert!(row.costs.iter().all(|c| c.have == 4 && c.need == 4));
+    }
+
+    #[test]
+    fn electrical_hint_names_the_required_bench_and_both_branches_are_visible() {
+        let (mut f, id) = fixture();
+        f.progress.copper_trial = true;
+        let theory = study_row(&f, &f.stations[&id], ElectricalTheory);
+        let reason = theory.buttons[0].disabled.as_deref().unwrap();
+        assert!(
+            reason.contains(Metalworking.name()) && reason.contains(PrimitiveMetallurgy.name())
+        );
+        f.progress.studies.extend([
+            BasicMechanics,
+            Metalworking,
+            PrimitiveMetallurgy,
+            ElectricalTheory,
+        ]);
+        f.progress.electric_plates = 1;
+        f.inventory.add(RedSample, 4);
+        apply(&mut f, FillBoth(id)).unwrap();
+        let row = study_row(&f, &f.stations[&id], MaterialHandling);
+        assert!(
+            row.hint
+                .unwrap()
+                .contains(StationKind::EngineeringBench.name())
+        );
     }
 
     #[test]

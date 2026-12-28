@@ -1,7 +1,7 @@
 // Fresh valley. Check what the field HUD displays against the pack and world actions.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { controls } from './field-kit.mjs';
+import { controls, finishPick, starterBench } from './field-kit.mjs';
 import { withGame } from './session.mjs';
 
 if (process.argv.includes('--small')) process.env.SOLFALL_MCP_SMALL = '1';
@@ -39,6 +39,7 @@ await withGame(async game => {
   if (start.smooth) await press('F4');
   await aim(1.72, 0.16, -3.3);
   await take('Wood', 4, 'C');
+  await take('Wood', 8, 'C');
   await aim(-1.16, 0.18, -4.6);
   await take('Stone', 4, 'C');
   await press('R');
@@ -46,9 +47,13 @@ await withGame(async game => {
   await aim(3.12, 0.42, -6.9);
   await take('Fiber', 4, 'C');
 
+  const benchId = await starterBench(game);
   const open = await press('Tab');
   assert.ok(open.pack && open.field.hud.packVisible && !open.field.hud.visible);
+  await press('V');
+  await press('W');
   await take('Stone pick', 1, '1');
+  await press('Tab');
   await press('B');
   await press('Down');
   assert.equal((await press('Right')).field.pack.selected, 'Stone pick');
@@ -56,7 +61,7 @@ await withGame(async game => {
   await press('B');
   const ready = await press('Escape');
   assert.equal(ready.field.hud.pinned, 'Stone pick');
-  assert.equal(slot(ready, 0, 'Stone pick', 1).uses, 192);
+  assert.equal(slot(ready, 0, 'Stone pick', 1).uses, 384);
   await capture();
   // Select an empty hand, then the pick. Neither should open a menu or craft.
   const empty = await press('0');
@@ -64,14 +69,15 @@ await withGame(async game => {
   const selected = await press('1');
   assert.ok(!selected.pack && slot(selected, 0, 'Stone pick', 1).active);
   assert.deepEqual(selected.field.items, ready.field.items);
-  await press('E');
-  await take('Hammer', 1, '2');
-  await press('E');
+  await press('V');
+  await press('W');
+  await take('Hammer', 1, '7');
+  await press('V');
   await press('1');
   await trip(...start.copper);
   const mined = await take('Copper ore', 64);
   assert.equal(mined.field.wear, 64);
-  assert.equal(slot(mined, 0, 'Stone pick', 1).uses, 128);
+  assert.equal(slot(mined, 0, 'Stone pick', 1).uses, 320);
   await capture();
   const debug = await press('F3');
   assert.ok(debug.debug && debug.field.hud.visible);
@@ -84,8 +90,7 @@ await withGame(async game => {
   await press('E');
   await press('P');
   assert.equal((await press('Escape')).field.hud.pinned, null);
-  await take('Copper ore', 128);
-  const broken = await take('Copper ore', 192);
+  const broken = await finishPick(game);
   assert.equal(broken.field.hud.slots[0], null);
   assert.equal(broken.field.pack.held, null);
   await capture();
@@ -94,7 +99,7 @@ await withGame(async game => {
   assert.deepEqual(restored.field.items, mined.field.items);
   assert.equal(restored.field.wear, 64);
   const recovered = slot(restored, 0, 'Stone pick', 1);
-  assert.equal(recovered.uses, 128);
+  assert.equal(recovered.uses, 320);
   assert.ok(recovered.active);
   assert.equal(restored.field.hud.pinned, 'Stone pick');
 
@@ -107,31 +112,38 @@ await withGame(async game => {
 
   // Machine selection keeps the number row even with an occupied shortcut.
   await press('R');
-  await aim(1.72, 0.16, -3.3);
-  const supplies = await take('Wood', 4, 'C');
-  assert.equal(supplies.field.items.Wood, 4);
-  await aim(-4, 0, 0);
+  await aim(0, 0, 4);
   await press('B');
   const preview = await press('2');
   assert.equal(preview.field.workshop.building, 'Hearth');
   assert.ok(!preview.pack && preview.field.hud.visible);
-  await press('1');
-  await press('E');
-  assert.equal((await aim(-4,0.7,0)).field.items.Wood, undefined);
+  assert.equal((await press('1')).field.workshop.building, 'Workbench');
+  assert.ok(!(await press('Escape')).paused);
+  const placedBench = await aim(-4, 0.7, 0);
+  assert.equal(placedBench.field.workshop.target, benchId);
+  assert.equal(placedBench.field.items.Wood, undefined);
+  const [title, cost, shortcuts] = placedBench.field.workshop.instructions.split('\n');
+  assert.match(title, /^Workbench +\/ +4 Plank +· +Need 1 more Wood$/);
+  assert.match(cost, /Cost +1 Wood/);
+  assert.match(shortcuts, /right-click.*Crafting.*Move/);
   await capture();
   const bench = await game.perform({op:'step',frames:2,pointer:[0.5,0.5],right:true});
-  assert.ok(bench.console.open && !bench.field.hud.visible && !bench.field.hud.packVisible);
+  assert.ok(bench.pack && bench.field.crafting?.bench && !bench.console.open);
+  assert.equal(bench.field.crafting.recipe, 'Stone pick');
+  assert.ok(!bench.field.hud.visible && !bench.field.hud.packVisible);
   assert.ok((await press('Escape')).field.hud.visible);
   // Visit the production card with navigation, pin, stock and progress all live.
   const guideAtBench = await press('J');
   assert.equal(guideAtBench.guide.title, 'Hearth');
+  assert.equal((await press('Up')).guide.title, 'Stone pick');
   assert.equal((await press('Up')).guide.title, 'Workbench');
   const waypoint = await press('Enter');
   assert.ok(waypoint.guide.visible && waypoint.guide.aimed);
   await press('J');
   const next = await press('T');
   assert.match(next.guide.following, /stone.*hearth/);
-  assert.equal(next.guide.route.name, 'Loose stone');
+  assert.equal(next.guide.route, null);
+  assert.ok(!next.guide.tracked && !next.guide.visible);
   await aim(-1.16, 0.18, -4.6);
   assert.ok((await press('G')).field.items.Stone >= 8);
   await aim(1.72, 0.16, -3.3);
@@ -145,7 +157,7 @@ await withGame(async game => {
     const shop = s.field.workshop;
     const unit = shop.stations.find(m => m.id === shop.target);
     assert.equal(unit?.kind, 'Hearth');
-    assert.ok(s.field.hud.visible && s.guide.visible);
+    assert.ok(s.field.hud.visible && !s.guide.visible);
     return unit;
   }
   assert.match(hearth(placed).status, /Copper ore/);
@@ -166,12 +178,24 @@ await withGame(async game => {
   await capture();
   await press('P');
   const finished = await step(240);
-  assert.match(finished.guide.following, /Collect.*Copper/);
+  assert.match(finished.guide.following, /Right-click the hearth.*Shift-click Output/);
   const readyOutput = hearth(finished).output.Copper;
   assert.ok(readyOutput > 0);
-  const collected = await press('Z');
+  const panel = await game.perform({op:'step',frames:2,pointer:[0.5,0.5],right:true});
+  assert.ok(panel.console.open && panel.field.hud.packVisible);
+  await step(2);
+  await game.perform({op:'step',frames:1,pointer:[0.75,0.13],left:true,keys:['Shift']});
+  await step(2);
+  const collected = await press('Escape');
+  assert.ok(!collected.console.open && !collected.paused);
   assert.ok(collected.field.items.Copper >= readyOutput);
   assert.ok(collected.guide.stepHeading.endsWith(' ' + collected.field.items.Copper + '/12'));
   await capture();
-  console.log('Field HUD passed. Pack shortcuts, wear, restore, panel priority and hearth output.');
+  const later = await step(310);
+  assert.ok(hearth(later).output.Copper > 0);
+  assert.doesNotMatch(later.field.objective ?? '', /ready at|ready to collect/i);
+  assert.doesNotMatch(later.guide.following, /ready at|ready to collect/i);
+  assert.doesNotMatch(later.guide.following, /Right-click|\bZ\b/);
+  await capture();
+  console.log('Field HUD passed. Pack shortcuts, wear, restore, panel priority and one-time hearth guidance.');
 }, { layout: 0 });

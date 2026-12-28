@@ -2,6 +2,10 @@
 
 **Working proposal.** The mining model and Option E are approved. Target roughly 480–730 material types for planning, excluding parts and buildings. Populate a periodic table through discovery. Keep specialized chemistry, isotope studies and additional recovery routes optional. See [processing and metallurgy](metallurgy.md). This roster, source restrictions, processing routes and unlock timing are for review. The atlas covers natural inputs, recovered products and campaign materials. Individual machine parts and detailed recipes belong in the production plans.
 
+## First Shift deposits
+
+The [current valley](../README.md#surface-seams-and-deep-deposits) separates low seams from tall industrial deposits. A pick works only on low seams. An LV drill can use either. New deep deposits hold 7,200 copper or iron ore, 1,800 tin ore or 3,600 coal. Guarantee one of each within the western valley and keep spare hand seams accessible. In the first workshop, crushing one copper, tin or iron ore yields two pieces for smelting. The survey and companion mineral systems below describe later progression.
+
 ## How to read a deposit
 
 A survey pin names a deposit and shows its host rock, primary product, confirmed companions and estimated reserves. A dark silhouette means an unresolved sample. The player can pin an unknown fraction for later research. A core sample reveals the cross-section and separates confidence from ore grade. Show a symbol and a name alongside each color.

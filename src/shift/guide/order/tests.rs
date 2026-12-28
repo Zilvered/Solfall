@@ -150,7 +150,7 @@ fn only_accepted_coils_and_completed_checks_enable_the_reading() {
     f.select(assembler, Recipe::Coil).unwrap();
 
     for (i, &(item, n)) in Recipe::Coil.inputs().iter().enumerate() {
-        let store = place(&mut f, Crate, 5 + i as i32);
+        let store = place(&mut f, IndustrialCrate, 5 + i as i32);
         f.insert(store, item, n * ORDER_SIZE).unwrap();
         f.connect(store, assembler, Belt).unwrap();
     }
@@ -179,18 +179,21 @@ fn only_accepted_coils_and_completed_checks_enable_the_reading() {
     for (ore, x) in [(RawCopper, -4), (RawIron, -6)] {
         assert_eq!(checks(&f).targets[0], Resource(ore));
         let drill = place(&mut f, Drill, x);
-        let hearth = place(&mut f, Hearth, x - 1);
+        let furnace = place(&mut f, ElectricFurnace, x - 1);
+        if ore == RawIron {
+            f.select(furnace, Recipe::Iron).unwrap();
+        }
         f.set_deposit(drill, ore, 1).unwrap();
         f.connect(turbine, drill, Power).unwrap();
-        f.connect(drill, hearth, Belt).unwrap();
+        f.connect(drill, furnace, Belt).unwrap();
         assert_eq!(checks(&f).targets[0], Unit(drill));
-        f.set_paused(hearth, true).unwrap();
+        f.set_paused(furnace, true).unwrap();
         run(&mut f, 8);
         let blocked = &pages(&f)[1];
-        assert_eq!(blocked.targets[0], Unit(hearth));
+        assert_eq!(blocked.targets[0], Unit(furnace));
         assert!(blocked.action.contains("inlet"));
         assert!(!blocked.action.contains("X at the drill"));
-        f.set_paused(hearth, false).unwrap();
+        f.set_paused(furnace, false).unwrap();
         for _ in 0..8 * HZ {
             f.tick();
             if f.links
@@ -200,7 +203,7 @@ fn only_accepted_coils_and_completed_checks_enable_the_reading() {
                 break;
             }
         }
-        assert_eq!(checks(&f).targets[0], Unit(hearth));
+        assert_eq!(checks(&f).targets[0], Unit(furnace));
         assert!(!checks(&f).done);
         run(&mut f, 1);
     }

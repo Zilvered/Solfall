@@ -38,7 +38,9 @@ fn supply(f: &mut Factory, raw: &[(Item, u32)]) {
 }
 
 fn craft(f: &mut Factory, recipe: Recipe, batches: u32) {
-    let panel = station::crafting(f, batches).unwrap();
+    let kind = recipe.bench().unwrap();
+    let bench = f.stations.values().find(|s| s.kind == kind).unwrap();
+    let panel = station::crafting_at(f, bench.id, batches).unwrap();
     press(f, find(panel, Job::Craft { recipe, batches }));
 }
 
@@ -83,9 +85,25 @@ fn advance(f: &mut Factory, seconds: u32) {
 }
 
 fn collect(f: &mut Factory, id: Id) {
-    let panel = inventory::panel(f, Some(id)).unwrap();
     let port = Port::from(&f.stations[&id]);
-    press(f, find(panel, Move::CollectAll(port)));
+    let products: Vec<_> = f.stations[&id].output.iter().collect();
+    assert!(!products.is_empty());
+    for (item, n) in products {
+        for _ in 0..n {
+            let panel = inventory::panel(f, Some(id)).unwrap();
+            press(
+                f,
+                find(
+                    panel,
+                    Move::TakeOutput {
+                        port,
+                        item,
+                        count: 1,
+                    },
+                ),
+            );
+        }
+    }
 }
 
 fn produce(f: &mut Factory, id: Id, recipe: Recipe, batches: u32) {
@@ -123,14 +141,15 @@ fn empty_pack_to_first_study_with_a_cancel_and_restart() {
             batches: 1,
         },
     );
-    assert!(blocked.disabled.as_deref().unwrap().contains(Stone.name()));
+    assert!(blocked.disabled.as_deref().unwrap().contains("workbench"));
     assert!(apply(&mut f, blocked.action).is_err());
     assert_eq!(f, Factory::default());
 
-    supply(&mut f, &[(Wood, 8), (Stone, 21), (Fiber, 2)]);
+    supply(&mut f, &[(Wood, 4)]);
+    f.place(K::Workbench, Tile::new(-1, 0, 0)).unwrap();
+    supply(&mut f, &[(Wood, 4), (Stone, 21), (Fiber, 2)]);
     craft(&mut f, R::Pick, 1);
     craft(&mut f, R::Hammer, 1);
-    f.place(K::Workbench, Tile::new(-1, 0, 0)).unwrap();
     let heat = f.place(K::Hearth, Tile::new(0, 0, 0)).unwrap();
     let kiln = f.place(K::Hearth, Tile::new(2, 0, 1)).unwrap();
     supply(
@@ -146,6 +165,12 @@ fn empty_pack_to_first_study_with_a_cancel_and_restart() {
     craft(&mut f, R::BronzeBlend, 4);
     produce(&mut f, kiln, R::Bronze, 16);
 
+    supply(&mut f, &[(Wood, 1), (Stone, 2)]);
+    craft(&mut f, R::Plank, 1);
+    f.place(K::MechanicalBench, Tile::new(-2, 0, 0)).unwrap();
+    craft(&mut f, R::Casing, 2);
+    craft(&mut f, R::Valve, 1);
+    craft(&mut f, R::Gear, 2);
     let upgrade = find(
         station::panel(&f, heat).unwrap(),
         Job::Retrofit {

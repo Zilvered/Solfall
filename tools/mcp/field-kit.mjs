@@ -5,6 +5,14 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { withGame } from './session.mjs';
 
+// Match the driver's window precedence. A station panel changes the grid's
+// vertical position, so this helper targets the standalone pack only.
+export const small = process.env.SOLFALL_MCP_SMALL === '1' && process.env.SOLFALL_MCP_720 !== '1';
+export function packSlot(n) {
+  assert.ok(Number.isInteger(n) && n >= 0 && n < 50, 'Expected a visible pack slot');
+  return [0.085 + (n % 10) * (small ? 0.063 : 0.0675), 0.235 + Math.floor(n / 10) * 0.11];
+}
+
 // Near seams in src/valley/layout.rs. The optional approach X skirts a resin tree.
 const routes = [
   { Coal: [-15, -22], 'Iron ore': [6, -14], 'Tin ore': [-3, -21] },
@@ -26,10 +34,14 @@ export function controls({ step, state }) {
     return step(2, [], [((s.yaw - yaw + 540) % 360 - 180) / 0.24, (s.pitch - pitch) / 0.24]);
   }
   async function trip(x, z, approach = x) {
-    await press('R');
+    const start = await press('R');
     // Sprint at 8 m/s on the fixed 60 Hz test clock. Stop four metres short.
+    // Pass the north face of the starter bench before turning west.
+    const detour = approach < -2 && start.field.workshop.stations.some(m =>
+      m.kind === 'Workbench' && m.pose[0][0] === -4 && m.pose[0][2] === 0) ? 15 : 0;
+    if (detour) await step(detour, ['Shift', 'W']);
     await step(Math.round(Math.abs(approach) * 7.5), ['Shift', approach < 0 ? 'A' : 'D']);
-    await step(Math.round((-z - 4) * 7.5), ['Shift', 'W']);
+    await step(Math.round((-z - 4) * 7.5) - detour, ['Shift', 'W']);
     return aim(x, 0.68, z);
   }
   async function take(item, count, key = 'G') {
@@ -40,7 +52,36 @@ export function controls({ step, state }) {
   return { press, aim, trip, take };
 }
 
-async function start(game, layout, batch) {
+// From a closed menu with raw mouse input. Keep the paid bench for later jobs.
+export async function starterBench(game) {
+  const { press, aim } = controls(game);
+  const start = await press('R');
+  assert.ok(!start.smooth && start.field.items.Wood >= 4);
+  await aim(-4, 0, 0);
+  await press('B');
+  assert.equal((await press('1')).field.workshop.building, 'Workbench');
+  const built = await press('E');
+  assert.equal(built.field.workshop.stations.length, start.field.workshop.stations.length + 1,
+    built.field.message);
+  const bench = built.field.workshop.stations.at(-1);
+  assert.equal(bench.kind, 'Workbench');
+  assert.deepEqual(bench.pose[0], [-4, 0, 0]);
+  assert.equal(built.field.items.Wood ?? 0, start.field.items.Wood - 4);
+  assert.equal((await aim(-4, 0.7, 0)).field.workshop.target, bench.id);
+  return bench.id;
+}
+
+export async function starterTools(game) {
+  const { press, take } = controls(game);
+  const bench = await starterBench(game);
+  await press('V');
+  await press('W');
+  await take('Stone pick', 1, '1');
+  await press('Escape');
+  return bench;
+}
+
+async function start(game, layout, batch, spares = batch, gather) {
   const { press, aim, take } = controls(game);
   const s = await game.step(30);
   assert.equal(s.frame, 30, 'Start the field kit in a fresh game');
@@ -56,34 +97,59 @@ async function start(game, layout, batch) {
       await press('R');
       await game.step(35, ['W']);
     }
-    await aim(x + offset, y, z);
-    await take(name, batch ? count : 4, batch ? 'G' : 'C');
+    const aimed = await aim(x + offset, y, z);
+    if (gather) {
+      await gather(game, aimed, name, count);
+    } else if (batch && s.field.quick_gather) {
+      await take(name, count);
+    } else {
+      const total = batch ? count : name === 'Wood' ? 8 : 4;
+      for (let n = 4; n <= total; n += 4) await take(name, n, 'C');
+    }
   }
-  await press('Tab');
-  await take('Stone pick', 1, '1');
-  if (batch) {
-    await take('Hammer', 1, '2');
+  await starterTools(game);
+  if (spares) {
+    await press('V');
+    await press('W');
+    await take('Hammer', 1, '7');
     await take('Stone pick', 2, '1');
+    await press('Escape');
   }
-  await press('Escape');
   return s.copper;
 }
 
+// Mine the first steam bill one unit at a time with one stone pick.
+export async function stockOpening(game, layout) {
+  const { press, trip, take } = controls(game);
+  const copper = await start(game, layout, true, false);
+  const seams = { 'Copper ore': copper, ...routes[layout] };
+  for (const [item, count] of [['Copper ore', 13], ['Tin ore', 4], ['Iron ore', 3], ['Coal', 6]]) {
+    await trip(...seams[item]);
+    for (let n = 1; n <= count; n++) {
+      const strike = await take(item, n, 'C');
+      assert.equal(strike.field.sound, item.split(' ')[0]);
+    }
+  }
+  return press('R');
+}
+
 // Leaves the live game at the terrace with the pack closed for follow-on tests.
-export async function stockWorkshop(game, layout) {
+export async function stockWorkshop(game, layout, gather) {
   assert.ok(Number.isInteger(layout) && routes[layout], 'Expected valley layout 0, 1 or 2');
   const { press, trip, take } = controls(game);
-  const copper = await start(game, layout, true);
+  const copper = await start(game, layout, true, true, gather);
   for (const [item, route] of Object.entries({ 'Copper ore': copper, ...routes[layout] })) {
-    await trip(...route);
-    await take(item, 64);
+    const aimed = await trip(...route);
+    if (gather) await gather(game, aimed, item, 64, 'Stone pick');
+    else await take(item, 64);
   }
   const s = await press('R');
   assert.deepEqual(s.field.items, {
-    Wood: 6, Stone: 26, Fiber: 13, Hammer: 1, 'Stone pick': 1,
+    Wood: 2, Stone: 26, Fiber: 13, Hammer: 1, 'Stone pick': 2,
     'Copper ore': 64, Coal: 64, 'Iron ore': 64, 'Tin ore': 64,
   });
-  assert.equal(s.field.wear, 64);
+  assert.equal(s.field.wear, 256);
+  assert.equal(s.field.hud.slots[s.field.pack.equipped].uses, 128);
   assert.deepEqual(s.feet, [0, 0, 0]);
   assert.equal(s.grounded, true);
   assert.equal(s.smooth, false);
@@ -91,12 +157,26 @@ export async function stockWorkshop(game, layout) {
   return s;
 }
 
+// The terrace no longer contains thousands of units in a single seam.
+// Arrive facing copper after the first 64 units, then share the remaining
+// wear across three surface sites. The last coal strike must break the pick.
+export async function finishPick(game) {
+  const { trip, take } = controls(game);
+  await take('Copper ore', 128);
+  await trip(...routes[0]['Iron ore']);
+  await take('Iron ore', 64);
+  await take('Iron ore', 128);
+  await trip(...routes[0].Coal);
+  await take('Coal', 64);
+  return take('Coal', 128);
+}
+
 async function recover(game) {
   const { press, trip, take } = controls(game);
   const copper = await start(game, 0, false);
   await trip(...copper);
-  for (const total of [64, 128, 192]) await take('Copper ore', total);
-  const broken = await game.state();
+  await take('Copper ore', 64);
+  const broken = await finishPick(game);
   assert.ok(!broken.field.items['Stone pick']);
   assert.deepEqual((await press('C')).field.items, broken.field.items);
   await trip(-23, -18);
@@ -106,13 +186,27 @@ async function recover(game) {
   assert.equal(chipped.field.items.Stone, 3);
   assert.equal(chipped.field.wear, 0);
   await game.step(3);
-  await press('Tab');
+  await press('R');
+  await controls(game).aim(-4, 0.7, 0);
+  await press('V');
+  await press('W');
   await take('Stone pick', 1, '1');
   await press('Escape');
+  await trip(-23, -18);
   await take('Stone', 1, 'C');
   await trip(...copper);
-  // One use spent on stone leaves a final partial batch of 63.
-  for (const total of [256, 320, 383]) await take('Copper ore', total);
+  // Empty the remaining copper, coal and tin. The second copper site
+  // supplies one more seam before the replacement breaks on the outcrop.
+  await take('Copper ore', 160);
+  await trip(...routes[0].Coal);
+  await take('Coal', 160);
+  await trip(...routes[0]['Tin ore']);
+  await take('Tin ore', 64);
+  await trip(-32, -34);
+  for (const total of [224, 288, 320]) await take('Copper ore', total);
+  await trip(-23, -18);
+  await take('Stone', 65);
+  await take('Stone', 96);
   const s = await game.state();
   assert.ok(!s.field.items['Stone pick']);
   assert.equal(s.field.wear, 0);

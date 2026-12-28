@@ -296,6 +296,18 @@ pub fn cargo(item: Item, emit: impl FnMut(P, P, P, u32)) {
                 m.chip([x, 0, z], r, h, SEAM)
             }
         }
+        CrushedTin => {
+            m.chip([-21, 0, -10], 22, 30, TIN);
+            m.chip([21, 0, -8], 17, 23, TIN);
+            m.chip([4, 0, 22], 15, 17, TIN);
+            m.chip([-23, 0, 22], 9, 12, TIN_ROCK);
+        }
+        CrushedIron => {
+            m.chip([-25, 0, 11], 18, 24, ORE);
+            m.chip([-8, 0, -21], 16, 18, OXIDE);
+            m.chip([17, 0, 4], 21, 34, ORE);
+            m.chip([0, 0, 29], 8, 13, OXIDE);
+        }
         Copper => m.strip(
             Z,
             base,
@@ -556,8 +568,12 @@ pub fn cargo(item: Item, emit: impl FnMut(P, P, P, u32)) {
             m.rod(X, [-25, 11, 0], 22, 7, HOST);
             match item {
                 Pick | IronPick => {
-                    // Sweep a tapered, curved head across the handle.
-                    let rotate = |p: P| [p[1], p[2], p[0]];
+                    // Narrow the cheeks toward each point as well as curving the
+                    // head. A constant-width strip reads as a flat bar end-on.
+                    let rotate = |[z, x, y]: P| {
+                        let taper = ((0.47 - z.abs()) / 0.33).min(1.);
+                        [x, 0.11 + (y - 0.11) * taper, z]
+                    };
                     Mesh(|a, b, c, finish| (m.0)(rotate(a), rotate(b), rotate(c), finish)).strip(
                         Z,
                         [0, 0, 11],
@@ -744,6 +760,64 @@ pub fn cargo(item: Item, emit: impl FnMut(P, P, P, u32)) {
                 (38, 0, STEEL),
             ],
         ),
+        Casing => {
+            for z in [-31, 31] {
+                m.block([0, 0, z], [72, 48, 10], COPPER);
+                m.block([0, 40, z], [78, 9, 14], BRASS);
+            }
+            for x in [-31, 31] {
+                m.block([x, 0, 0], [10, 48, 52], OXIDE);
+                m.block([x, 40, 0], [14, 9, 48], BRASS);
+            }
+        }
+        Gear => {
+            m.turn(
+                Y,
+                base,
+                12,
+                &[
+                    (0, 0, OXIDE),
+                    (0, 33, COPPER),
+                    (13, 33, BRASS),
+                    (13, 17, OXIDE),
+                    (20, 17, COPPER),
+                    (20, 0, IRON),
+                ],
+            );
+            for (x, z) in [
+                (0, 36),
+                (25, 25),
+                (36, 0),
+                (25, -25),
+                (0, -36),
+                (-25, -25),
+                (-36, 0),
+                (-25, 25),
+            ] {
+                m.block([x, 0, z], [14, 13, 14], BRASS);
+            }
+            m.rod(Y, [0, 20, 0], 2, 9, DEEP);
+        }
+        Valve => {
+            m.turn(
+                X,
+                [0, 17, 0],
+                8,
+                &[
+                    (-39, 0, IRON),
+                    (-39, 17, COPPER),
+                    (-30, 17, BRASS),
+                    (-30, 11, OXIDE),
+                    (30, 11, COPPER),
+                    (30, 17, BRASS),
+                    (39, 17, COPPER),
+                    (39, 0, IRON),
+                ],
+            );
+            m.rod(Y, [0, 17, 0], 34, 9, STEEL);
+            m.rod(Y, [0, 44, 0], 9, 26, RED);
+            m.rod(Y, [0, 53, 0], 4, 7, BRASS);
+        }
         Hull => {
             for z in [-29, 29] {
                 m.block([0, 0, z], [68, 48, 10], DEEP);

@@ -16,7 +16,10 @@ default-members = [".", "crates/solfall_sim", "crates/solfall_console"]
 resolver = "3"
 
 [features]
-benchmark = []
+benchmark = ["solfall_sim/reference-lines"]
+first-plate-demo = []
+machine-tour = ["first-plate-demo"]
+playtest-tools = []
 dev-mcp = ["bevy/bevy_remote"]
 
 [dependencies]

@@ -1,8 +1,8 @@
 use super::*;
 use StationKind::*;
 const GONE: &str = "Station no longer exists";
-pub(super) const FUELS: [Item; 3] = [Item::Coal, Item::Charcoal, Item::Wood];
-pub(super) const TRIAL: &str = "Collect both ingots from one crushed ore";
+pub const FUELS: [Item; 3] = [Item::Coal, Item::Charcoal, Item::Wood];
+pub(super) const TRIAL: &str = "Collect both ingots from one crushed copper ore";
 impl Recipe {
     fn uses(self, item: Item) -> bool {
         self.inputs().iter().any(|entry| entry.0 == item)
@@ -12,16 +12,16 @@ impl Recipe {
 impl Station {
     pub fn space(&self, item: Item) -> u32 {
         match self.kind {
-            Merger | Splitter => self.output.is_empty() as u32,
-            Crate => CRATE_CAPACITY.saturating_sub(self.output.get(item)),
+            Merger | Splitter | BeltPost => self.output.is_empty() as u32,
+            Crate | IndustrialCrate => CRATE_CAPACITY.saturating_sub(self.output.get(item)),
             Boiler if item == Item::Water => (4 * LITRE - self.water) / LITRE,
             _ => BUFFER.saturating_sub(self.input.get(item)),
         }
     }
     pub fn accepts(&self, item: Item) -> bool {
         match self.kind {
-            Crate => true,
-            Workbench | Splitter | Merger => false,
+            Crate | IndustrialCrate => true,
+            Workbench | MechanicalBench | EngineeringBench | Splitter | Merger | BeltPost => false,
             Boiler => item == Item::Water || FUELS.contains(&item),
             ResearchBench => matches!(item, Item::GreenSample | Item::RedSample),
             Hearth if FUELS.contains(&item) => true,
@@ -47,6 +47,7 @@ impl Factory {
     }
     fn gate(&self, gate: Option<Study>) -> Result<(), String> {
         match gate {
+            Some(g) if !self.allows_study(g) => Err(DEMO_LIMIT.into()),
             Some(g) if !self.progress.researched(g) => Err(format!("Study {} first", g.name())),
             _ => Ok(()),
         }
@@ -54,17 +55,20 @@ impl Factory {
     fn require_table(&self) -> Result<(), String> {
         self.stations
             .values()
-            .any(|m| m.kind == Workbench)
+            .any(|m| m.kind.is_bench())
             .then_some(())
             .ok_or_else(|| "Place a workbench first".into())
     }
     pub fn can_craft(&self, recipe: Recipe, batches: u32) -> Result<(), String> {
-        if !recipe.craftable() {
-            return Err("Use a production machine".into());
+        if !self.allows_recipe(recipe) {
+            return Err(DEMO_LIMIT.into());
         }
+        let Some(bench) = recipe.bench() else {
+            return Err("Use a production machine".into());
+        };
         self.gate(recipe.unlock())?;
-        if !recipe.by_hand() {
-            self.require_table()?
+        if !self.stations.values().any(|s| s.kind == bench) {
+            return Err(format!("Place a {} first", bench.name().to_lowercase()));
         }
         let (i, q) = recipe.output();
         if batches > (u32::MAX - self.inventory.get(i)) / q {
@@ -88,13 +92,19 @@ impl Factory {
         self.inventory.check(price, 1)
     }
     pub fn can_place(&self, kind: StationKind, tile: Tile) -> Result<(), String> {
-        self.gate(kind.unlock())?;
         if let Some(id) = self.station_at(tile) {
+            self.gate(kind.unlock())?;
             if self.stations[&id].kind != Hearth || kind.upgrade_cost().is_empty() {
                 return Err("Tile occupied".into());
             }
             return self.can_upgrade(id, kind);
         }
+        self.can_build(kind)
+    }
+    /// Quote a new installation before the player chooses a site.
+    /// An existing hearth may instead qualify for the smaller retrofit bill.
+    pub fn can_build(&self, kind: StationKind) -> Result<(), String> {
+        self.gate(kind.unlock())?;
         if kind == ResearchBench && self.stations.values().any(|m| m.kind == kind) {
             return Err("One research bench per workshop".into());
         }
@@ -172,7 +182,10 @@ impl Factory {
         Ok(())
     }
     pub fn check_recipe(&self, kind: StationKind, recipe: Recipe) -> Result<(), String> {
-        if kind != Workbench && kind.recipes().contains(&recipe) {
+        if !self.allows_station(kind) || !self.allows_recipe(recipe) {
+            return Err(DEMO_LIMIT.into());
+        }
+        if !kind.is_bench() && kind.recipes().contains(&recipe) {
             return self.gate(recipe.unlock());
         }
         Err("Recipe needs another station".into())
@@ -199,6 +212,9 @@ impl Factory {
     }
     pub fn insert(&mut self, id: Id, item: Item, n: u32) -> Result<(), String> {
         let m = self.get(id)?;
+        if !self.allows_station(m.kind) || !self.allows_item(item) {
+            return Err(DEMO_LIMIT.into());
+        }
         if n == 0 || n > self.inventory.get(item) {
             return Err(format!("Need {n} {}", item.name()));
         }
@@ -226,7 +242,7 @@ impl Factory {
             m.water += LITRE * n
         } else {
             self.inventory.transfer(
-                if m.kind == Crate {
+                if m.kind.storage() {
                     &mut m.output
                 } else {
                     &mut m.input
@@ -237,45 +253,62 @@ impl Factory {
         }
         Ok(())
     }
-    /// Keep any in-flight bill intact. Route partial collection through the same
-    /// proof accounting as the full output buffer.
+    /// Pick a side explicitly for slot controls. The generic helper is for
+    /// callers that ask for an item without designating a specific buffer.
     pub fn withdraw_one(&mut self, id: Id, item: Item) -> Result<(), String> {
-        let s = self
-            .stations
-            .get_mut(&id)
-            .ok_or("Station no longer exists")?;
+        if self.get(id)?.output.get(item) > 0 {
+            self.take_output(id, item, 1)
+        } else {
+            self.take_input(id, item)
+        }
+    }
+
+    /// A fuel may also be the finished product. Never borrow from the outlet.
+    pub fn take_input(&mut self, id: Id, item: Item) -> Result<(), String> {
+        let s = self.stations.get_mut(&id).ok_or(GONE)?;
         if self.inventory.get(item) == u32::MAX {
             return Err("Pack full".into());
         }
-        if s.output.get(item) > 0 {
-            let mut unit = crate::Inventory::default();
-            let proof = s.output.mark(item);
-            unit.put(item, 1, proof);
-            s.output.take(item, 1);
-            unit.drain_to(&mut self.inventory, &mut self.progress);
-        } else {
-            if s.kind == ResearchBench || s.input.get(item) == 0 {
-                return Err("No matching stack".into());
-            }
-            let committed = s
-                .recipe
-                .filter(|_| s.work > 0)
-                .and_then(|r| r.inputs().iter().find(|(k, _)| *k == item))
-                .map_or(0, |&(_, n)| n);
-            if s.input.get(item) <= committed {
-                return Err("Reserved for the active batch".into());
-            }
-            s.input.transfer(&mut self.inventory, item, 1);
+        if s.kind == ResearchBench || s.input.get(item) == 0 {
+            return Err("No matching input".into());
         }
+        let committed = s
+            .recipe
+            .filter(|_| s.work > 0)
+            .and_then(|r| r.inputs().iter().find(|(k, _)| *k == item))
+            .map_or(0, |&(_, n)| n);
+        if s.input.get(item) <= committed {
+            return Err("Reserved for the active batch".into());
+        }
+        s.input.transfer(&mut self.inventory, item, 1);
+        Ok(())
+    }
+
+    /// Only transfer the displayed product. A belt can take some or all of
+    /// it mid-drag. Never silently substitute fuel, a later product or a partial stack.
+    pub fn take_output(&mut self, id: Id, item: Item, count: u32) -> Result<(), String> {
+        let station = self.stations.get_mut(&id).ok_or(GONE)?;
+        if count == 0 || count > station.output.get(item) {
+            return Err("Output changed · Pick up the stack again".into());
+        }
+        if self.inventory.get(item).checked_add(count).is_none() {
+            return Err("Pack full".into());
+        }
+        let mut taken = Inventory::default();
+        station.output.split_to(&mut taken, item, count);
+        taken.drain_to(&mut self.inventory, &mut self.progress);
+        self.progress.collected_output |= !station.kind.staging();
         Ok(())
     }
 
     pub fn collect(&mut self, id: Id) -> Result<(), String> {
-        let bin = &mut self.stations.get_mut(&id).ok_or(GONE)?.output;
+        let station = self.stations.get_mut(&id).ok_or(GONE)?;
+        let bin = &mut station.output;
         if bin.is_empty() {
             return Err("Nothing ready to collect".into());
         }
         bin.drain_to(&mut self.inventory, &mut self.progress);
+        self.progress.collected_output |= !station.kind.staging();
         Ok(())
     }
     pub fn unload(&mut self, id: Id) -> Result<(), String> {
@@ -290,24 +323,35 @@ impl Factory {
         Ok(())
     }
     pub fn auto_feed(&mut self, id: Id) -> Result<(), String> {
+        self.auto_feed_available(id, |_| u32::MAX)
+    }
+    /// Use the same ingredient and fuel order when the pack reserves locked stacks.
+    pub fn auto_feed_available(
+        &mut self,
+        id: Id,
+        unlocked: impl Fn(Item) -> u32,
+    ) -> Result<(), String> {
         let m = self.get(id)?;
-        let stocked = |r: Recipe| {
-            r.inputs()
-                .iter()
-                .any(|&(i, _)| m.input.get(i) != 0 || self.inventory.get(i) != 0)
+        // A reserved stack can keep the current recipe selected, but it
+        // cannot justify switching to a recipe we cannot actually load.
+        let stocked = |r: Recipe, current: bool| {
+            r.inputs().iter().any(|&(i, _)| {
+                m.input.get(i) != 0 || (self.inventory.get(i) != 0 && (current || unlocked(i) > 0))
+            })
         };
         if m.work == 0
-            && m.recipe.is_some_and(|r| !stocked(r))
+            && m.recipe.is_some_and(|r| !stocked(r, true))
             && let Some(&r) = m
                 .kind
                 .recipes()
                 .iter()
-                .find(|&&r| stocked(r) && self.gate(r.unlock()).is_ok())
+                .find(|&&r| stocked(r, false) && self.gate(r.unlock()).is_ok())
         {
             self.select(id, r)?
         }
         let m = &self.stations[&id];
         let bill: Bill = match m.kind {
+            ResearchBench if self.is_demo() => &[(Item::RedSample, 1)],
             ResearchBench => &[(Item::RedSample, 1), (Item::GreenSample, 1)],
             Boiler => &[(Item::Water, 1)],
             _ => m.recipe.map_or(&[][..], Recipe::inputs),
@@ -317,6 +361,7 @@ impl Factory {
             .find(|&i| {
                 matches!(m.kind, Hearth | Boiler)
                     && self.inventory.get(i) > 0
+                    && unlocked(i) > 0
                     && !bill.iter().any(|entry| entry.0 == i)
             })
             .map(|i| (i, 8u32.saturating_sub(m.input.get(i))));
@@ -324,6 +369,7 @@ impl Factory {
         for (i, limit) in bill.iter().map(|&(i, _)| (i, BUFFER)).chain(fuel) {
             let n = limit
                 .min(self.stations[&id].space(i))
+                .min(unlocked(i))
                 .min(self.inventory.get(i));
             if n != 0 {
                 self.insert(id, i, n)?;
@@ -342,6 +388,9 @@ impl Factory {
     }
     pub fn can_study(&self, id: Id, study: Study) -> Result<(), String> {
         let m = self.bench(id)?;
+        if !self.allows_study(study) {
+            return Err(DEMO_LIMIT.into());
+        }
         if m.study.is_some() {
             return Err("Experiment already running".into());
         }
@@ -374,6 +423,9 @@ impl Factory {
     }
     pub fn read_trace(&mut self, id: Id) -> Result<(), String> {
         self.bench(id)?;
+        if self.is_demo() {
+            return Err(DEMO_LIMIT.into());
+        }
         let p = &mut self.progress;
         if !p.ready_to_read() {
             return Err(p.order_hint().into());
@@ -381,5 +433,20 @@ impl Factory {
         p.readings = p.readings.saturating_add(1);
         p.complete = true;
         Ok(())
+    }
+}
+
+#[test]
+fn taking_staged_cargo_never_completes_the_machine_output_lesson() {
+    for kind in [Crate, Merger, Splitter] {
+        let mut f = Factory::default();
+        f.install(1, kind, Tile::default());
+        let station = f.stations.get_mut(&1).unwrap();
+        station.output.add(Item::Copper, 1);
+        f.withdraw_one(1, Item::Copper).unwrap();
+        assert!(!f.progress.collected_output);
+        f.stations.get_mut(&1).unwrap().output.add(Item::Copper, 1);
+        f.collect(1).unwrap();
+        assert!(!f.progress.collected_output);
     }
 }

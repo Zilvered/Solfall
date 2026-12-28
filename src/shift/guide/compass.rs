@@ -1,4 +1,4 @@
-//! An exploration heading above the optional destination and steering instructions.
+//! Navigation for a destination explicitly tracked from the field guide.
 use super::*;
 use crate::{
     hud::Fonts,
@@ -28,9 +28,6 @@ pub(super) fn install(app: &mut App) {
 
 #[derive(Component)]
 struct Compass;
-
-#[derive(Component)]
-struct Guidance;
 
 #[derive(Component)]
 enum Line {
@@ -168,9 +165,7 @@ fn setup(mut commands: Commands, fonts: Res<Fonts>, mut images: Option<ResMut<As
                 }
             });
             root.spawn((
-                Guidance,
                 Node {
-                    display: Display::None,
                     height: Px(TRACK),
                     column_gap: Px(10.),
                     ..strip
@@ -220,12 +215,14 @@ fn action(target: Target, field: &Field, valley: &Valley) -> &'static str {
             Some(Method::Gather) => "[LMB] Gather",
             Some(Method::Chip) => "[LMB] Chip by hand",
             Some(Method::Mine) => "[LMB] Mine",
+            Some(Method::DrillOnly) => field.drill_hint(),
             Some(Method::Needs(tool)) if tool.available(field) => "[T] Equip tool",
-            Some(Method::Needs(_)) => "[E] Craft tool",
+            Some(Method::Needs(_)) => "Craft at the Workbench",
             None => "Target unavailable",
         },
         Target::River if field.pail_space().is_ok() => "[LMB] Fill pail",
-        Target::River | Target::Air => "On target",
+        Target::River => "On target",
+        Target::Air => "[RMB] Recover pile",
     }
 }
 
@@ -262,16 +259,10 @@ const TRACK: f32 = 72.;
 
 // Keep both positions above the 23% toast line. Nearby station plates take
 // priority over navigation when neither centered position is free.
-fn safe_top(
-    view: Vec2,
-    scale: f32,
-    fov: f32,
-    tracked: bool,
-    anchors: impl Iterator<Item = Vec3>,
-) -> Option<f32> {
+fn safe_top(view: Vec2, scale: f32, fov: f32, anchors: impl Iterator<Item = Vec3>) -> Option<f32> {
     let width = (view.x * WIDTH / 100.).min(MAX_WIDTH * scale);
     let left = (view.x - width) * 0.5;
-    let height = (HEADING + if tracked { GAP + TRACK } else { 0. }) * scale;
+    let height = (HEADING + GAP + TRACK) * scale;
     let first = TOP * scale;
     let second = (first + height + 6. * scale)
         .min(0.216 * view.y - height)
@@ -314,7 +305,7 @@ struct View<'w, 's> {
 }
 
 impl View<'_, '_> {
-    fn top(&self, player: &Player, scale: f32, tracked: bool) -> Option<f32> {
+    fn top(&self, player: &Player, scale: f32) -> Option<f32> {
         let (Ok(window), Some(plates)) = (self.window.single(), self.plates.as_deref()) else {
             return Some(TOP);
         };
@@ -325,7 +316,6 @@ impl View<'_, '_> {
             Vec2::new(window.width(), window.height()),
             scale,
             self.session.fov,
-            tracked,
             anchors,
         )
     }
@@ -335,14 +325,13 @@ fn refresh(
     (guide, player, field, valley): (Res<Guide>, Res<Player>, Res<Field>, Res<Valley>),
     view: View,
     mut root: Single<&mut Node, With<Compass>>,
-    mut card: Single<&mut Node, (With<Guidance>, Without<Compass>)>,
     pointer: Single<(&Dial, &mut ImageNode, &mut Transform)>,
     mut lines: Query<(&Line, &mut Text, &mut TextFont)>,
     mut scratch: Local<String>,
 ) {
     let scale = view.scale.as_ref().map_or(1., |s| s.0.max(0.01));
-    let Some(top) = (guide.show_heading && !view.session.debug)
-        .then(|| view.top(&player, scale, guide.show_compass))
+    let Some(top) = (guide.show_compass && !view.session.debug)
+        .then(|| view.top(&player, scale))
         .flatten()
     else {
         if root.display != Display::None {
@@ -355,14 +344,6 @@ fn refresh(
     }
     if root.top != Px(top) {
         root.top = Px(top);
-    }
-    let display = if guide.show_compass {
-        Display::Flex
-    } else {
-        Display::None
-    };
-    if card.display != display {
-        card.display = display;
     }
     let (face, turn) = match &guide.route {
         None => (Face::Missing, 0.),
@@ -390,7 +371,6 @@ fn refresh(
                 }
                 21_f32.max(13. / scale)
             }
-            _ if !guide.show_compass => continue,
             Line::Destination => {
                 if let Some(fix) = &guide.route {
                     write!(scratch, "{} · {:.1} m", fix.name, fix.meters).unwrap();
@@ -443,7 +423,7 @@ mod tests {
     #[test]
     fn close_station_symbols_have_priority_over_both_compass_rows() {
         let view = Vec2::new(800., 500.);
-        let dock = |points: &[Vec3]| safe_top(view, 0.6, 90., true, points.iter().copied());
+        let dock = |points: &[Vec3]| safe_top(view, 0.6, 90., points.iter().copied());
         let upper = Vec3::new(0., 5.4, -6.);
         let lower = Vec3::new(0., 3.4, -6.);
         let normal = dock(&[]).unwrap();
@@ -493,7 +473,7 @@ mod tests {
         let valley = Valley::new(0);
         let ore = Target::Resource(valley.nearest(ResourceKind::Copper, SPAWN).unwrap().id);
         let mut field = Field::default();
-        assert_eq!(action(ore, &field, &valley), "[E] Craft tool");
+        assert_eq!(action(ore, &field, &valley), "Craft at the Workbench");
         field.works.factory.inventory.add(Item::Pick, 1);
         field.pack.layout.reconcile(&field.works.factory.inventory);
         assert_eq!(action(ore, &field, &valley), "[T] Equip tool");
@@ -516,7 +496,7 @@ mod tests {
     }
 
     fn check(world: &mut World, expected: [&str; 2], face: Face, direction: Vec3) {
-        assert!(visible::<Compass>(world) && visible::<Guidance>(world));
+        assert!(visible::<Compass>(world));
         let scale = world.resource::<UiScale>().0;
         let mut labels = world.query::<(&Line, &Text, &TextFont)>();
         assert_eq!(labels.iter(world).count(), 5);
@@ -536,7 +516,7 @@ mod tests {
     }
 
     #[test]
-    fn small_window_keeps_heading_while_untracked_and_hides_both_for_debug() {
+    fn small_window_shows_a_compass_only_for_manual_tracking_outside_debug() {
         let mut app = App::new();
         app.init_resource::<Fonts>()
             .init_resource::<Assets<Image>>()
@@ -550,26 +530,24 @@ mod tests {
         app.update();
         assert!(!visible::<Compass>(app.world_mut()));
 
-        app.world_mut().resource_mut::<Guide>().show_heading = true;
+        app.world_mut().resource_mut::<Guide>().show_steps = true;
         app.update();
-        assert!(visible::<Compass>(app.world_mut()));
-        let world = app.world_mut();
-        assert!(!visible::<Guidance>(world));
-        assert!(
-            world
-                .query::<(&Line, &Text)>()
-                .iter(world)
-                .any(|(l, t)| matches!(l, Line::Heading(1)) && t.0 == "E  090°")
-        );
+        assert!(!visible::<Compass>(app.world_mut()));
 
         app.insert_resource(Guide {
-            show_heading: true,
             show_compass: true,
             route: Some(fix()),
             ..default()
         });
         app.update();
         let title = "Hearth #7 · 4.3 m";
+        let world = app.world_mut();
+        assert!(
+            world
+                .query::<(&Line, &Text)>()
+                .iter(world)
+                .any(|(l, t)| matches!(l, Line::Heading(1)) && t.0 == "E  090°")
+        );
         check(
             app.world_mut(),
             [title, "E    ·    Turn right  90°"],

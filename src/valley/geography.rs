@@ -5,7 +5,7 @@ use bevy::prelude::*;
 pub const LIMIT: f32 = 500.;
 pub const SPAWN: Vec3 = Vec3::ZERO;
 pub const WATER_Y: f32 = -0.45;
-pub(super) const GRID: f32 = 4.;
+pub(crate) const GRID: f32 = 4.;
 
 pub fn in_bounds(x: f32, z: f32) -> bool {
     x.abs() <= LIMIT && z.abs() <= LIMIT

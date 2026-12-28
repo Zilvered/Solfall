@@ -6,7 +6,7 @@ use crate::{
     valley::{self, Valley},
 };
 use bevy::prelude::*;
-use solfall_sim::{HZ, Item, LinkKind, Recipe, StationKind, Study};
+use solfall_sim::{HZ, Item, LinkKind, StationKind, Study};
 
 const LENGTH: f32 = 12.;
 const WARMUP: u32 = 100;
@@ -54,17 +54,21 @@ pub(super) fn workshop() -> Result<Installations, String> {
     for (item, count) in [
         (Wood, 4),
         (Stone, 18),
-        (Bronze, 12),
-        (Belt, 4),
+        (Casing, 2),
+        (Valve, 1),
+        (Gear, 2),
+        (Plank, 8),
+        (SteelPlate, 2),
+        (Belt, 8),
         (Pipe, 2),
-        (RawCopper, 8),
+        (RawCopper, 16),
         (Coal, 3),
         (Water, 2),
     ] {
         f.inventory.add(item, count);
     }
     let area = Area {
-        feet: Vec3::new(-10., 0., 1.8),
+        feet: Vec3::new(-10., 0., 4.),
         ground: &|p| valley::height(p.x, p.z),
         blocked: &blocks_spawn,
     };
@@ -73,19 +77,22 @@ pub(super) fn workshop() -> Result<Installations, String> {
     let boiler = place(Boiler, -12., -2.)?;
     let crusher = place(Crusher, -14., 0.)?;
     let hearth = place(Hearth, -6., 0.)?;
+    let outlet = place(IndustrialCrate, -14., 2.)?;
+    let inlet = place(IndustrialCrate, -6., 2.)?;
     works.connect(&valley, area, boiler, crusher, LinkKind::Steam)?;
     works.factory.insert(boiler, Water, 2)?;
     works.factory.insert(boiler, Coal, 2)?;
     works.factory.insert(crusher, RawCopper, 8)?;
-    works.factory.select(hearth, Recipe::SmeltCrushed)?;
-    works.factory.insert(hearth, Coal, 1)?;
-
-    // Heat the boiler and bank four genuine batches before opening the belt.
-    // Roll through the first delivery so every machine is busy at frame one.
+    // Prime the manual machines. Only the two industrial storage units
+    // have belt ports; the crusher's first four pairs are moved by hand.
     for _ in 0..160 * HZ {
         works.tick(&mut valley);
     }
-    works.connect(&valley, area, crusher, hearth, LinkKind::Belt)?;
+    works.factory.collect(crusher)?;
+    works.factory.insert(outlet, CrushedCopper, 8)?;
+    works.factory.insert(hearth, RawCopper, 8)?;
+    works.factory.insert(hearth, Coal, 1)?;
+    works.connect(&valley, area, outlet, inlet, LinkKind::Belt)?;
     for _ in 0..4 * HZ + HZ / 2 {
         works.tick(&mut valley);
     }
@@ -199,7 +206,8 @@ mod tests {
                     .factory
                     .stations
                     .values()
-                    .filter(|s| s.running)
+                    // The two stores also pulse when freight changes hands.
+                    .filter(|s| s.running && !s.kind.storage())
                     .count(),
                 3
             );

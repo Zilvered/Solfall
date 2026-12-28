@@ -79,24 +79,50 @@ impl StationKind {
             _ => 1,
         }
     }
+    pub fn has_ports(self) -> bool {
+        LinkKind::ALL
+            .iter()
+            .any(|&kind| self.can_send(kind) || self.can_receive(kind))
+    }
     pub fn can_send(self, kind: LinkKind) -> bool {
         match kind {
             Water => self == Intake,
             Power => self == Turbine,
             Steam => self == Boiler,
-            Belt => !matches!(self, Workbench | Boiler | ResearchBench | Intake | Turbine),
+            Belt => matches!(
+                self,
+                Assembler
+                    | Bender
+                    | ElectricFurnace
+                    | Drill
+                    | IndustrialCrate
+                    | BeltPost
+                    | Merger
+                    | Splitter
+            ),
         }
     }
     pub fn can_receive(self, kind: LinkKind) -> bool {
         match kind {
             Water => self == Boiler,
-            Power => matches!(self, Drill | Assembler | Bender),
+            Power => matches!(self, Drill | Assembler | Bender | ElectricFurnace),
             Steam => matches!(self, Turbine | Wiremill | Crusher | ForgeHammer),
-            Belt => !matches!(self, Workbench | Intake | Drill | Turbine),
+            Belt => matches!(
+                self,
+                Assembler
+                    | Bender
+                    | ElectricFurnace
+                    | IndustrialCrate
+                    | BeltPost
+                    | Merger
+                    | Splitter
+                    | ResearchBench
+            ),
         }
     }
-    fn staging(self) -> bool {
-        matches!(self, Crate | Merger | Splitter)
+    /// Cargo is held for transfer here, rather than produced by a recipe.
+    pub fn staging(self) -> bool {
+        matches!(self, Crate | IndustrialCrate | BeltPost | Merger | Splitter)
     }
 }
 
@@ -125,15 +151,94 @@ impl Factory {
         LinkKind::ALL_SERVICES
             .iter()
             .copied()
+            .filter(|&k| k != Belt || !self.is_demo())
             .find(|&k| src.kind.can_send(k) && dst.kind.can_receive(k))
     }
     pub fn link_cost(&self, from: Id, to: Id, kind: LinkKind) -> Result<(Item, u32), String> {
+        self.installed_cost(from, to, kind, false)
+    }
+    pub(super) fn installed_cost(
+        &self,
+        from: Id,
+        to: Id,
+        kind: LinkKind,
+        legacy: bool,
+    ) -> Result<(Item, u32), String> {
         let src = self.stations.get(&from).ok_or("Choose a source")?;
         let dst = self.stations.get(&to).ok_or("Choose a destination")?;
+        self.connection_cost(src, dst, kind, legacy)
+    }
+    /// Validate the free end of a preview without placing a post or copying the network.
+    pub fn post_link_cost(
+        &self,
+        existing: Id,
+        tile: Tile,
+        reverse: bool,
+    ) -> Result<(Item, u32), String> {
+        let station = self
+            .stations
+            .get(&existing)
+            .ok_or("Select the connection again")?;
+        let post = Station::new(
+            self.last_id.checked_add(1).ok_or("No station IDs left")?,
+            BeltPost,
+            tile,
+        );
+        if reverse {
+            self.connection_cost(&post, station, Belt, false)
+        } else {
+            self.connection_cost(station, &post, Belt, false)
+        }
+    }
+    fn connection_cost(
+        &self,
+        src: &Station,
+        dst: &Station,
+        kind: LinkKind,
+        legacy: bool,
+    ) -> Result<(Item, u32), String> {
+        let (from, to) = (src.id, dst.id);
+        if kind == Belt && self.is_demo() {
+            return Err(DEMO_LIMIT.into());
+        }
         if from == to {
             return Err("Choose two different stations".into());
         }
-        if !(src.kind.can_send(kind) && dst.kind.can_receive(kind)) {
+        // Old files and the published powered-v2 workload used belt ports
+        // even on hand-fed machines. No gameplay command uses these rules.
+        let ports = if legacy && kind == Belt {
+            matches!(
+                src.kind,
+                Hearth
+                    | Crate
+                    | Crusher
+                    | Wiremill
+                    | ForgeHammer
+                    | FirebrickFurnace
+                    | Assembler
+                    | Bender
+                    | Drill
+                    | Splitter
+                    | Merger
+            ) && matches!(
+                dst.kind,
+                Hearth
+                    | Crate
+                    | Crusher
+                    | Wiremill
+                    | ForgeHammer
+                    | FirebrickFurnace
+                    | Assembler
+                    | Bender
+                    | Boiler
+                    | ResearchBench
+                    | Splitter
+                    | Merger
+            )
+        } else {
+            src.kind.can_send(kind) && dst.kind.can_receive(kind)
+        };
+        if !ports {
             return Err(format!("No matching {} ports", kind.name()));
         }
         if kind == Belt && !self.progress.researched(Study::MaterialHandling) {
@@ -169,10 +274,33 @@ impl Factory {
         if kind == Belt && rise > span {
             return Err("Allow one horizontal tile per metre of belt rise".into());
         }
-        Ok((kind.item(), 1.max(span).max(rise)))
+        // Belts follow two orthogonal legs around a corner. Utilities and
+        // legacy sections still span the straight distance between tiles.
+        let length = if kind == Belt && !legacy {
+            a.x.abs_diff(b.x)
+                .checked_add(a.z.abs_diff(b.z))
+                .ok_or("Conveyor too long")?
+        } else {
+            span
+        };
+        Ok((kind.item(), 1.max(length).max(rise)))
     }
     pub fn connect(&mut self, from: Id, to: Id, kind: LinkKind) -> Result<(), String> {
-        let (i, sections) = self.link_cost(from, to, kind)?;
+        self.install_connection(from, to, kind, false)
+    }
+    /// Build the frozen pre-workshop benchmark only. Omitted from normal binaries.
+    #[cfg(any(test, feature = "reference-lines"))]
+    pub fn connect_reference_belt(&mut self, from: Id, to: Id) -> Result<(), String> {
+        self.install_connection(from, to, Belt, true)
+    }
+    fn install_connection(
+        &mut self,
+        from: Id,
+        to: Id,
+        kind: LinkKind,
+        legacy: bool,
+    ) -> Result<(), String> {
+        let (i, sections) = self.installed_cost(from, to, kind, legacy)?;
         self.inventory.require(i, sections)?;
         self.inventory.take(i, sections);
         self.links.push(Link {
@@ -215,9 +343,10 @@ impl Factory {
         if item == Item::Water || dst.paused || dst.space(item) == 0 {
             return false;
         }
-        if dst.kind == ResearchBench && item == Item::Coil {
+        if dst.kind == ResearchBench {
             let p = &self.progress;
-            return p.order_active
+            return item == Item::Coil
+                && p.order_active
                 && p.coils < ORDER_SIZE
                 && matches!(proof,Some(Proof::Receipt(n)) if
                 !p.receipts.contains(&n));
@@ -325,7 +454,7 @@ impl Factory {
             let bin = &self.stations[&id].output;
             let to = self.links[i].to;
             let dst = &self.stations[&to];
-            let junction = !dst.paused && matches!(dst.kind, Splitter | Merger);
+            let junction = !dst.paused && matches!(dst.kind, Splitter | Merger | BeltPost);
             let choice = bin.iter().find(|&(item, _)| {
                 junction && item != Item::Water || self.accepts_cargo(to, item, bin.mark(item))
             });

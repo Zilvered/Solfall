@@ -18,9 +18,11 @@ pub fn install(app: &mut App) {
 #[derive(Resource)]
 struct Output {
     clips: HashMap<Cue, Handle<AudioSource>>,
-    mix: Sounds,
+    sounds: Sounds,
     slots: [Option<Entity>; MAX_SHOTS],
     steam: Entity,
+    fire: Entity,
+    hit_index: usize,
     stride_index: usize,
 }
 
@@ -36,24 +38,30 @@ fn load(mut commands: Commands, mut assets: ResMut<Assets<AudioSource>>) {
             )
         })
         .collect();
-    let steam = commands
-        .spawn((
-            AudioPlayer::new(clips[&Cue::Steam].clone()),
-            PlaybackSettings::LOOP.with_volume(Volume::Linear(0.)),
-        ))
-        .id();
+    let mut looping = |cue: Cue| {
+        commands
+            .spawn((
+                AudioPlayer::new(clips[&cue].clone()),
+                PlaybackSettings::LOOP.with_volume(Volume::Linear(0.)),
+            ))
+            .id()
+    };
+    let steam = looping(Cue::Steam);
+    let fire = looping(Cue::Fire);
     commands.insert_resource(Output {
         clips,
-        mix: Sounds::new(true),
+        sounds: Sounds::new(true),
         slots: [None; MAX_SHOTS],
         steam,
+        fire,
+        hit_index: 0,
         stride_index: 0,
     });
 }
 
 impl Output {
     fn play(&mut self, commands: &mut Commands, cue: Cue, distance: f32) {
-        if let Some(shot) = self.mix.play_at(cue, distance) {
+        if let Some(shot) = self.sounds.play_at(cue, distance) {
             // A missing output device leaves players pending. Bound that queue too.
             if let Some(old) = self.slots[shot.slot]
                 && let Ok(mut player) = commands.get_entity(old)
@@ -64,6 +72,21 @@ impl Output {
                 const VARIANTS: [f32; 6] = [0.92, 1.01, 0.96, 0.89, 0.98, 0.94];
                 self.stride_index = (self.stride_index + 1) % VARIANTS.len();
                 VARIANTS[self.stride_index]
+            } else if matches!(
+                cue,
+                Cue::Chop
+                    | Cue::Grass
+                    | Cue::HarvestWood
+                    | Cue::HarvestStone
+                    | Cue::Iron
+                    | Cue::Copper
+                    | Cue::Tin
+                    | Cue::Coal
+                    | Cue::Earth
+            ) {
+                const PITCH: [f32; 5] = [0.96, 1., 1.045, 0.98, 1.02];
+                self.hit_index = (self.hit_index + 1) % PITCH.len();
+                PITCH[self.hit_index]
             } else {
                 1.
             };
@@ -89,6 +112,7 @@ struct Listener {
     tick: Option<u64>,
     produced: HashMap<Id, u64>,
     nearest_steam: Option<Vec3>,
+    nearest_fire: Option<Vec3>,
 }
 
 impl Listener {
@@ -116,9 +140,28 @@ impl Listener {
         let mut best = 24.;
         self.nearest_steam = None;
         let mut steam = 24.;
+        self.nearest_fire = None;
+        let mut fire = 24.;
         self.produced
             .retain(|id, _| factory.stations.contains_key(id));
         for (&id, station) in &factory.stations {
+            // A firing furnace sustains a bed of heat. Never play the
+            // metal completion clunk when an ingot crosses its output.
+            if matches!(
+                station.kind,
+                StationKind::Hearth | StationKind::FirebrickFurnace | StationKind::ElectricFurnace
+            ) {
+                if station.running
+                    && let Some((pos, _)) = field.works.pose(id)
+                {
+                    let distance = feet.distance(pos);
+                    if distance < fire {
+                        fire = distance;
+                        self.nearest_fire = Some(pos);
+                    }
+                }
+                continue;
+            }
             let finished = self
                 .produced
                 .insert(id, station.produced)
@@ -169,7 +212,8 @@ fn listen(
         };
     }
     let feet = player.motion.feet;
-    if !session.paused {
+    output.sounds.mix = session.mix;
+    if !session.paused && !session.background {
         if let Some(cue) = field.cue.take() {
             output.play(&mut commands, cue, 0.);
         }
@@ -178,7 +222,6 @@ fn listen(
             output.play(&mut commands, Cue::Button, 0.);
         }
         if listener.walked(feet, player.motion.grounded) {
-            output.mix.mix.footstep_volume = session.footsteps;
             let built = feet.y - crate::valley::height(feet.x, feet.z) > 0.09;
             output.play(
                 &mut commands,
@@ -190,12 +233,16 @@ fn listen(
             output.play(&mut commands, cue, distance);
         }
     }
-    if let Ok(mut sink) = sinks.get_mut(output.steam) {
-        let gain = listener
-            .nearest_steam
-            .filter(|_| !session.paused)
-            .map_or(0., |p| output.mix.gain(Cue::Steam, feet.distance(p)));
-        sink.set_volume(Volume::Linear(gain));
+    for (entity, cue, nearest) in [
+        (output.steam, Cue::Steam, listener.nearest_steam),
+        (output.fire, Cue::Fire, listener.nearest_fire),
+    ] {
+        if let Ok(mut sink) = sinks.get_mut(entity) {
+            let gain = nearest
+                .filter(|_| !session.paused && !session.background)
+                .map_or(0., |p| output.sounds.gain(cue, feet.distance(p)));
+            sink.set_volume(Volume::Linear(gain));
+        }
     }
 }
 
@@ -212,7 +259,7 @@ mod tests {
                 Update,
                 |mut commands: Commands, mut output: ResMut<Output>| {
                     // Simulate a stall longer than every shot, without sleeping.
-                    output.mix = Sounds::new(true);
+                    output.sounds = Sounds::new(true);
                     output.play(&mut commands, Cue::Button, 0.);
                 },
             );
@@ -221,7 +268,50 @@ mod tests {
         app.update();
         let world = app.world_mut();
         assert!(world.get_entity(first).is_err());
-        assert_eq!(world.query::<&AudioPlayer>().iter(world).count(), 2);
+        assert_eq!(world.query::<&AudioPlayer>().iter(world).count(), 3);
+    }
+
+    #[test]
+    fn the_first_gather_uses_the_profile_even_before_a_footstep() {
+        // No AudioPlugin or output device. Check what would reach the source.
+        let mut app = App::new();
+        app.init_resource::<Assets<AudioSource>>()
+            .init_resource::<Session>()
+            .init_resource::<Player>()
+            .init_resource::<Field>()
+            .insert_resource(Report {
+                machine_tour: false,
+                slot: 1,
+                layout: 0,
+                busy: false,
+                saved: 0,
+                restores: 0,
+                recovery: 0,
+            })
+            .add_systems(Startup, load)
+            .add_systems(Update, listen);
+        app.world_mut()
+            .resource_mut::<Session>()
+            .mix
+            .gathering_volume = 0.;
+        app.world_mut().resource_mut::<Field>().cue = Some(Cue::HarvestWood);
+        app.update();
+        assert!(
+            app.world()
+                .resource::<Output>()
+                .slots
+                .iter()
+                .all(Option::is_none)
+        );
+        app.world_mut()
+            .resource_mut::<Session>()
+            .mix
+            .gathering_volume = 0.25;
+        app.world_mut().resource_mut::<Field>().cue = Some(Cue::HarvestWood);
+        app.update();
+        let shot = app.world().resource::<Output>().slots[0].unwrap();
+        let playback = app.world().get::<PlaybackSettings>(shot).unwrap();
+        assert!(matches!(playback.volume, Volume::Linear(g) if g == 0.125));
     }
 
     #[test]
@@ -257,7 +347,7 @@ mod tests {
             ground: &|_| 0.,
             blocked: &|_| false,
         };
-        for item in [Item::Stone, Item::Bronze, Item::Wood] {
+        for item in [Item::Stone, Item::Casing, Item::Gear, Item::Wood] {
             field.works.factory.inventory.add(item, 20);
         }
         field
@@ -293,6 +383,39 @@ mod tests {
             assert_eq!(listener.nearest_steam, (i == 0).then_some(machine));
             assert_eq!(listener.machines(&field, at), None);
         }
+    }
+
+    #[test]
+    fn a_furnace_burns_while_active_without_a_metal_completion_sound() {
+        use crate::install::Area;
+        let mut field = Field::default();
+        let mut valley = crate::valley::Valley::new(0);
+        let pos = Vec3::new(-4., 0., 0.);
+        let area = Area {
+            feet: Vec3::ZERO,
+            ground: &|_| 0.,
+            blocked: &|_| false,
+        };
+        field
+            .works
+            .factory
+            .inventory
+            .add(solfall_sim::Item::Stone, 8);
+        let id = field
+            .works
+            .place(&mut valley, area, StationKind::Hearth, pos, 0)
+            .unwrap();
+        let mut l = Listener::default();
+        for (running, n) in [(true, 0), (true, 1), (false, 2)] {
+            let s = field.works.factory.stations.get_mut(&id).unwrap();
+            s.running = running;
+            s.produced = n;
+            field.works.factory.ticks += 1;
+            assert_eq!(l.machines(&field, Vec3::ZERO), None);
+            assert_eq!(l.nearest_fire.is_some(), running);
+            assert_eq!(l.nearest_steam, None);
+        }
+        assert!(l.machines(&field, Vec3::Z * 60.).is_none());
     }
 
     #[test]

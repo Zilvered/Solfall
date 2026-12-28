@@ -12,6 +12,11 @@ pub(super) fn locate(
 ) -> Option<Fix> {
     let feet = player.motion.feet;
     let (name, position, target) = match destination {
+        Destination::DroppedCopper => (
+            "Dropped copper".to_owned(),
+            receipt::pile(field)?,
+            Target::Air,
+        ),
         Destination::Resource(Item::Water) => {
             let p = river_point(player)?;
             (
@@ -31,7 +36,8 @@ pub(super) fn locate(
                     })
                     .or_else(|| valley.nearest(kind, feet))?
             } else {
-                valley.nearest(kind, feet)?
+                // Early mining directions must never lead to drill-only rock.
+                valley.nearest_matching(kind, feet, |n| !n.requires_drill())?
             };
             let name = match item {
                 Item::Stone if field.method(node) == Method::Gather => "Loose stone",
@@ -48,7 +54,7 @@ pub(super) fn locate(
                 .factory
                 .stations
                 .values()
-                .filter(|s| s.kind == kind)
+                .filter(|s| s.kind == kind || s.kind.supports_bench(kind))
                 .filter_map(|s| Some((s.id, works.pose(s.id)?.0)))
                 .min_by(|(_, a), (_, b)| {
                     a.xz()
@@ -166,7 +172,13 @@ mod tests {
         facing.yaw = player.yaw - fix.turn.to_radians();
         facing.pitch = fix.pitch.to_radians();
         assert_eq!(
-            aim(&facing, valley, &field.works, &default()),
+            aim(
+                &facing,
+                valley,
+                &field.works,
+                &default(),
+                crate::shift::REACH
+            ),
             fix.target,
             "{fix:?}"
         );
@@ -203,6 +215,25 @@ mod tests {
     }
 
     #[test]
+    fn hand_mining_guidance_skips_the_deep_site_under_the_player() {
+        let field = Field::default();
+        for layout in 0..=2 {
+            let valley = Valley::new(layout);
+            let mut player = Player::in_valley();
+            for deep in valley.nodes().iter().filter(|n| n.requires_drill()) {
+                player.motion.feet = deep.position;
+                let goal = locate(Resource(deep.kind.item()), &field, &valley, &player).unwrap();
+                let Target::Resource(id) = goal.target else {
+                    panic!()
+                };
+                let n = valley.node(id).unwrap();
+                assert_eq!(n.kind, deep.kind);
+                assert!(!n.requires_drill());
+            }
+        }
+    }
+
+    #[test]
     fn seams_follow_the_layout_drill_claims_and_exhaustion() {
         let field = Field::default();
         let player = Player::in_valley();
@@ -228,17 +259,24 @@ mod tests {
     }
 
     #[test]
-    fn water_points_hit_from_either_bank_and_in_the_channel() {
-        let field = Field::default();
+    fn water_points_fill_the_pail_from_either_bank_and_in_the_channel() {
         let mut player = Player::in_valley();
-        let valley = Valley::new(0);
-        for x in [14., 24., 35.] {
-            player.motion.feet = Vec3::new(x, valley::height(x, 0.), 0.);
-            let fix = locate(Resource(Item::Water), &field, &valley, &player).unwrap();
-            assert_eq!(fix.target, Target::River);
-            assert_eq!(fix.position.y, valley::WATER_Y);
-            assert!(valley::water(fix.position.x, fix.position.z));
-            check_aim(&fix, &field, &valley, &player);
+        for layout in 0..=2 {
+            let mut valley = Valley::new(layout);
+            for x in [14., 24., 35.] {
+                let mut field = Field::default();
+                field.works.factory.inventory.add(Item::Pail, 1);
+                player.motion.feet = Vec3::new(x, valley::height(x, 0.), 0.);
+                let fix = locate(Resource(Item::Water), &field, &valley, &player).unwrap();
+                assert_eq!(fix.target, Target::River);
+                assert_eq!(fix.position.y, valley::WATER_Y);
+                assert!(valley::water(fix.position.x, fix.position.z));
+                check_aim(&fix, &field, &valley, &player);
+                field.target = fix.target;
+                field.take(&mut valley, false).unwrap();
+                assert_eq!(field.works.factory.inventory.get(Item::Water), 4);
+                assert!(field.take(&mut valley, false).is_err());
+            }
         }
         assert!(banks().iter().all(|p| valley::water(p.x, p.y)));
         for z in [-495., -210., 12., 180., 495.] {
@@ -253,7 +291,8 @@ mod tests {
         let mut field = Field::default();
         let mut valley = Valley::new(0);
         let player = Player::in_valley();
-        let kind = StationKind::Workbench;
+        // A nearby Mechanical bench cannot make Workbench or Engineering recipes.
+        let kind = StationKind::MechanicalBench;
         for &(item, count) in kind.cost() {
             field.works.factory.inventory.add(item, 2 * count);
         }
@@ -267,6 +306,9 @@ mod tests {
             field.works.place(&mut valley, area, kind, base, 1).unwrap()
         });
         let nearest = locate(Station(kind), &field, &valley, &player).unwrap();
+        for other in [StationKind::Workbench, StationKind::EngineeringBench] {
+            assert!(locate(Station(other), &field, &valley, &player).is_none());
+        }
         assert_eq!(nearest.target, Target::Station(near));
         assert_eq!(nearest.meters, 4.);
         assert!(nearest.position.y > 2. && nearest.pitch > 0.);

@@ -1,5 +1,6 @@
 //! Offline benchmark binary. No controller, player saves, networking or sound.
 mod factory;
+mod foundation;
 use super::showcase;
 use crate::{
     Graphics,
@@ -20,6 +21,7 @@ struct Route {
     stage: String,
     count: u32,
     duration: u32,
+    elevation: f32,
     works: Installations,
     first_tick: u64,
     workshop_start: Vec<(solfall_sim::Id, u64, u64)>,
@@ -140,18 +142,23 @@ pub(crate) fn run() -> AppExit {
     .add_systems(Startup, (crate::setup, overlay));
     crate::surface::install(&mut app);
     let mut works = Installations::default();
+    let mut elevation = 0.;
     if count > 0 {
         app.add_plugins(PlantPlugin);
         if count == 3 {
             works = showcase::workshop().expect("workshop fixture");
         } else {
             works.factory = factory::powered(count);
-            for (&id, s) in &works.factory.stations {
+            let pad = foundation::Pad::prepare(
+                count,
+                &mut app.world_mut().resource_mut::<valley::Valley>(),
+            );
+            elevation = pad.top;
+            app.insert_resource(pad)
+                .add_systems(Startup, foundation::draw);
+            for &id in works.factory.stations.keys() {
                 works.turns.insert(id, 2);
-                works.levels.insert(
-                    id,
-                    valley::height(s.tile.x as f32 * 2., s.tile.z as f32 * 2.),
-                );
+                works.levels.insert(id, elevation);
             }
         }
         let mut plant = app.world_mut().resource_mut::<Plant>();
@@ -168,6 +175,7 @@ pub(crate) fn run() -> AppExit {
         stage: name,
         count,
         duration,
+        elevation,
         first_tick: works.factory.ticks,
         workshop_start: if count == 3 {
             workshop_counters(&works.factory)
@@ -222,15 +230,19 @@ fn overlay(mut commands: Commands) {
             ));
         });
 }
-fn pose(count: u32, t: f32) -> Transform {
-    match count {
+fn pose(route: &Route, t: f32) -> Transform {
+    match route.count {
         0 => valley::tour::view(((t * 3.) as usize).min(2), (t * 3.).fract()),
         3 => showcase::view(t * 12.),
         _ => {
-            let scale = (count as f32 / 50.).sqrt();
+            let scale = (route.count as f32 / 50.).sqrt();
             let a = t * 1.4 - 0.7;
-            Transform::from_xyz(a.sin() * 14. * scale, 7. * scale, a.cos() * 14. * scale)
-                .looking_at(Vec3::Y, Vec3::Y)
+            Transform::from_xyz(
+                a.sin() * 14. * scale,
+                route.elevation + 7. * scale,
+                a.cos() * 14. * scale,
+            )
+            .looking_at(Vec3::Y * (route.elevation + 1.), Vec3::Y)
         }
     }
 }
@@ -262,7 +274,7 @@ fn measure(
     let lost_focus = focus.read().any(|event| !event.focused);
     let size = UVec2::new(window.physical_width(), window.physical_height());
     let Some(start) = r.start else {
-        **camera = pose(r.count, 0.);
+        **camera = pose(r, 0.);
         // Begin warm-up only after the first update, excluding world generation.
         if r.last.is_none() {
             r.loaded = now;
@@ -283,7 +295,7 @@ fn measure(
             .as_secs_f64(),
     );
     let duration = f64::from(r.duration);
-    **camera = pose(r.count, (elapsed / duration).min(0.999999) as f32);
+    **camera = pose(r, (elapsed / duration).min(0.999999) as f32);
     let target = (elapsed.min(duration) * f64::from(HZ)) as u64;
     if let Some(mut plant) = plant {
         let f = &mut r.works.factory;
@@ -449,7 +461,7 @@ mod tests {
             f.tick();
             samples.push(start.elapsed().as_nanos());
         }
-        f.validate().unwrap();
+        f.validate_reference().unwrap();
         let steps = u64::from(ticks) + 110;
         let mut active = 0;
         let mut coils = 0;
@@ -471,13 +483,34 @@ mod tests {
         }
         assert_eq!((active, coils), (5000, 3000));
         assert_eq!(f.links.len(), 10_000);
+        // Verify the stress layout outside the timed loop. Each physical
+        // service outlet and inlet must meet its own fitting exactly once.
+        let mut plant = Plant::default();
+        plant.sync(&f);
+        for (&id, station) in &f.stations {
+            let tile = station.tile;
+            plant.pose(id, Vec3::new(tile.x as f32 * 2., 0., tile.z as f32 * 2.), 2);
+        }
+        let mut used = std::collections::BTreeSet::new();
         for link in &f.links {
             if link.kind == solfall_sim::LinkKind::Belt {
                 assert!(link.transfers > 0);
             } else {
                 assert_eq!((link.transfers, link.last_tick), (steps, f.ticks));
+                let (a, b) = plant.endpoints(link.from, link.to, link.kind).unwrap();
+                for (id, socket) in [(link.from, a), (link.to, b)] {
+                    let station = &f.stations[&id];
+                    let tile = station.tile;
+                    let base = Vec3::new(tile.x as f32 * 2., 0., tile.z as f32 * 2.);
+                    let mount = crate::plant::utility::mounts(station.kind)
+                        .find(|m| m.kind == link.kind && base + m.face == socket)
+                        .expect("service endpoint must meet a physical port");
+                    assert_eq!(mount.outlet, id == link.from);
+                    assert!(used.insert((id, link.kind, mount.normal.as_ivec3().to_array())));
+                }
             }
         }
+        assert_eq!(used.len(), 10_000);
         samples.sort_unstable();
         let mean = samples.iter().sum::<u128>() as f64 / samples.len() as f64;
         let p95 = samples[(95 * samples.len()).div_ceil(100) - 1];
@@ -486,6 +519,44 @@ mod tests {
             mean / 1e6,
             p95 as f64 / 1e6
         );
+    }
+
+    #[test]
+    fn powered_lines_keep_their_sections_and_clear_other_machines() {
+        use solfall_sim::LinkKind::*;
+        let f = factory::powered(50);
+        let mut plant = Plant::default();
+        plant.sync(&f);
+        for (&id, station) in &f.stations {
+            let tile = station.tile;
+            plant.pose(id, Vec3::new(tile.x as f32 * 2., 0., tile.z as f32 * 2.), 2);
+        }
+        let mut sections = [0; 3];
+        for link in &f.links {
+            sections[match link.kind {
+                Steam => 0,
+                Power => 1,
+                Belt => 2,
+                Water => unreachable!(),
+            }] += link.sections;
+            let (a, b) = plant.endpoints(link.from, link.to, link.kind).unwrap();
+            // Axis-aligned corridors in plan, independent of terrain height.
+            assert!(a.x == b.x || a.z == b.z);
+            let margin = if link.kind == Belt { 0.30 } else { 0.15 };
+            for (&id, station) in &f.stations {
+                if id == link.from || id == link.to {
+                    continue;
+                }
+                let base = Vec3::new(station.tile.x as f32 * 2., 0., station.tile.z as f32 * 2.);
+                let bounds = crate::plant::hitbox(station.kind, base, 2);
+                assert!(
+                    (a.min(b).xz() - margin).cmpge(bounds.max.xz()).any()
+                        || (a.max(b).xz() + margin).cmple(bounds.min.xz()).any(),
+                    "{link:?} crosses {id}"
+                );
+            }
+        }
+        assert_eq!(sections, [40, 30, 50]);
     }
 
     #[test]
@@ -505,6 +576,6 @@ mod tests {
             50
         );
         assert!(f.links.iter().all(|l| l.transfers > 0));
-        f.validate().unwrap();
+        f.validate_reference().unwrap();
     }
 }

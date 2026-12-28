@@ -1,6 +1,7 @@
 use super::*;
 use Slot::{Auto, Manual};
 use std::{
+    fs,
     sync::atomic::{AtomicU32, Ordering},
     time::{Duration, Instant},
 };
@@ -170,6 +171,26 @@ fn checksum_valid_but_unplayable_snapshots_offer_the_last_valid_state() {
         storage::save(&dir.0, Manual(1), 1, value, |_| Ok(())).unwrap();
         jobs.load(Manual(1)).unwrap();
         assert!(matches!(jobs.finish(), Some(Event::Ready(Manual(1), 4, n)) if n == backup));
+    }
+}
+
+#[test]
+fn demos_keep_separate_slots_settings_and_backups_even_when_portable() {
+    let base = env::current_dir().unwrap();
+    for (local, expected) in [
+        (Some(base.clone()), base.join("Solfall")),
+        (None, base.clone()),
+        (Some(PathBuf::from("relative")), base.clone()),
+    ] {
+        let portable = || base.clone();
+        assert_eq!(
+            profile_root(local.clone(), portable, false),
+            expected.join("saves")
+        );
+        assert_eq!(
+            profile_root(local, portable, true),
+            expected.join("demo/saves")
+        );
     }
 }
 
