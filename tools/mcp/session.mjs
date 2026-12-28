@@ -2,9 +2,9 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { constants, copyFileSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { constants, copyFileSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +22,7 @@ async function freePort() {
   return port;
 }
 
-function connect(server) {
+function connect(server, cwd) {
   let nextId = 0;
   const pending = new Map();
   function send(fields) {
@@ -73,9 +73,20 @@ function connect(server) {
         arguments: { method: 'solfall/test', port, params: { token, action } } });
       const text = response.content[0].text;
       if (response.isError) throw new Error(text.replaceAll(token, '[redacted]'));
-      const parsed = JSON.parse(text);
-      if (parsed.data?.result?.frame === undefined) throw new Error(text.replaceAll(token, '[redacted]').slice(0, 500));
-      return parsed.data.result;
+      let result = JSON.parse(text).data?.result;
+      // The pinned MCP server spills large worlds to a timestamped file.
+      // Keep each child in its own temp directory, even during parallel runs.
+      if (result?.status === 'success' && typeof result.filepath === 'string') {
+        const name = basename(result.filepath);
+        if (!/^brp_response_solfall_test_\d+\.json$/.test(name) || result.filepath !== join(cwd, name)) {
+          throw new Error('Unexpected MCP response path');
+        }
+        const body = readFileSync(result.filepath, 'utf8');
+        unlinkSync(result.filepath);
+        result = JSON.parse(body);
+      }
+      if (result?.frame === undefined) throw new Error(text.replaceAll(token, '[redacted]').slice(0, 500));
+      return result;
     };
   };
 }
@@ -103,12 +114,12 @@ export async function withGame(run, {
     copyFileSync(settingsFrom, join(saves, 'settings.sav'), constants.COPYFILE_EXCL);
   }
   const opts = { windowsHide: true, cwd };
-  const server = spawn(binary, [], { ...opts, env: { ...process.env, RUST_LOG: 'warn' } });
+  const server = spawn(binary, [], { ...opts, env: { ...process.env, TMP: cwd, TEMP: cwd, RUST_LOG: 'warn' } });
   const log = createWriteStream(join(cwd, 'test.log'));
   server.stderr.pipe(log, { end: false });
   let child;
   try {
-    const command = await connect(server)(port, token);
+    const command = await connect(server, cwd)(port, token);
     const args = ['--mcp-test=' + port];
     if (layout !== undefined) {
       if (![0, 1, 2].includes(layout)) throw new Error('Unknown valley layout.');

@@ -24,6 +24,8 @@ Our primary performance goal is a playable late-game factory with thousands of a
 
 Apply [decision 020](decisions.md) from the first workshop onward. For each milestone, play the same factory on both [hardware targets](../design/09-technology.md#low-end-pc-support). Check responsiveness, UI readability and production while walking the line. Record regressions and any untested hardware on the milestone test card. Include the [two-line factory and stress test](early-access.md#release-gates-and-cut-order) in release planning.
 
+The [50-furnace replay](../tools/mcp/README.md#fifty-powered-furnaces) loads a supplied workshop with independent water, steam, power and output belts. The two simulated hours check production and save integrity. The real-time session and hardware targets still need separate testing.
+
 ## UI and inventory overhaul
 
 ### Workshop playtest changes

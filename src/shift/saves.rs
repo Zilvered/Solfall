@@ -464,6 +464,7 @@ fn update(
 #[cfg(test)]
 mod tests {
     mod migration;
+    mod valley_load;
 
     use super::*;
     use bevy::input::keyboard::KeyCode::{F6, F7, F9, F10};

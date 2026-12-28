@@ -4,7 +4,7 @@ mod geometry;
 mod routes;
 pub(crate) use routes::{BeltEnd, BeltRequest};
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use crate::{
     motion::{Block, EYE_HEIGHT},
