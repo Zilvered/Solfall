@@ -289,7 +289,7 @@ pub(crate) fn interact(
 ) {
     use KeyCode::*;
     let lost = input.focus.read().any(|event| !event.focused);
-    if !session.paused || (session.title && !panel.open) {
+    if !session.paused || session.save_menu || (session.title && !panel.open) {
         return;
     }
     if session.background || (input.window.visible && (!input.window.focused || lost)) {

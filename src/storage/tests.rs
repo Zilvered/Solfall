@@ -195,6 +195,51 @@ fn interruption_at_each_rename_boundary_leaves_a_loadable_copy() {
 }
 
 #[test]
+fn a_stale_slot_is_rejected_under_lock_before_staging_or_rotation() {
+    let dir = Temp::new();
+    let root = &dir.0;
+    let slot = Manual(2);
+    for payload in ["one", "two", "three"] {
+        save(root, slot, 1, payload.as_bytes(), |_| Ok(())).unwrap();
+    }
+    let scanned = slot.info(root).unwrap();
+    // A second instance commits after the menu opened. Different lengths
+    // guarantee a detectable change even on a coarse filesystem clock.
+    save(root, slot, 1, b"another shift", |_| Ok(())).unwrap();
+    let path = slot.path(root).unwrap();
+    fs::write(path.with_extension("tmp"), b"unfinished").unwrap();
+    let contents = || {
+        ["sav", "bak1", "bak2", "tmp"].map(|ext| {
+            let file = path.with_extension(ext);
+            (
+                fs::read(&file).unwrap(),
+                fs::metadata(file).unwrap().modified().ok(),
+            )
+        })
+    };
+    let before = contents();
+    let overwrite = || {
+        save_guarded(
+            root,
+            slot,
+            1,
+            b"stale",
+            SaveGuard::Unchanged(scanned),
+            |_| -> io::Result<()> { panic!("stale writes must fail before decoding") },
+        )
+    };
+
+    // Lock contention takes precedence even though the metadata is stale.
+    let lock = File::open(path.with_extension("lock")).unwrap();
+    lock.try_lock().unwrap();
+    assert_eq!(overwrite().unwrap_err().kind(), ErrorKind::WouldBlock);
+    drop(lock);
+    let reason = overwrite().unwrap_err().to_string();
+    assert!(reason.contains("changed") && reason.contains("choose again"));
+    assert_eq!(contents(), before);
+}
+
+#[test]
 fn a_busy_writer_cannot_be_displaced_by_another_save() {
     let dir = Temp::new();
     let root = &dir.0;

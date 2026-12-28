@@ -6,6 +6,7 @@ use std::{
     fs::{self, File},
     io::{self, Error, ErrorKind, Read, Write},
     path::{Path, PathBuf},
+    time::SystemTime,
 };
 
 const MAGIC: &[u8; 8] = b"SOLFALL\0";
@@ -18,7 +19,39 @@ pub enum Slot {
     Settings,
 }
 
+/// Metadata for the first file in a slot. Only loading verifies its contents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SlotInfo {
+    pub modified: Option<SystemTime>,
+    pub bytes: u64,
+    pub backup: u8,
+}
+
+/// Pause-menu consent applies only to the file (or empty slot) shown in the menu.
+pub enum SaveGuard {
+    Any,
+    Unchanged(Option<SlotInfo>),
+}
+
 impl Slot {
+    pub fn info(self, root: &Path) -> io::Result<Option<SlotInfo>> {
+        let path = self.path(root)?;
+        for (backup, extension) in [(0, "sav"), (1, "bak1"), (2, "bak2")] {
+            let metadata = match fs::metadata(path.with_extension(extension)) {
+                Ok(data) if data.is_file() => data,
+                Ok(_) => return Err(Error::other("Expected a save file")),
+                Err(err) if err.kind() == ErrorKind::NotFound => continue,
+                Err(err) => return Err(err),
+            };
+            return Ok(Some(SlotInfo {
+                modified: metadata.modified().ok(),
+                bytes: metadata.len(),
+                backup,
+            }));
+        }
+        Ok(None)
+    }
+
     fn path(self, root: &Path) -> io::Result<PathBuf> {
         Ok(match self {
             Self::Auto => root.join("auto.sav"),
@@ -70,6 +103,18 @@ pub fn save<T>(
     payload: &[u8],
     decode: impl Fn(&[u8]) -> io::Result<T>,
 ) -> io::Result<()> {
+    save_guarded(root, slot, version, payload, SaveGuard::Any, decode)
+}
+
+/// Check consent under the same lock that protects staging and rotation.
+pub fn save_guarded<T>(
+    root: &Path,
+    slot: Slot,
+    version: u32,
+    payload: &[u8],
+    guard: SaveGuard,
+    decode: impl Fn(&[u8]) -> io::Result<T>,
+) -> io::Result<()> {
     let path = slot.path(root)?;
     if payload.is_empty() || payload.len() > MAX_BYTES {
         return Err(Error::new(ErrorKind::InvalidInput, "Invalid snapshot size"));
@@ -82,6 +127,13 @@ pub fn save<T>(
         .write(true)
         .open(path.with_extension("lock"))?;
     lock.try_lock()?;
+    if let SaveGuard::Unchanged(expected) = guard
+        && slot.info(root)? != expected
+    {
+        return Err(Error::other(
+            "Save slot changed. Check the slots and choose again.",
+        ));
+    }
 
     // Check the whole chain before touching it. The only compatible recovery
     // point may be the oldest file, and a different version must never be

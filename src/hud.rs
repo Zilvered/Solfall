@@ -250,6 +250,7 @@ fn menu(
     f: &Fonts,
     images: &mut Option<ResMut<Assets<Image>>>,
     site: &'static str,
+    can_save: bool,
 ) {
     panel.spawn((at(0., 0., 584., 3.), BackgroundColor(rgb(0xecac5b))));
     panel.spawn((
@@ -299,7 +300,13 @@ fn menu(
         });
     for (x, width, action, icon, title) in [
         (38., 305., Action::Restart, Icon::Reset, "Reset position"),
-        (355., 191., Action::Quit, Icon::Exit, "Quit"),
+        (
+            355.,
+            191.,
+            Action::Quit,
+            Icon::Exit,
+            if can_save { "Save / quit" } else { "Quit" },
+        ),
     ] {
         let node = Node {
             border: UiRect::all(Px(1.)),
@@ -308,7 +315,13 @@ fn menu(
         panel
             .spawn((action.button(node), BorderColor(rgb(0x3e5458))))
             .with_children(|button| {
-                button.spawn((at(22., 19., 24., 24.), icon.image(images, PALE)));
+                if can_save && matches!(action, Action::Quit) {
+                    button
+                        .spawn(centered(12., 0., 36., 61.))
+                        .with_child(f.label("F6", 18., true, GOLD));
+                } else {
+                    button.spawn((at(22., 19., 24., 24.), icon.image(images, PALE)));
+                }
                 button
                     .spawn(at(61., 0., width - 66., 61.))
                     .with_child(f.label(title, 21., true, rgb(0xe4ecea)));
@@ -544,7 +557,7 @@ pub fn setup(
                 } else {
                     "Workshop Yard"
                 };
-                menu(panel, &f, &mut images, site);
+                menu(panel, &f, &mut images, site, valley.is_some());
                 for (x, action, readout, title) in [
                     (
                         38.,
@@ -593,7 +606,10 @@ pub fn load_pause_settings(panel: Res<crate::graphics::Panel>, mut session: ResM
 }
 
 pub fn buttons(
-    panel: Option<Res<crate::graphics::Panel>>,
+    (panel, saves): (
+        Option<Res<crate::graphics::Panel>>,
+        Option<Res<crate::shift::saves::Report>>,
+    ),
     mut session: ResMut<Session>,
     mut controls: Query<(&Interaction, &Action, &mut BackgroundColor), Changed<Interaction>>,
     mut exit: EventWriter<AppExit>,
@@ -601,7 +617,7 @@ pub fn buttons(
     mut fill: Query<&mut Node, With<FootstepFill>>,
     mut dirty: Local<bool>,
 ) {
-    if session.title {
+    if session.title || session.save_menu {
         return;
     }
     if session.paused
@@ -642,6 +658,7 @@ pub fn buttons(
                 session.reset = true;
                 session.paused = false;
             }
+            Action::Quit if saves.is_some() => session.save_menu = true,
             Action::Quit => {
                 exit.write(AppExit::Success);
             }
@@ -711,7 +728,10 @@ pub fn refresh(
             Layer::Aim => visible,
             Layer::Debug => debug,
             Layer::Menu => {
-                !session.title && session.paused && panel.as_ref().is_none_or(|p| !p.open)
+                !session.title
+                    && !session.save_menu
+                    && session.paused
+                    && panel.as_ref().is_none_or(|p| !p.open)
             }
         };
         let display = if show { Display::Flex } else { Display::None };

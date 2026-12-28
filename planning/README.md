@@ -1,6 +1,6 @@
 # Project status
 
-**Phase** — First Shift 0.0.2a opens on a [title screen](../README.md#run-the-game) with new shifts, recent saves, [backup recovery](../README.md#saving-a-shift) and graphics settings. The valley has playable gathering, [station panels](../README.md#station-panel) and local saves. Local binaries stay out of Git.
+**Phase** — First Shift 0.0.2a opens on a [title screen](../README.md#run-the-game) with new shifts, recent saves, [backup recovery](../README.md#saving-a-shift) and graphics settings. The valley has playable gathering, [station panels](../README.md#station-panel) and [manual saving from the pause menu](../README.md#saving-a-shift). Local binaries stay out of Git.
 
 ## Powered Lines tester pilot
 

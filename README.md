@@ -172,11 +172,13 @@ For a first doorway, saw two batches of planks at the workbench. Aim at level gr
 
 ### Saving a shift
 
+Press **Esc** in the valley. Choose **Save / quit** or press **F6** while paused. Select **Save shift** to keep playing or **Save and quit** to close the game once the write succeeds. Choose one of three manual slots. An empty slot saves immediately. If a save or backup is present, choose **Replace save** to confirm or **Back** to pick another slot. The game stays paused on a failed save. **Quit without saving** asks before discarding progress. **Esc** backs out one screen at a time.
+
 Save and load shortcuts close the station panel so you can see the selected slot and any recovery prompts.
 
 **New shift** selects the first free manual slot. If all three are occupied, choose a slot. The game warns you before starting with an occupied slot or an existing shared autosave. Starting a shift does not write a save. **Continue** uses the latest file time across the four slots. For a missing or damaged primary, **Use backup** opens the proposed copy and **Back** leaves it alone.
 
-F6 saves to the selected manual slot. F7 cycles through the three manual slots and Auto. F9 loads the selected slot, replacing the current session. The automatic slot updates every five minutes of simulation. Saving is asynchronous. Wait for confirmation before exiting.
+During play, F6 saves to the selected manual slot. F7 cycles through the three manual slots and Auto. F9 loads the selected slot, replacing the current session. The automatic slot updates every five minutes of simulation. Saving is asynchronous. Wait for confirmation before exiting.
 
 During play, if a damaged primary has a valid backup, F10 accepts that recovery and F7 cancels. Autosaves wait for this decision. Windows saves live in `%LOCALAPPDATA%\Solfall\saves`. Automated sessions use their own working directories.
 

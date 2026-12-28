@@ -43,6 +43,7 @@ const STEP: f32 = 1. / 60.;
 #[derive(Resource)]
 pub struct Session {
     pub title: bool,
+    pub save_menu: bool,
     pub paused: bool,
     pub pause_on_focus_loss: bool,
     pub background: bool,
@@ -66,6 +67,7 @@ impl Default for Session {
     fn default() -> Self {
         Self {
             title: false,
+            save_menu: false,
             paused: false,
             pause_on_focus_loss: solfall::preferences::Settings::default().pause_on_focus_loss,
             background: false,
@@ -229,8 +231,17 @@ fn controls(
         s.samples = default();
         p.held_on_close.clear();
     }
-    // Focus changes still clear stale input while the launch screen owns the cursor.
-    if s.title {
+    if s.paused
+        && !s.title
+        && !unfocused
+        && input.saves.is_some()
+        && input.graphics.as_ref().is_none_or(|g| !g.open)
+        && input.keys.just_pressed(F6)
+    {
+        s.save_menu = true;
+    }
+    // Both menus own Escape and the pointer. Still clear stale input on focus changes.
+    if s.title || s.save_menu {
         return;
     }
     let keys = &input.keys;
@@ -555,9 +566,7 @@ fn main() -> AppExit {
             .insert_resource(Player::in_valley());
         if !tour {
             app.add_plugins((site::SitePlugin, shift::ShiftPlugin));
-            if title {
-                launch::install(&mut app);
-            }
+            launch::install(&mut app, title);
             shift::saves::install(&mut app, n, test);
             if audible {
                 shift::feedback::install(&mut app);
