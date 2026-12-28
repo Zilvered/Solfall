@@ -1,5 +1,6 @@
 //! An ordinary launch waits for an explicit choice. Test tools, tours and
 //! commands that select a world keep their direct path into the valley.
+pub(crate) mod audio;
 mod controls;
 mod pause;
 mod view;
@@ -63,7 +64,9 @@ enum Page {
         layout: u8,
     },
     Backup(u8),
+    Settings,
     Graphics,
+    Audio,
     Quit,
 }
 
@@ -86,18 +89,19 @@ pub(super) fn requested(test: bool, tour: bool, remote: bool, layout: Option<u8>
 
 pub(super) fn install(app: &mut App, title: bool) {
     app.init_resource::<Presentation>()
-        .add_systems(PostStartup, view::setup)
+        .add_systems(PostStartup, (view::setup, audio::setup))
         .add_systems(
             Update,
             (
                 pause::navigate.run_if(|s: Res<Session>| s.save_menu),
                 controls::navigate.run_if(|s: Res<Session>| s.controls_menu),
+                audio::interact.run_if(|s: Res<Session>| s.audio_menu.is_some()),
             )
                 .in_set(Input)
                 .after(graphics::interact)
                 .before(crate::camera),
         )
-        .add_systems(Update, view::paint.after(Input));
+        .add_systems(Update, (view::paint, audio::paint).after(Input));
     if !title {
         return;
     }
@@ -114,6 +118,7 @@ pub(super) fn install(app: &mut App, title: bool) {
             navigate
                 .in_set(Input)
                 .after(graphics::interact)
+                .after(audio::interact)
                 .before(crate::camera)
                 .run_if(resource_exists::<Gateway>),
         )
@@ -218,7 +223,9 @@ impl Navigation {
             Page::Confirm { layout, .. } => self.go(Page::Valley, layout as usize),
             Page::Load => self.go(Page::Home, 2),
             Page::Valley => self.go(Page::Home, 1),
-            Page::Graphics => self.go(Page::Home, 3),
+            Page::Settings => self.go(Page::Home, 3),
+            Page::Graphics => self.go(Page::Settings, 0),
+            Page::Audio => self.go(Page::Settings, 1),
             Page::Quit => self.go(Page::Home, 4),
         }
         gate.error.clear();
@@ -237,8 +244,10 @@ impl Navigation {
                     .unwrap_or(SLOTS.len());
                 self.go(Page::Load, selected);
             }
-            (Page::Home, 3) => self.go(Page::Graphics, 0),
+            (Page::Home, 3) => self.go(Page::Settings, 0),
             (Page::Home, 4) => self.go(Page::Quit, 1),
+            (Page::Settings, 0) => self.go(Page::Graphics, 0),
+            (Page::Settings, 1) => self.go(Page::Audio, 0),
             (Page::Valley, 0..=2) => {
                 let layout = index as u8;
                 if let Some(slot) = empty_manual(gate) {
@@ -307,7 +316,7 @@ impl Presentation {
                         Row::new("New shift", "Set up a workshop by the river"),
                         Row::new("Load shift", "Choose a save or recover a backup")
                             .available(recent.is_some() || gate.slots.iter().any(Result::is_err)),
-                        Row::new("Graphics", "Adjust display and performance"),
+                        Row::new("Settings", "Graphics and audio"),
                         Row::new("Quit", "Exit to desktop"),
                     ],
                     if cfg!(feature = "first-plate-demo") {
@@ -393,13 +402,23 @@ impl Presentation {
                 vec![Row::new("Use backup", format!("Open backup {n}")), back()],
                 "The original files stay in place. Save to another slot to keep a copy.",
             ),
+            Page::Settings => Self::menu(
+                "Settings",
+                "Saved for all valleys on this PC.",
+                vec![
+                    Row::new("Graphics", "Adjust display and performance"),
+                    Row::new("Audio", "Set the master volume and individual effects"),
+                    back(),
+                ],
+                "To change movement keys during a shift, press Esc and choose Controls.",
+            ),
             Page::Quit => Self::menu(
                 &format!("Quit {}?", crate::brand::NAME),
                 "Exit to desktop.",
                 vec![Row::new("Quit", "Close the game"), back()],
                 "Your saves will stay on this PC.",
             ),
-            Page::Graphics => return Self::default(),
+            Page::Graphics | Page::Audio => return Self::default(),
         };
         if !gate.error.is_empty() {
             menu.note = gate.error.chars().take(86).collect();
@@ -477,7 +496,7 @@ fn navigate(
     mut gate: ResMut<Gateway>,
     mut menu: ResMut<Presentation>,
     mut panel: ResMut<graphics::Panel>,
-    session: Res<Session>,
+    mut session: ResMut<Session>,
     input: MenuInput,
     mut exit: EventWriter<AppExit>,
 ) {
@@ -502,11 +521,11 @@ fn navigate(
             nav.go(Page::Backup(n), 1);
             true
         }
-        Phase::Ready if nav.page == Page::Graphics => {
-            if panel.open {
+        Phase::Ready if matches!(nav.page, Page::Graphics | Page::Audio) => {
+            if panel.open || session.audio_menu.is_some() {
                 return;
             }
-            nav.go(Page::Home, 3);
+            nav.back(&mut gate);
             true
         }
         Phase::Ready if matches!(nav.page, Page::Backup(_)) => {
@@ -548,8 +567,10 @@ fn navigate(
             if nav.activate(&mut gate) {
                 exit.write(AppExit::Success);
             }
-            if nav.page == Page::Graphics {
-                panel.open_menu();
+            match nav.page {
+                Page::Graphics => panel.open_menu(),
+                Page::Audio => session.open_audio(),
+                _ => {}
             }
         }
         Intent::None => {}

@@ -650,7 +650,10 @@ mod tests {
             let manual = dir.0.join(format!("manual-{slot}.sav"));
             let auto = dir.0.join("auto.sav");
             fs::write(&auto, b"existing auto").unwrap();
-            app.world_mut().resource_mut::<Session>().footsteps = 0.17;
+            app.world_mut()
+                .resource_mut::<Session>()
+                .mix
+                .footstep_volume = 0.17;
             app.world_mut().resource_mut::<Field>().works.factory.ticks = PERIOD;
             app.world_mut().resource_mut::<Player>().yaw = 1.;
             title(&mut app);
@@ -668,7 +671,7 @@ mod tests {
             );
             assert_eq!(world.resource::<Field>().works.factory.ticks, 0);
             assert_eq!(world.resource::<Player>().yaw, Player::in_valley().yaw);
-            assert_eq!(world.resource::<Session>().footsteps, 0.17);
+            assert_eq!(world.resource::<Session>().mix.footstep_volume, 0.17);
             assert_eq!(world.resource::<Files>().next_auto, PERIOD);
             assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1);
             assert_eq!(fs::read(&auto).unwrap(), b"existing auto");

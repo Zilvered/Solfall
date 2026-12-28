@@ -48,6 +48,7 @@ pub enum Action {
     Restart,
     Quit,
     Controls,
+    Audio,
     Tutorial,
     FocusPause,
     Fov(f32),
@@ -334,16 +335,21 @@ fn menu(
     }
     crate::graphics::menu::shortcut(panel, f, can_save);
     if can_save {
-        panel
-            .spawn(Action::Controls.button(at(302., 330., 244., 52.)))
-            .with_children(|button| {
-                button
-                    .spawn(at(20., 0., 160., 52.))
-                    .with_child(f.label("Controls", 21., true, IVORY));
-                button
-                    .spawn(centered(192., 0., 34., 52.))
-                    .with_child(f.label("F2", 18., true, PALE));
-            });
+        for (x, action, title, key) in [
+            (212., Action::Audio, "Audio", "A"),
+            (386., Action::Controls, "Controls", "F2"),
+        ] {
+            panel
+                .spawn(action.button(at(x, 330., 160., 52.)))
+                .with_children(|button| {
+                    button
+                        .spawn(at(16., 0., 98., 52.))
+                        .with_child(f.label(title, 21., true, IVORY));
+                    button
+                        .spawn(centered(114., 0., 34., 52.))
+                        .with_child(f.label(key, 18., true, PALE));
+                });
+        }
     }
     for (name, width, y) in [("CAMERA", 77., 408.), ("CONTROLS", 98., 561.)] {
         f.heading(
@@ -621,7 +627,7 @@ pub fn load_pause_settings(panel: Res<crate::graphics::Panel>, mut session: ResM
     if let Some(path) = &panel.root
         && let Ok(settings) = solfall::preferences::video::pause_settings(path)
     {
-        session.footsteps = settings.footstep_volume;
+        session.mix = (&settings).into();
         session.movement = Movement::from_settings(&settings);
         session.tutorial = settings.tutorial;
         session.pause_on_focus_loss = settings.pause_on_focus_loss;
@@ -653,7 +659,7 @@ pub fn buttons(
         }
         return;
     }
-    if session.title || session.save_menu || session.controls_menu {
+    if session.title || session.save_menu || session.controls_menu || session.audio_menu.is_some() {
         return;
     }
     if session.paused
@@ -662,20 +668,21 @@ pub fn buttons(
         && let Some(xy) = pos.normalized
     {
         let level = ((xy.x * 1.06 - 0.03).clamp(0., 1.) * 100.).round() / 100.;
-        if level != session.footsteps {
-            session.footsteps = level;
+        if level != session.mix.footstep_volume {
+            session.mix.footstep_volume = level;
             *dirty = true;
         }
     } else if std::mem::take(&mut *dirty)
         && let Some(path) = panel.as_ref().and_then(|p| p.root.as_ref())
-        && let Err(error) = solfall::preferences::video::save_footsteps(path, session.footsteps)
+        && let Err(error) =
+            solfall::preferences::video::save_footsteps(path, session.mix.footstep_volume)
     {
         warn!("Could not save footstep volume: {error}");
     }
     if session.paused
         && let Ok(mut bar) = fill.single_mut()
     {
-        let width = Percent(session.footsteps * 100.);
+        let width = Percent(session.mix.footstep_volume * 100.);
         if bar.width != width {
             bar.width = width;
         }
@@ -698,6 +705,7 @@ pub fn buttons(
                 session.paused = false;
             }
             Action::Controls => session.controls_menu = true,
+            Action::Audio => session.open_audio(),
             Action::Quit if saves.is_some() => session.save_menu = true,
             Action::Quit => {
                 exit.write(AppExit::Success);
@@ -794,6 +802,7 @@ pub fn refresh(
                 !session.title
                     && !session.save_menu
                     && !session.controls_menu
+                    && session.audio_menu.is_none()
                     && session.paused
                     && panel.as_ref().is_none_or(|p| !p.open)
             }
@@ -813,7 +822,7 @@ pub fn refresh(
     let controls = (
         session.fov,
         session.sensitivity,
-        session.footsteps,
+        session.mix.footstep_volume,
         session.tutorial,
         session.pause_on_focus_loss,
     );
@@ -838,8 +847,8 @@ pub fn refresh(
             }
             .into(),
             Readout::Tutorial if changed => if session.tutorial { "On" } else { "Off" }.into(),
-            Readout::Footsteps if changed && session.footsteps == 0. => "Muted".into(),
-            Readout::Footsteps if changed => format!("{:.0}%", session.footsteps * 100.),
+            Readout::Footsteps if changed && session.mix.footstep_volume == 0. => "Muted".into(),
+            Readout::Footsteps if changed => format!("{:.0}%", session.mix.footstep_volume * 100.),
             Readout::Fov if changed => format!("{:.0}°", session.fov),
             Readout::Sensitivity if changed => format!("{:.2}", session.sensitivity),
             Readout::Telemetry if sample => {

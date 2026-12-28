@@ -1,5 +1,6 @@
 //! Graphics and controls share the player settings slot, separate from world saves.
 use super::{Movement, Settings};
+use crate::sound::Mix;
 use crate::storage::{self, Loaded, SaveGuard, Slot};
 use serde::{Deserialize, Serialize};
 use std::{io, path::Path};
@@ -165,6 +166,19 @@ pub fn save_footsteps(root: &Path, value: f32) -> io::Result<()> {
     update(root, |s| s.footstep_volume = value)
 }
 
+pub fn save_audio(root: &Path, mix: Mix) -> io::Result<()> {
+    let guard = SaveGuard::Unchanged(Slot::Settings.info(root)?);
+    update_guarded(root, guard, |s| {
+        s.master_volume = mix.master_volume;
+        s.footstep_volume = mix.footstep_volume;
+        s.gathering_volume = mix.gathering_volume;
+        s.machinery_volume = mix.machinery_volume;
+        s.interaction_volume = mix.interaction_volume;
+        s.warning_volume = mix.warning_volume;
+        Ok(())
+    })
+}
+
 pub fn save_movement(root: &Path, movement: Movement) -> io::Result<()> {
     let guard = SaveGuard::Unchanged(Slot::Settings.info(root)?);
     update_guarded(root, guard, |s| movement.apply_to(s))
@@ -222,6 +236,46 @@ mod tests {
                 Err(e) => panic!("{e}"),
             }
         }
+    }
+
+    #[test]
+    fn a_legacy_mix_and_unrelated_preferences_survive_audio_changes() {
+        let root = temp_dir();
+        let initial = Settings::decode(br#"{"master_volume":0.3,"footstep_volume":0.1,"machinery_volume":0.7,"warning_volume":0.4,"voice_volume":0.2,"music_volume":0.6}"#).unwrap();
+        let mut mix = Mix::from(&initial);
+        assert_eq!((mix.gathering_volume, mix.interaction_volume), (1., 1.));
+        assert_eq!(
+            (
+                mix.master_volume,
+                mix.footstep_volume,
+                mix.machinery_volume,
+                mix.warning_volume
+            ),
+            (0.3, 0.1, 0.7, 0.4)
+        );
+        storage::save(
+            &root,
+            Slot::Settings,
+            Settings::VERSION,
+            &initial.encode().unwrap(),
+            Settings::decode,
+        )
+        .unwrap();
+        let low = Video::preset(Preset::Low);
+        save(&root, low).unwrap();
+        save_tutorial(&root, false).unwrap();
+        mix.gathering_volume = 0.;
+        mix.interaction_volume = 0.65;
+        save_audio(&root, mix).unwrap();
+        let saved = pause_settings(&root).unwrap();
+        assert_eq!(Mix::from(&saved), mix);
+        assert_eq!((saved.music_volume, saved.voice_volume), (0.6, 0.2));
+        assert_eq!(saved.graphics, Some(low));
+        assert!(!saved.tutorial);
+        save_footsteps(&root, 0.8).unwrap();
+        mix.footstep_volume = 0.8;
+        assert_eq!(Mix::from(&pause_settings(&root).unwrap()), mix);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -489,6 +543,10 @@ mod tests {
         let before = fs::read(root.join("settings.sav")).unwrap();
         assert_eq!(
             save(&root, Video::default()).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(
+            save_audio(&root, Mix::default()).unwrap_err().kind(),
             io::ErrorKind::InvalidData
         );
         assert_eq!(fs::read(root.join("settings.sav")).unwrap(), before);

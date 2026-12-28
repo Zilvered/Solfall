@@ -107,7 +107,7 @@ const settings = await replay('menu', { lowGraphics: true }, async (game, start,
   const scale = hd ? 0.8 : 0.6;
   const tap = (x, y) => game.perform({ op: 'tap', position: [x, y] });
   const panel = (x, y) => tap(width / 2 + (x - 570) * scale, height / 2 + (y - 379) * scale);
-  const open = await tap(310 * scale, height / 2 - 36 * scale);
+  const open = await tap(158 * scale, height / 2 - 36 * scale);
   assert.ok(open.graphics.open && open.paused, 'Pause shortcut');
   async function sunlight(label, enabled) {
     // Both shots are the same paused view with the same countdown.

@@ -365,6 +365,7 @@ fn request(
         "title": view.title.as_deref().filter(|menu| menu.visible && view.session.title),
         "saveMenu": view.title.as_deref().filter(|menu| menu.visible && view.session.save_menu),
         "controlsMenu": view.title.as_deref().filter(|menu| menu.visible && view.session.controls_menu),
+        "audioMenu": s.audio_menu, "audio":s.mix,
         "copper": copper,
         "hidden": !window.visible && window.cursor_options.grab_mode == CursorGrabMode::None,
         "low": view.graphics.low(),
@@ -373,7 +374,7 @@ fn request(
         "frame": d.frame, "busy": busy, "shots": d.shots,
         "feet": p.motion.feet.to_array(), "grounded": p.motion.grounded,
         "yaw": p.yaw.to_degrees(), "pitch": p.pitch.to_degrees(), "speed": s.speed,
-        "paused": s.paused, "background":s.background, "pauseOnFocusLoss":s.pause_on_focus_loss, "footsteps":s.footsteps, "tutorial":s.tutorial, "smooth": s.smooth, "debug": s.debug, "lane": s.lane_seconds
+        "paused": s.paused, "background":s.background, "pauseOnFocusLoss":s.pause_on_focus_loss, "footsteps":s.mix.footstep_volume, "tutorial":s.tutorial, "smooth": s.smooth, "debug": s.debug, "lane": s.lane_seconds
     }))
 }
 

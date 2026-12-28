@@ -129,13 +129,16 @@ fn pause_buttons_and_slider_ignore_focus_loss_and_accept_the_first_click_back() 
     tap(&mut app, KeyCode::Escape);
     let world = app.world_mut();
     world.resource_mut::<Session>().pause_on_focus_loss = false;
-    let before = world.resource::<Session>().footsteps;
+    let before = world.resource::<Session>().mix;
     let (mut drag, mut cursor) = world
         .query_filtered::<(&mut Interaction, &mut RelativeCursorPosition), With<hud::FootstepSlider>>()
         .single_mut(world)
         .unwrap();
     *drag = Interaction::Pressed;
-    cursor.normalized = Some(Vec2::new(if before > 0.5 { 0. } else { 1. }, 0.5));
+    cursor.normalized = Some(Vec2::new(
+        if before.footstep_volume > 0.5 { 0. } else { 1. },
+        0.5,
+    ));
     // A focus event can arrive before the window's final flag settles.
     world.send_event(WindowFocused {
         window,
@@ -144,7 +147,7 @@ fn pause_buttons_and_slider_ignore_focus_loss_and_accept_the_first_click_back() 
     click(&mut app, |a| matches!(a, hud::Action::FocusPause));
     let s = app.world().resource::<Session>();
     assert!(s.background && s.paused && !s.pause_on_focus_loss);
-    assert_eq!(s.footsteps, before);
+    assert_eq!(s.mix, before);
 
     app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
     click(&mut app, |a| matches!(a, hud::Action::Play));
@@ -153,7 +156,7 @@ fn pause_buttons_and_slider_ignore_focus_loss_and_accept_the_first_click_back() 
     click(&mut app, |a| matches!(a, hud::Action::Play));
     let s = app.world().resource::<Session>();
     assert!(!s.background && !s.paused);
-    assert_eq!(s.footsteps, before);
+    assert_eq!(s.mix, before);
 }
 
 #[test]

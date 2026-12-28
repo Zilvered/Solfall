@@ -292,6 +292,7 @@ pub(crate) fn interact(
     if !session.paused
         || session.save_menu
         || session.controls_menu
+        || session.audio_menu.is_some()
         || (session.title && !panel.open)
     {
         return;

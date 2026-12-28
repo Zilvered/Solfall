@@ -54,7 +54,8 @@ pub struct Session {
     pub debug: bool,
     pub reset: bool,
     pub sensitivity: f32,
-    pub footsteps: f32,
+    pub mix: solfall::sound::Mix,
+    pub(crate) audio_menu: Option<launch::audio::Editor>,
     pub tutorial: bool,
     pub fov: f32,
     pub fps: f32,
@@ -80,7 +81,8 @@ impl Default for Session {
             debug: false,
             reset: false,
             sensitivity: 0.12,
-            footsteps: solfall::preferences::Settings::default().footstep_volume,
+            mix: default(),
+            audio_menu: None,
             tutorial: solfall::preferences::Settings::default().tutorial,
             fov: 70.,
             fps: 0.,
@@ -253,7 +255,7 @@ fn controls(
     }
     // Each dialog owns its keys and pointer, including Escape and F6.
     // Still clear stale input above when the window loses focus.
-    if s.title || s.save_menu || s.controls_menu {
+    if s.title || s.save_menu || s.controls_menu || s.audio_menu.is_some() {
         return;
     }
     if s.paused
@@ -263,6 +265,10 @@ fn controls(
     {
         if input.keys.just_pressed(F2) {
             s.controls_menu = true;
+            return;
+        }
+        if input.keys.just_pressed(KeyA) {
+            s.open_audio();
             return;
         }
         if input.keys.just_pressed(F6) {

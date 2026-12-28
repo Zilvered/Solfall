@@ -170,16 +170,19 @@ impl Action {
 }
 
 pub(crate) fn shortcut(panel: &mut ChildSpawnerCommands, f: &Fonts, split: bool) {
-    let width = if split { 250. } else { 508. };
+    let width = if split { 160. } else { 508. };
     panel
         .spawn(Action::Open.button(at(38., 330., width, 52.)))
         .with_children(|button| {
-            for (y, tick) in [(17., 7.), (25., 15.), (33., 9.)] {
-                button.spawn((at(23., y, 22., 2.), BackgroundColor(PALE)));
-                button.spawn((at(23. + tick, y - 2., 4., 6.), BackgroundColor(PALE)));
+            if !split {
+                for (y, tick) in [(17., 7.), (25., 15.), (33., 9.)] {
+                    button.spawn((at(23., y, 22., 2.), BackgroundColor(PALE)));
+                    button.spawn((at(23. + tick, y - 2., 4., 6.), BackgroundColor(PALE)));
+                }
             }
+            let inset = if split { 16. } else { 62. };
             button
-                .spawn(at(62., 0., width - 119., 52.))
+                .spawn(at(inset, 0., width - inset - 46., 52.))
                 .with_child(f.label(
                     if split {
                         "Graphics"
@@ -191,7 +194,7 @@ pub(crate) fn shortcut(panel: &mut ChildSpawnerCommands, f: &Fonts, split: bool)
                     IVORY,
                 ));
             button
-                .spawn(centered(width - 52., 0., 34., 52.))
+                .spawn(centered(width - 46., 0., 34., 52.))
                 .with_child(f.label("G", 18., true, PALE));
         });
 }

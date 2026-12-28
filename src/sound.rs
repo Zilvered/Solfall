@@ -81,21 +81,32 @@ impl Cue {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "dev-mcp", derive(serde::Serialize))]
 pub struct Mix {
     pub master_volume: f32,
     pub footstep_volume: f32,
+    pub gathering_volume: f32,
+    pub interaction_volume: f32,
     pub machinery_volume: f32,
     pub warning_volume: f32,
 }
 
 impl Default for Mix {
     fn default() -> Self {
+        Self::from(&crate::preferences::Settings::default())
+    }
+}
+
+impl From<&crate::preferences::Settings> for Mix {
+    fn from(s: &crate::preferences::Settings) -> Self {
         Self {
-            master_volume: 0.5,
-            footstep_volume: crate::preferences::Settings::default().footstep_volume,
-            machinery_volume: 1.,
-            warning_volume: 1.,
+            master_volume: s.master_volume,
+            footstep_volume: s.footstep_volume,
+            gathering_volume: s.gathering_volume,
+            interaction_volume: s.interaction_volume,
+            machinery_volume: s.machinery_volume,
+            warning_volume: s.warning_volume,
         }
     }
 }
@@ -133,7 +144,16 @@ impl Sounds {
             Cue::Production | Cue::Steam | Cue::Fire => self.mix.machinery_volume,
             Cue::Reject => self.mix.warning_volume,
             Cue::StepDirt | Cue::StepMetal => self.mix.footstep_volume,
-            _ => 1.,
+            Cue::Place | Cue::Resolve | Cue::Button | Cue::Research => self.mix.interaction_volume,
+            Cue::HarvestWood
+            | Cue::HarvestStone
+            | Cue::Chop
+            | Cue::Grass
+            | Cue::Iron
+            | Cue::Copper
+            | Cue::Tin
+            | Cue::Coal
+            | Cue::Earth => self.mix.gathering_volume,
         };
         let level = |n: f32| if n.is_finite() { n.clamp(0., 1.) } else { 0. };
         let distance = (24. - metres.max(2.)) / 22.;
@@ -241,6 +261,40 @@ mod tests {
         assert!(sounds.play(Cue::Place).is_none());
         sounds.mix.master_volume = 0.;
         assert!(sounds.play(Cue::StepMetal).is_none());
+    }
+
+    #[test]
+    fn the_master_scales_each_group_independently() {
+        let mut sounds = Sounds::new(true);
+        sounds.mix = Mix {
+            master_volume: 0.5,
+            footstep_volume: 0.1,
+            gathering_volume: 0.2,
+            machinery_volume: 0.3,
+            interaction_volume: 0.4,
+            warning_volume: 0.5,
+        };
+        for (cue, level) in [
+            (Cue::StepDirt, 0.1),
+            (Cue::StepMetal, 0.1),
+            (Cue::HarvestWood, 0.2),
+            (Cue::Chop, 0.2),
+            (Cue::Iron, 0.2),
+            (Cue::Production, 0.3),
+            (Cue::Fire, 0.3),
+            (Cue::Steam, 0.3),
+            (Cue::Button, 0.4),
+            (Cue::Place, 0.4),
+            (Cue::Resolve, 0.4),
+            (Cue::Research, 0.4),
+            (Cue::Reject, 0.5),
+        ] {
+            assert_eq!(sounds.gain(cue, 0.), level * 0.5, "{cue:?}");
+        }
+        sounds.mix.master_volume = 0.;
+        for cue in Cue::ALL {
+            assert_eq!(sounds.gain(cue, 0.), 0.);
+        }
     }
 
     #[test]

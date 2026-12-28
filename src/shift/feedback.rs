@@ -18,7 +18,7 @@ pub fn install(app: &mut App) {
 #[derive(Resource)]
 struct Output {
     clips: HashMap<Cue, Handle<AudioSource>>,
-    mix: Sounds,
+    sounds: Sounds,
     slots: [Option<Entity>; MAX_SHOTS],
     steam: Entity,
     fire: Entity,
@@ -50,7 +50,7 @@ fn load(mut commands: Commands, mut assets: ResMut<Assets<AudioSource>>) {
     let fire = looping(Cue::Fire);
     commands.insert_resource(Output {
         clips,
-        mix: Sounds::new(true),
+        sounds: Sounds::new(true),
         slots: [None; MAX_SHOTS],
         steam,
         fire,
@@ -61,7 +61,7 @@ fn load(mut commands: Commands, mut assets: ResMut<Assets<AudioSource>>) {
 
 impl Output {
     fn play(&mut self, commands: &mut Commands, cue: Cue, distance: f32) {
-        if let Some(shot) = self.mix.play_at(cue, distance) {
+        if let Some(shot) = self.sounds.play_at(cue, distance) {
             // A missing output device leaves players pending. Bound that queue too.
             if let Some(old) = self.slots[shot.slot]
                 && let Ok(mut player) = commands.get_entity(old)
@@ -212,6 +212,7 @@ fn listen(
         };
     }
     let feet = player.motion.feet;
+    output.sounds.mix = session.mix;
     if !session.paused && !session.background {
         if let Some(cue) = field.cue.take() {
             output.play(&mut commands, cue, 0.);
@@ -221,7 +222,6 @@ fn listen(
             output.play(&mut commands, Cue::Button, 0.);
         }
         if listener.walked(feet, player.motion.grounded) {
-            output.mix.mix.footstep_volume = session.footsteps;
             let built = feet.y - crate::valley::height(feet.x, feet.z) > 0.09;
             output.play(
                 &mut commands,
@@ -240,7 +240,7 @@ fn listen(
         if let Ok(mut sink) = sinks.get_mut(entity) {
             let gain = nearest
                 .filter(|_| !session.paused && !session.background)
-                .map_or(0., |p| output.mix.gain(cue, feet.distance(p)));
+                .map_or(0., |p| output.sounds.gain(cue, feet.distance(p)));
             sink.set_volume(Volume::Linear(gain));
         }
     }
@@ -259,7 +259,7 @@ mod tests {
                 Update,
                 |mut commands: Commands, mut output: ResMut<Output>| {
                     // Simulate a stall longer than every shot, without sleeping.
-                    output.mix = Sounds::new(true);
+                    output.sounds = Sounds::new(true);
                     output.play(&mut commands, Cue::Button, 0.);
                 },
             );
@@ -269,6 +269,48 @@ mod tests {
         let world = app.world_mut();
         assert!(world.get_entity(first).is_err());
         assert_eq!(world.query::<&AudioPlayer>().iter(world).count(), 3);
+    }
+
+    #[test]
+    fn the_first_gather_uses_the_profile_even_before_a_footstep() {
+        // No AudioPlugin or output device. Check what would reach the source.
+        let mut app = App::new();
+        app.init_resource::<Assets<AudioSource>>()
+            .init_resource::<Session>()
+            .init_resource::<Player>()
+            .init_resource::<Field>()
+            .insert_resource(Report {
+                slot: 1,
+                layout: 0,
+                busy: false,
+                saved: 0,
+                restores: 0,
+                recovery: 0,
+            })
+            .add_systems(Startup, load)
+            .add_systems(Update, listen);
+        app.world_mut()
+            .resource_mut::<Session>()
+            .mix
+            .gathering_volume = 0.;
+        app.world_mut().resource_mut::<Field>().cue = Some(Cue::HarvestWood);
+        app.update();
+        assert!(
+            app.world()
+                .resource::<Output>()
+                .slots
+                .iter()
+                .all(Option::is_none)
+        );
+        app.world_mut()
+            .resource_mut::<Session>()
+            .mix
+            .gathering_volume = 0.25;
+        app.world_mut().resource_mut::<Field>().cue = Some(Cue::HarvestWood);
+        app.update();
+        let shot = app.world().resource::<Output>().slots[0].unwrap();
+        let playback = app.world().get::<PlaybackSettings>(shot).unwrap();
+        assert!(matches!(playback.volume, Volume::Linear(g) if g == 0.125));
     }
 
     #[test]

@@ -17,7 +17,7 @@ const demo = process.argv.includes('--first-plate-demo');
 function home(s, canContinue) {
   assert.ok(s.hidden && s.low && !s.graphics.open && s.title, JSON.stringify(s.title));
   assert.deepEqual(s.title.rows.map(r => r.name.toLowerCase()),
-    ['continue', 'new shift', 'load shift', 'graphics', 'quit']);
+    ['continue', 'new shift', 'load shift', 'settings', 'quit']);
   assert.equal(s.title.heading, demo ? 'First Plate Demo' : 'River Valley');
   assert.equal(s.field.demo, demo);
   if (demo) assert.match(s.title.detail, /first steel plate/);
@@ -85,8 +85,11 @@ await withGame(async game => {
   const path = join(game.cwd, 'saves', 'manual-1.sav');
   assert.ok(!existsSync(path));
 
-  const graphics = await click(game, 3);
+  const settings = await click(game, 3);
+  assert.deepEqual(settings.title.rows.map(r => r.name), ['Graphics', 'Audio', 'Back']);
+  const graphics = await click(game, 0);
   assert.ok(graphics.graphics.open && graphics.paused && graphics.title === null);
+  assert.equal((await press('Escape')).title.heading, 'Settings');
   home(await press('Escape'), false);
   const choose = await click(game, 1);
   assert.equal(choose.title.rows.length, 4);
