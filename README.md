@@ -10,7 +10,7 @@ The long-term goal is to grow a riverside steam workshop into an industrial netw
 
 ## Powered Lines benchmark pilot
 
-The [published v1 pilot](https://github.com/Zilvered/Solfall/releases/tag/benchmark-v1) predates the utility index and the integrated graphics controls. New local builds use route `powered-v2` and build `ports-1`. The factory layout gives steam pipes and power cables clear lanes. Compare runs from the same route, build, scene, resolution and graphics settings.
+The [published v1 pilot](https://github.com/Zilvered/Solfall/releases/tag/benchmark-v1) predates the utility index and the integrated graphics controls. New local builds use route `powered-v2` and build `ports-2`. This build adds fixed service fittings, belt rollers and transfer chutes to the machine meshes. Rendering work differs from `ports-1`. Compare runs from the same route, build, scene, resolution and graphics settings.
 
 Extract the complete Windows ZIP and open **Solfall Benchmark.exe**. Choose Quick or Full and press Enter. The optional extreme stage adds a 5,000-machine test. Each scene fills the primary screen at the Windows desktop resolution. Stay in focus or press Escape to stop. The final scene shows **Benchmark completed** for three seconds before closing automatically. Review the newest Results folder and share only report.json if desired. See the [tester guide](tools/benchmark/Tester%20Guide.txt).
 
@@ -19,7 +19,7 @@ Build with PowerShell 7 in a fresh output directory. Keep these dedicated benchm
 ```powershell
 $env:CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/build"+[char]31+"--remap-path-prefix="+$HOME.Replace('\','/')+"=/build"
 cargo build --locked --release --features benchmark --bins
-./tools/benchmark/package.ps1 -ReleaseDir ./target/release -OutputDir './build/Solfall Powered Lines ports-1'
+./tools/benchmark/package.ps1 -ReleaseDir ./target/release -OutputDir './build/Solfall Powered Lines ports-2'
 ```
 
 Adjust ReleaseDir if CARGO_TARGET_DIR is set. Run the extracted launcher with `--hidden-test` for a six-stage diagnostic or `--quick` for one visible fullscreen stage. Hidden scores are unsuitable for comparisons. The JSON fields `engine_fps` and `low_1_fps` measure game-loop updates. Displayed FPS remains unmeasured.
@@ -32,7 +32,7 @@ On the development PC, use the Solfall playtest shortcut. To build from a checko
 cargo run --locked --profile prototype
 ```
 
-From the title screen, click an option or use **↑ / ↓** and **Enter**. **Esc** goes back. **New shift** offers three valley layouts. **Load shift** lists the manual slots and autosave, including any available backups. **Graphics** opens [advanced graphics](#advanced-graphics). The valley waits while you choose.
+From the title screen, click an option or use **↑ / ↓** and **Enter**. **Esc** goes back. **New shift** offers three valley layouts. **Load shift** lists the manual slots and autosave, including any available backups. **Settings** opens [Graphics](#advanced-graphics) or [Audio](#audio). The valley waits while you choose.
 
 By default, use WASD to walk, Shift to sprint, Space to jump and the mouse to look around. R returns to the starting point with your equipment and Escape opens the pause menu. Press F3 for diagnostics, F4 to switch between smooth and raw mouse input, or hold F5 for a constant-speed turn independent of the mouse.
 
@@ -40,13 +40,25 @@ In the valley, press **Esc** and choose **Controls** or press **F2** while pause
 
 **Pause on Alt-Tab** in the Escape menu starts on. Turn it off to keep the factory running while you use another window. The game releases the mouse and ignores held input in the background. Manual pause stays in effect either way. This setting is saved across worlds.
 
-Listen for the material you hit, the nearest working fire and steam, and completed studies. A swing through empty air stays silent. Effects start at 50% master volume. The separate **Footsteps** slider in the Escape menu starts at 20%. Drag to the far left to mute steps. The setting follows the local profile across worlds. Pass `--mute` to launch without opening an audio device. Automated checks and camera tours stay silent.
+### Audio
 
-For a direct launch in the full game, use `--valley=0`, `--valley=1` or `--valley=2`. These correspond to Valley 1, 2 and 3 in the menu. The layouts change the ore locations on the same 1 km² terrain. Aim at a fallen branch, loose stone or tall grass. **Hold left-click** to gather. **C** also works. Press **V**, **H** for Hand tools, then **1** to make a stone pick using three stone, two wood and one fiber. Press **Esc** to leave crafting. A newly crafted gathering tool selects a free hotbar slot when possible. Check the highlighted slot before mining a seam. Sprinting and gathering require no food.
+Choose **Settings → Audio** at the title or **Esc → Audio** in a shift. Pressing **A** while paused opens the same page. Master volume starts at 50% and footsteps at 20%. Tools & gathering, machinery, interactions and warnings each have their own level. The quick Footsteps control on the pause screen adjusts the same setting.
+
+Drag a slider or use **↑ / ↓** to select one and **← / →** to adjust it in 5% steps. Zero mutes that category. **R** resets the selected slider and **Backspace** resets all six. **Enter** applies the levels to this profile across worlds. **Esc** cancels the edits. Listen for different sounds when striking wood and rock, the nearest working fire and steam, and completed studies. A swing through empty air stays silent. Use `--mute` to skip the sound device entirely. Automated checks and camera tours stay silent.
+
+### Starting a shift
+
+For a direct launch in the full game, use `--valley=0`, `--valley=1` or `--valley=2`. These correspond to Valley 1, 2 and 3 in the menu. The layouts change the ore locations on the same 1 km² terrain. **Hold left-click** on fallen branches to gather four wood. Press **B**, then **1** for the Workbench, aim at clear ground and press **E** to place it. Collect three loose stone, two more wood and one fiber from tall grass. Right-click the Workbench, choose **Stone pick** and click **Craft**. Press **Esc** to leave crafting. A newly crafted gathering tool selects a free hotbar slot when possible. Check the highlighted slot before mining a seam. Sprinting and gathering require no food.
 
 For a private test run, `cargo run --locked --profile prototype --features playtest-tools` adds **G** to gather up to 64 at once. Leave this feature off when sharing a playtest. Machine loading and the graphics menu keep their own G controls in all builds.
 
 **Wrong tool in hand?** Aim at the resource and middle-click or press **T**. This selects a matching tool already on the hotbar. Otherwise it tries to move an iron tool, then a stone tool, into a free slot. Full hotbars and locked stacks stay intact. Press left-click separately to gather. On a machine, the same shortcut copies the machine for placement.
+
+### Surface seams and deep deposits
+
+On a new shift, use a pick on the low seams. A copper or coal seam holds 160 units, an iron seam 128 and a tin seam 64. Look for the next low seam once one runs out. In the full game a drill can also work any of these deposits. Tall, layered deposits require an **LV drill**. A pick cannot take anything from them. Each layout includes a large deposit of each kind west of the starting terrace, with more on level ground farther out. The demo ends before Powered Extraction. Earlier saves keep their original terrain, mineable seams and remaining reserves.
+
+Choose **Crush copper**, **Crush tin** or **Crush iron** in the Steam crusher. One raw ore gives two crushed pieces. Smelt both in a Hearth or, in the full game, an LV electric furnace. Direct smelting gives one ingot instead. Only the two halves of a single copper ore count for the opening trial.
 
 ### First Plate demo
 
@@ -66,7 +78,7 @@ The [packager](tools/demo/package.ps1) uses Cargo’s local dependency cache for
 
 ### Field pack
 
-**E** or **Tab** opens and closes the pack. **1–0** or the wheel in the world selects the active hand. **F** swaps hands. Select a pick for seams and outcrops, an axe for standing trees and resin, or a shovel for clay and sand. If you run out of loose stone, select an empty slot and chip an outcrop one stone at a time. Stone tools last 192 units. Iron tools last 576 and swing faster.
+**E** or **Tab** opens and closes the pack. **1–0** or the wheel in the world selects the active hand. **F** swaps hands. Select a pick for seams and outcrops, an axe for standing trees and resin, or a shovel for clay and sand. If you run out of loose stone, select an empty slot and chip an outcrop one stone at a time. Stone gathering tools last 384 units. Iron tools last 1,152 and swing faster. Existing saves retain the same percentage of wear. The wooden hammer remains reusable.
 
 | In the pack | Action |
 | --- | --- |
@@ -88,13 +100,13 @@ The five rows hold 50 stacks per page, with **[ ]** for overflow. Most stacks ho
 
 ### Crafting
 
-Press **V** to open Crafting or right-click a bench for its recipes. **H** shows hand tools and **W** shows bench recipes. Scroll through the grid with the wheel or use the arrow keys. Click a recipe to inspect its ingredients. Use **Ctrl+F** to find a recipe or product by name and **Craftable only** to filter by materials, research and nearby benches.
+Press **V** to open Crafting or right-click a bench for its recipes. **W** shows the Workbench, **M** the Mechanical bench and **G** the Engineering bench. Scroll through the grid with the wheel or use the arrow keys. Click a recipe to inspect its ingredients. Use **Ctrl+F** to find a recipe or product by name and **Craftable only** to filter by materials, research and nearby benches.
 
 Click **Craft** or press **Enter** for one batch. **Shift-click Craft** for up to one stack of output. For example, 16 wood yields 64 planks, 3 wood yields 12, and a pick is a stack of one. Only complete batches use materials. **All** uses every available batch. **1–0** crafts the corresponding visible recipe. **Space** repeats the last successful craft. **P** pins the selection. **Tab** switches to the pack. **V** or **Escape** closes Crafting after you finish searching.
 
-A workbench makes planks, paper, pails, bronze blend, pipe and mechanical samples. Build a **mechanical bench** with four planks and two stone for bronze casings, gears and steam valves. After Electrical Theory, use an **engineering bench** for circuits, motors and other LV parts. Higher benches handle earlier recipes too. You can inspect requirements anywhere. Stand near a suitable bench to spend materials.
+The **Workbench** makes all tools, water pails and basic supplies such as planks, paper, bronze blend and mechanical samples. Build a **Mechanical bench** with four planks and two stone for bronze pipe, casings, gears, steam valves, cables and glass panes. After Electrical Theory, use an **Engineering bench** for circuits, motors and other LV parts. You can inspect recipes anywhere. Stand near the bench named on the card to craft.
 
-From the [field pack](#field-pack), **M** opens Crafting for a selected hand or bench recipe. No ingredients are spent until you craft in that screen. Machines keep working while you browse.
+From the [field pack](#field-pack), **M** opens Crafting for a selected bench recipe. No ingredients are spent until you craft in that screen. Machines keep working while you browse.
 
 ### Field guide
 
@@ -102,7 +114,7 @@ Press **Esc** while exploring and click **Workshop tutorial** to turn the object
 
 With the tutorial on, press **J**, then **T** for **Follow steps**. The objective shows the next unfinished task without a compass. During smelting, the counter shows collected ingots toward the current requirement. Right-click the hearth and Shift-click its output. The first collection lesson stays complete after reloading. Check future output in the machine. Use **Return inputs** while idle. To stop a batch in progress, choose **Pause**, then **Cancel batch**. Select the new recipe and **Resume**.
 
-Press **J** while exploring to open the field guide. The Workshop chapter starts with a stone pick and leads to two copper ingots from one ore. Check the live supply counts and missing ingredients before leaving the workshop. Machines keep running while you read. Select **Boiler** to check the water and fuel separately. If you have fuel but the guide says it is locked, hover over its stack in the pack and press **L** to unlock it.
+Press **J** while exploring to open the field guide. The Workshop chapter starts with four wood for the Workbench and leads to two copper ingots from one ore. The HUD names the next station, how to place it and which recipe to choose as your stock changes. Check the live supply counts and missing ingredients before leaving the workshop. Machines keep running while you read. Select **Boiler** to check the water and fuel separately. If you have fuel but the guide says it is locked, hover over its stack in the pack and press **L** to unlock it.
 
 For **Double copper**, smelt both crushed pieces from the same ore. Collecting the first ingot earns **1/2** even if you spend it. Press **J** to find the matching piece in your pack, in a machine or on the ground. To recover dropped copper, aim away from machines and right-click nearby piles. Collect the second ingot to unlock research.
 
@@ -118,13 +130,13 @@ Press **B** in the world to open the build menu. Choose **Machines**, **Timber**
 
 Drag a card onto a hotbar slot or highlight it and press **Shift+1–0**. Dropping outside the bar cancels. An unlocked item moves back into the pack. **Right-click** a shortcut to clear it or drop another item on it in your pack. **Ctrl+1–0** clears it from B. Use the number or wheel in the world to start a preview. Shortcuts survive reload and cost nothing until placement. Right-click a card to hold its materials list in view while you move across other cards. Select an ingredient to see how to make it.
 
-Gather at least 4 wood and 8 stone in addition to the pick materials. Mine the green copper seam and the dark coal seam. Press B, choose 1 for a workbench or 2 for a hearth, aim at clear ground and press E. After placement, aim at the actual station to see its controls and any missing materials.
+After building the Workbench and crafting a stone pick, gather eight more stone. Press **B**, choose **2** for a hearth and press **E** to place it on clear ground. Mine the green copper seam and the dark coal seam. After placement, aim at the actual station to see its controls and any missing materials.
 
 Before you double copper, aim at a hearth and select a recipe with **[ ]**. **G** loads the amount shown for the first steam line. For example, gather 13 copper ore and two coal. The first batch takes 12 ore and leaves one for the crusher. The preview counts stock already loaded in other hearths, finished ingots and remaining heat. It skips locked stacks and uses only as much as your supplies can support. **C** still loads in bulk and may select another recipe if you run out.
 
-Gather 8 more stone for a second hearth. Run tin in it while the copper smelts. Shift-click the output of each machine in its panel. Choose **Bronze blend** near a workbench, then **Cast bronze** in a hearth. For a short steam line, cast 16 bronze and make two casings, two gears and a steam valve at the mechanical bench. Saw planks at a bench if you need to build one. Make a batch of bronze pipe. Save the remaining bronze for later.
+Gather 8 more stone for a second hearth. Run tin in it while the copper smelts. Shift-click the output of each machine in its panel. Choose **Bronze blend** near a workbench, then **Cast bronze** in a hearth. For a short steam line, cast 16 bronze and make two casings, two gears and a steam valve at the mechanical bench. Choose **Plank** at the Workbench if you need to build the Mechanical bench. Make one batch of **Bronze pipe** at the Mechanical bench. Save the remaining bronze for later.
 
-Keep one hearth for smelting. Aim a boiler preview at the other hearth to retrofit it. Craft a water pail from 3 iron and left-click the river with the pail in your pack. Load the water and fuel into the boiler. Place a steam crusher and connect steam with **X** at the boiler, then **E** at the crusher. Use **G** on **Crush copper** to load one ore. Take the pair, choose **Smelt crushed copper** at a hearth and load both pieces. Take both ingots to finish the workshop chapter.
+Keep one hearth for smelting. Aim a boiler preview at the other hearth to retrofit it. Craft a water pail at the Workbench from 3 iron and left-click the river with the pail in your pack. Load the water and fuel into the boiler. Place a steam crusher and connect steam with **X** at the boiler, then **E** at the crusher. Use **G** on **Crush copper** to load one ore. Take the pair, choose **Smelt crushed copper** at a hearth and load both pieces. Take both ingots to finish the workshop chapter.
 
 | Context | Controls |
 | --- | --- |
@@ -147,9 +159,9 @@ To build a row of tin hearths, select the tin recipe on one hearth. Aim at it an
 
 To supply two steam machines, aim at the boiler and press X. Follow the arrows toward the first machine. The preview shows the price and stock or the reason a line cannot fit. Press Shift+E for the first branch, then aim at the second and press E. Each branch needs its own free inlet.
 
-**Pipe and cable connections** snap to the facing sockets on both machines. Look for turquoise water valves, copper steam fittings and yellow LV power plugs. The triangles point apart at an output and together at an input. Check **OUT → IN** before pressing E. If the output is occupied, approach from another side by choosing a different destination or move the receiving machine. Disconnect an occupied input before connecting a different source.
+**Pipe and cable connections** snap to the facing sockets on both machines. Look for low turquoise water connections, copper steam flanges and yellow LV plugs on fixed electrical boxes. Pipes lead into the pump, tank or drive. A power lead terminates on the stationary housing even when a wheel is turning. The triangles point apart at an output and together at an input. Check **OUT → IN** before pressing E. If the output is occupied, approach from another side by choosing a different destination or move the receiving machine. Disconnect an occupied input before connecting a different source.
 
-**Primitive machines, steam machines and wooden crates are loaded by hand.** At LV, use industrial storage with visible ports and an electric furnace with LV power. For a conveyor, follow **OUT → IN**. Click endpoints or drag from the first to the second. Click clear ground for a post, continue through turns and slopes, or stop and resume later. Each confirmed span remains in place. Press **F** to start from the receiving end. With a source selected, aim at the other end and press **Q** to recover a span. Yellow arrows point toward the receiver even when the belt stops. Leave clearance around machines, pipes, cables, other belts and terrain.
+**Primitive machines, steam machines and wooden crates are loaded by hand.** At LV, use industrial storage with visible ports and an electric furnace with LV power. For a conveyor, follow **OUT → IN**. Line the deck up with the roller opening. Look for a shutter on industrial storage, a collector below the drill and feed ramps at the bender. Click endpoints or drag from the first to the second. Click clear ground for a post, continue through turns and slopes, or stop and resume later. Each confirmed span remains in place. Press **F** to start from the receiving end. With a source selected, aim at the other end and press **Q** to recover a span. Yellow arrows point toward the receiver even when the belt stops. Leave clearance around machines, pipes, cables, other belts and terrain.
 
 To check a line, press X at the source and keep aiming at the receiver. After ten seconds of simulation, belts show deliveries per minute and utilities show the percentage of steps with flow. The readout also shows pauses and blocked belt deliveries. Shift+Q recovers the parts and any cargo in transit while keeping the source selected for a new destination.
 
@@ -207,7 +219,7 @@ During play, if a damaged primary has a valid backup, F10 accepts that recovery 
 
 When opening a world from before directed conveyors, the game takes down the old belts. It returns their paid sections and cargo to your pack so you can rebuild between compatible ports. Existing pipes and cables snap to the new ports. If a line would cut through an obstacle or share an occupied socket, its sections return to your pack for rerouting. Machine contents remain in place. Older survival saves also lose berries, roots and hunger. Loading leaves the original file intact. Use **F7** to choose another manual slot before saving with **F6** to keep a separate copy.
 
-For the live opening check, run `node tools/mcp/gather.mjs 0` with the [development client](tools/mcp/README.md). Repeat with 1 and 2. Each run starts empty, crafts a stone pick and mines a 64-unit copper batch.
+For the live opening check, run `node tools/mcp/gather.mjs 0` with the [development client](tools/mcp/README.md). Repeat with 1 and 2. Each run starts empty, builds the Workbench, crafts a stone pick and mines a 64-unit copper batch.
 
 ### Advanced graphics
 

@@ -18,6 +18,23 @@ pub(super) fn trial_underway(field: &Field) -> bool {
     steps::trial_in_shop(&field.works.factory) || receipt::pile(field).is_some()
 }
 
+pub(super) fn steam_objective(field: &Field) -> String {
+    steps::steam_objective(field)
+}
+
+pub(super) fn trial_objective(field: &Field) -> String {
+    let action = steps::trial_action(field);
+    if field.works.factory.progress.paired_ingots() == 1 {
+        format!("1/2 collected · {action}")
+    } else {
+        action
+    }
+}
+
+pub(super) fn industry_objective(field: &Field) -> String {
+    industry::objective(field)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Destination {
     Resource(Item),

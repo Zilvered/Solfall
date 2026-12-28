@@ -30,6 +30,33 @@ pub(super) fn entries(field: &Field) -> Vec<Entry> {
     pages
 }
 
+// The compact HUD only asks for the active page. Avoid planning every
+// subsequent study and production line on each change to the workshop.
+pub(super) fn objective(field: &Field) -> String {
+    let f = &field.works.factory;
+    if f.is_demo() && f.progress.electric_plates > 0 {
+        return "First plate complete   ·   Keep building".into();
+    }
+    let next = f
+        .studies()
+        .iter()
+        .copied()
+        .find(|&s| !f.progress.researched(s));
+    if f.progress.electric_plates == 0 && f.progress.researched(Study::ElectricalTheory) {
+        return plate(field).action;
+    }
+    let Some(study) = next else {
+        return if f.stations.values().any(|s| s.kind == ResearchBench) {
+            "Research bench → 5 Order → Start order"
+        } else {
+            "B then 5 · Build a Research bench for the order"
+        }
+        .into();
+    };
+    let bench = f.stations.values().find(|m| m.kind == ResearchBench);
+    research(field, study, bench).action
+}
+
 fn supplies(field: &Field, bill: Bill, batches: u32, loaded: Option<&Machine>) -> Vec<Cost> {
     bill.iter()
         .map(|&(item, n)| Cost {
@@ -180,11 +207,11 @@ fn source(field: &Field, entry: &mut Entry, item: Item) {
         }
         Item::Firebrick => (
             Resource(Item::Clay),
-            "Dig clay with a shovel (V · H · 4). Choose Fire clay at a hearth.",
+            "Workbench → Stone shovel. Dig clay, then Hearth → Fire clay.",
         ),
         Item::Bronze => (
             Station(Workbench),
-            "Blend 3 copper and 1 tin at a bench. Cast the blend at a hearth.",
+            "Workbench → Bronze blend (3 copper, 1 tin). Hearth → Cast bronze.",
         ),
         Item::Iron => (Station(Hearth), "Smelt iron ore with fuel in a hearth."),
         Item::Copper => (Station(Hearth), "Smelt copper ore with fuel in a hearth."),
@@ -193,18 +220,18 @@ fn source(field: &Field, entry: &mut Entry, item: Item) {
             Station(Hearth),
             "Choose Char wood at a hearth. Add wood and separate fuel.",
         ),
-        Item::Plank | Item::Paper => (
-            Station(Workbench),
-            "Use wood at a bench to saw planks or press paper.",
-        ),
+        Item::Plank => (Station(Workbench), "Workbench → Plank from wood."),
+        Item::Paper => (Station(Workbench), "Workbench → Paper from wood."),
         Item::Pipe => (
-            Station(Workbench),
-            "Turn 2 bronze into 4 pipe sections at a bench.",
-        ),
-        Item::Casing | Item::Gear | Item::Valve => (
             Station(MechanicalBench),
-            "Make bronze components at the mechanical bench.",
+            "Mechanical bench → Bronze pipe. Two bronze make four sections.",
         ),
+        Item::Casing => (
+            Station(MechanicalBench),
+            "Mechanical bench → Bronze casing.",
+        ),
+        Item::Gear => (Station(MechanicalBench), "Mechanical bench → Bronze gear."),
+        Item::Valve => (Station(MechanicalBench), "Mechanical bench → Steam valve."),
         Item::Resin | Item::Coal => {
             let tool = if item == Item::Resin {
                 Tool::Axe
@@ -221,7 +248,7 @@ fn source(field: &Field, entry: &mut Entry, item: Item) {
                 )
             } else {
                 format!(
-                    "V · Hand tools · Craft {} to gather {}.",
+                    "Right-click the Workbench · Craft {} to gather {}.",
                     tool.label(),
                     item.name()
                 )
@@ -246,7 +273,11 @@ fn source(field: &Field, entry: &mut Entry, item: Item) {
         ),
         Station(Workbench) if !has_bench(f, Workbench) => (
             Resource(Item::Wood),
-            "B then 1 · Rebuild a workbench to make these parts.",
+            "B then 1 · Rebuild the Workbench to prepare materials.",
+        ),
+        Station(MechanicalBench) if !has_bench(f, MechanicalBench) => (
+            Station(Workbench),
+            "Workbench → Plank. B → Mechanical bench for parts.",
         ),
         _ => (target, hint),
     };
@@ -259,8 +290,9 @@ fn source(field: &Field, entry: &mut Entry, item: Item) {
 fn build(field: &Field, mut entry: Entry, mut kind: StationKind) -> Entry {
     let f = &field.works.factory;
     if !has_bench(f, Workbench)
-        && (matches!(kind, ResearchBench | Boiler | Crusher)
-            || (kind.is_bench() && field.spendable(Item::Plank) < 4))
+        && kind.cost().iter().any(|&(item, n)| {
+            matches!(item, Item::Plank | Item::Paper) && field.spendable(item) < n
+        })
     {
         kind = Workbench;
     }
@@ -270,11 +302,11 @@ fn build(field: &Field, mut entry: Entry, mut kind: StationKind) -> Entry {
             Resource(Item::Wood),
         ),
         ResearchBench => (
-            "Saw planks and press paper at a bench. Char wood at a hearth.",
+            "Workbench → Plank and Paper. Hearth → Char wood.",
             Station(Workbench),
         ),
         EngineeringBench => (
-            "Use copper wire, planks and iron. This bench also makes cables.",
+            "Steam wiremill → Draw copper. Use the Mechanical bench for cables.",
             Station(Wiremill),
         ),
         MechanicalBench => (
@@ -300,7 +332,8 @@ fn build(field: &Field, mut entry: Entry, mut kind: StationKind) -> Entry {
         _ => unreachable!("only pre-plate stations"),
     };
     entry.action = match kind {
-        Workbench => "Rebuild the workbench with B then 1.".into(),
+        Workbench => "B then 1 · Rebuild the workbench with 4 wood.".into(),
+        ResearchBench => "B then 5 · Build the Research bench · E to place".into(),
         EngineeringBench => "B · Build an engineering bench for electrical parts.".into(),
         _ => format!("B · Build the {}. Press E to place it.", kind.name()),
     };
@@ -341,13 +374,26 @@ fn build(field: &Field, mut entry: Entry, mut kind: StationKind) -> Entry {
         {
             return build(field, entry, Hearth);
         }
-        if matches!(item, Item::Casing | Item::Gear | Item::Valve)
+        if matches!(item, Item::Casing | Item::Gear | Item::Valve | Item::Pipe)
             && !has_bench(f, MechanicalBench)
             && stock(f, item).is_none()
         {
             return build(field, entry, MechanicalBench);
         }
         source(field, &mut entry, item);
+        if field.spendable(item) == f.inventory.get(item)
+            && stock(f, item).is_none()
+            && let Some((station, job)) = crate::shift::pack::recipe_source(item)
+            && f.stations.values().any(|s| s.kind == station)
+        {
+            // Bench cards show the product. Machine dropdowns show the operation.
+            let choice = if station.is_bench() {
+                item.name()
+            } else {
+                job.name()
+            };
+            entry.action = format!("{} → {choice} for {}", station.name(), kind.name());
+        }
     }
     entry.costs.truncate(4);
     entry
@@ -418,8 +464,7 @@ fn connect(field: &Field, mut entry: Entry, from: &Machine, to: &Machine, kind: 
                 entry.action = Field::unlock_hint(item);
             } else if kind == LinkKind::Power {
                 entry.detail =
-                    "Draw tin wire at a mill. Add resin at a mechanical or engineering bench."
-                        .into();
+                    "Steam wiremill → Draw tin. Mechanical bench → Tin cable with resin.".into();
                 entry.targets.push(Station(Wiremill));
                 entry.targets.push(Station(MechanicalBench));
             } else {
@@ -477,7 +522,7 @@ fn steam(field: &Field, mut entry: Entry, consumer: &Machine) -> Entry {
             if !has_bench(f, Workbench) {
                 return build(field, entry, Workbench);
             }
-            entry.action = "Make a water pail from three iron at a bench.".into();
+            entry.action = "Right-click Workbench · Craft a water pail with 3 iron.".into();
             entry.costs = supplies(field, Recipe::Pail.inputs(), 1, None);
             entry.targets = vec![Station(Workbench), Station(Hearth)];
             entry.detail = "Aim at the river and press C to fill the pail.".into();
@@ -556,12 +601,7 @@ fn process(field: &Field, mut entry: Entry, kind: StationKind, job: Recipe, batc
         job.seconds()
     );
     if m.recipe != Some(job) && m.fraction() > 0. {
-        entry.action = format!(
-            "Finish the current batch before switching to {}.",
-            job.name()
-        );
-        entry.detail =
-            "Or pause and click Cancel batch. This loses the current batch progress.".into();
+        steps::switch_after_batch(&mut entry, m, job);
         return entry;
     }
     if stopped(m, &mut entry) {
@@ -597,7 +637,12 @@ fn recover_steel(f: &Factory, entry: &mut Entry) -> bool {
         return false;
     };
     entry.targets = vec![Unit(hammer.id)];
-    entry.action = "Keep one steel ingot for the LV bender.".into();
+    entry.action = if committed(hammer) {
+        "Steam hammer · The last steel for the LV bender is in use."
+    } else {
+        "Steam hammer · Take 1 steel back for the LV bender."
+    }
+    .into();
     entry.detail = if !committed(hammer) {
         "Right-click the hammer's steel input to take one spare ingot."
     } else if hammer.paused {
@@ -673,17 +718,21 @@ fn components(field: &Field, mut entry: Entry, missing: &[StationKind], reserve:
             return entry;
         }
         let ready = have.saturating_add(output[item as usize]);
-        if ready >= required {
+        if ready >= required
+            && let Some(origin) = stock(f, item)
+        {
             entry.costs = vec![Cost {
                 item,
                 have,
                 need: required,
             }];
             entry.action = format!(
-                "Use the {} you already made for the LV line.",
-                item.name().to_lowercase()
+                "{} · Take {} for the LV line.",
+                origin.kind.name(),
+                item.name()
             );
-            source(field, &mut entry, item);
+            entry.detail = "Right-click the station and Shift-click the stack to take it.".into();
+            entry.targets.insert(0, Unit(origin.id));
             return entry;
         }
         if job.bench() == Some(EngineeringBench) && !engineering && !has_bench(f, EngineeringBench)
@@ -736,7 +785,7 @@ fn components(field: &Field, mut entry: Entry, missing: &[StationKind], reserve:
             entry.action = format!(
                 "At the {} choose {}    × {batches}.",
                 tier.name().to_lowercase(),
-                job.name()
+                job.output().0.name()
             );
             entry.costs = supplies(field, job.inputs(), batches, None);
             entry.targets = vec![Station(tier)];
@@ -831,7 +880,7 @@ fn plate(field: &Field) -> Entry {
         } else if field.spendable(Item::Steel) > 0 {
             entry.action = "Right-click the LV bender and add one steel ingot.".into();
         } else if let Some(src) = stock(f, Item::Steel) {
-            entry.action = "Use the steel from this machine in the LV bender.".into();
+            entry.action = format!("{} · Take 1 steel to the LV bender.", src.kind.name());
             entry.targets.insert(0, Unit(src.id));
         } else if recover_steel(f, &mut entry) {
             return entry;

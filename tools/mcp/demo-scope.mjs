@@ -76,7 +76,7 @@ await withGame(async game => {
 
   await press('V');
   for (const query of ['electrical sample', 'belt', 'drill head', 'rotor']) {
-    assert.equal((await press('W')).field.crafting.recipe, 'Saw planks');
+    assert.equal((await press('G')).field.crafting.recipe, 'Press graphite');
     const { crafting } = await search(query);
     assert.equal(crafting.search, query);
     assert.deepEqual(crafting.visible, query === 'rotor' ? ['Turbine rotor'] : []);

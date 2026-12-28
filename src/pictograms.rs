@@ -82,7 +82,7 @@ fn surface(item: Option<Item>, a: Point, b: Point, c: Point, hex: u32) -> Option
         Some(Item::Belt) if hex == crate::palette::IRON => 0.40,
         Some(Item::Coal) => 0.33,
         Some(Item::CoalDust | Item::Charcoal) => 0.24,
-        Some(Item::RawIron | Item::Wood) => 0.10,
+        Some(Item::RawIron | Item::CrushedIron | Item::Wood) => 0.10,
         _ => 0.,
     };
     let light = light * (1. + lift * light.min(1.));

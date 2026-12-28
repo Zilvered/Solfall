@@ -78,7 +78,7 @@ export async function steel(game) {
   }
 
   // Temporarily reclaim the south bench bay for the second clay hearth.
-  // The engineering bench built in the next stage will cover its recipes.
+  // Rebuild this bench for pipe and cable once the steel run is complete.
   const mechanical = workshop.stations.find(m => m.kind === 'Mechanical bench');
   assert.ok(mechanical, 'Expected the bench used for the first steam fittings');
   await face(game, mechanical.id);

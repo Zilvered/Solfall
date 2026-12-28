@@ -91,8 +91,10 @@ await withGame(async game => {
   const hoverOre = () => perform({op:'step',frames:3,pointer:row(oreSlot[0])});
   // Opening a recipe popup during Shift-drag transfers pointer ownership.
   // Releasing over the list and hovering another stack must not load it.
-  const empty = [row(0)[0], small ? 0.50 : 0.475];
-  assert.ok(!collected.field.pack.slots.some(([slot]) => slot === 10), 'Expected an empty second row');
+  const column = Array.from({ length: 10 }, (_, i) => i)
+    .find(i => !collected.field.pack.slots.some(([slot]) => slot === i + 10));
+  assert.notEqual(column, undefined, 'Expected an empty slot in the second row');
+  const empty = [row(column)[0], small ? 0.50 : 0.475];
   await perform({ op: 'step', frames: 2, pointer: empty, keys: ['Shift'], left: true });
   const list = await perform({ op: 'step', frames: 2, pointer: recipe, keys: ['Shift'], left: true, right: true });
   assert.equal(list.field.pack.recipeStart, 0);
@@ -139,7 +141,9 @@ await withGame(async game => {
   await close();
 
   await open('Workbench');
-  await press('H');
+  const tools = await press('W');
+  assert.equal(tools.field.crafting.station, 'Workbench');
+  assert.equal(tools.field.crafting.recipe, 'Stone pick');
   const pick = await press('1');
   assert.equal(pick.field.items['Stone pick'], (ready.field.items['Stone pick'] ?? 0) + 1);
   assert.equal(pick.field.items.Wood ?? 0, ready.field.items.Wood - 2);

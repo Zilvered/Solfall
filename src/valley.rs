@@ -23,7 +23,8 @@ const ACROSS: usize = 10;
 const CHUNK: f32 = LIMIT * 2. / ACROSS as f32;
 const COUNT: usize = ACROSS * ACROSS;
 // Bump for incompatible changes to live node IDs, positions or yields.
-const GENERATOR: u32 = 1;
+const LEGACY_GENERATOR: u32 = 1;
+const GENERATOR: u32 = 2;
 
 impl crate::Player {
     /// Simulation uses the same fixed steps as the yard, including queued jump edges.
@@ -130,8 +131,7 @@ impl ResourceKind {
     }
 }
 
-/// One exposed seam, loose rock, plant or tree. The same id is used by
-/// hand and by drill. Radius is the trunk radius for a tree.
+/// An ore deposit, loose rock, plant or tree. Radius is the trunk radius for a tree.
 #[derive(Debug, Clone, Copy)]
 pub struct Node {
     pub id: u32,
@@ -140,9 +140,14 @@ pub struct Node {
     pub capacity: u32,
     pub radius: f32,
     pub height: f32,
+    deep: bool,
 }
 
 impl Node {
+    pub fn requires_drill(&self) -> bool {
+        self.deep
+    }
+
     fn solid(&self) -> bool {
         (self.height > 1. && matches!(self.kind, ResourceKind::Wood | ResourceKind::Resin))
             || self.kind.drillable()
@@ -205,11 +210,17 @@ fn index(p: Vec3) -> usize {
 impl Valley {
     /// Deterministic layouts 0, 1 and 2. An invalid new-game choice starts layout 0.
     pub fn new(layout: u8) -> Self {
+        Self::generate(if layout < 3 { layout } else { 0 }, GENERATOR)
+    }
+
+    fn generate(layout: u8, generator: u32) -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         // Render cache key only. Saves never depend on the creation order.
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        let layout = if layout < 3 { layout } else { 0 };
-        let resources = layout::generate(layout);
+        let mut resources = layout::generate(layout);
+        if generator == GENERATOR {
+            resources.split_deposits();
+        }
         let mut chunks: Vec<_> = (0..COUNT).map(|_| Chunk::default()).collect();
         for n in &resources.nodes {
             chunks[index(n.position)].ids.push(n.id);
@@ -219,7 +230,7 @@ impl Valley {
             resources,
             chunks,
             state: HarvestState {
-                generator: GENERATOR,
+                generator,
                 layout,
                 ..default()
             },
@@ -231,10 +242,15 @@ impl Valley {
     /// Validate all persisted deltas before replacing the live world.
     /// Reapply drill claims from saved machine associations after restore.
     pub fn restore(layout: u8, mut state: HarvestState) -> Result<Self, &'static str> {
-        if layout > 2 || state.layout != layout || state.generator != GENERATOR {
+        if layout > 2
+            || state.layout != layout
+            || !matches!(state.generator, LEGACY_GENERATOR | GENERATOR)
+        {
             return Err("Incompatible valley layout or generator");
         }
-        let mut v = Self::new(layout);
+        // Old worlds retain the exact reserves and collision shapes under
+        // existing drills, buildings and the player's feet.
+        let mut v = Self::generate(layout, state.generator);
         // Remove only known retired IDs. Out-of-range IDs still fail validation.
         state.changes.retain(|&id, _| !v.resources.retired(id));
         for (&id, change) in &state.changes {
@@ -283,6 +299,14 @@ impl Valley {
         if self.selected == Some(n.id) {
             self.selected = None;
         }
+    }
+
+    /// A stale target must not let a tool withdraw from a claimed or deep seam.
+    pub fn harvest_by_hand(&mut self, id: u32, quantity: u32, now: u64) -> u32 {
+        if self.exposed(id).is_none_or(Node::requires_drill) {
+            return 0;
+        }
+        self.harvest(id, quantity, now)
     }
 
     /// Shared withdrawal. Limit the request to inventory or output space

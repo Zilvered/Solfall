@@ -136,14 +136,14 @@ impl Field {
                             }
                             Action::Research(Research::FillBoth(id)) => self.load_samples(id, None),
                             Action::Station(Station::Craft { recipe, batches }) => {
-                                if let Some(tier) = recipe.bench()
-                                    && !self
-                                        .nearby_bench(area.feet)
-                                        .is_some_and(|k| k.supports_bench(tier))
-                                {
-                                    Err(format!("Requires {}", tier.name()))
-                                } else {
+                                let kind = view
+                                    .id()
+                                    .and_then(|id| self.works.factory.stations.get(&id))
+                                    .map(|s| s.kind);
+                                if kind.is_some() && kind == recipe.bench() {
                                     self.craft_batches(recipe, batches).map(|_| ())
+                                } else {
+                                    Err("Open the matching crafting bench".into())
                                 }
                             }
                             _ => solfall_console::apply(&mut self.works.factory, action),

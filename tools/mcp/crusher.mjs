@@ -135,8 +135,10 @@ await withGame(async game => {
   assert.deepEqual(repeated.field.items, expected);
   assert.deepEqual(crusher(repeated), crusher(collected));
 
-  // Between batches both recipe changes work. Cancel a grab without closing the station.
+  // Between batches cycle all four recipes. Cancel a grab without closing the station.
   assert.equal(crusher(await panel('R')).job, 'Grind coal');
+  assert.equal(crusher(await panel('R')).job, 'Crush tin');
+  assert.equal(crusher(await panel('R')).job, 'Crush iron');
   assert.equal(crusher(await panel('R')).job, initial.job);
   const grabbed = await panel('Enter');
   assert.ok(grabbed.field.pack.moving);

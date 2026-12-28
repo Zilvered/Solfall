@@ -2,7 +2,7 @@
 // No save editing, direct placement or simulation commands.
 import assert from 'node:assert/strict';
 import { controls, stockOpening } from './field-kit.mjs';
-import { collect, face, machine, steamParts } from './progress/kit.mjs';
+import { collect, craft, face, machine, selectJob, steamParts } from './progress/kit.mjs';
 import { withGame } from './session.mjs';
 
 const layout = Number(process.argv[2] ?? 0);
@@ -24,12 +24,7 @@ await withGame(async game => {
     return m.id;
   }
 
-  async function job(id, name) {
-    let s = await look(id);
-    for (let n = 0; machine(s, id).job !== name && n < 8; n++) s = await press('Next');
-    assert.equal(machine(s, id).job, name);
-    return s;
-  }
+  const job = (id, name) => selectJob(game, id, name);
 
   async function batch(id, pattern) {
     const s = await look(id);
@@ -67,7 +62,7 @@ await withGame(async game => {
   assert.equal(start.field.wear, 26);
   await press('J');
   await press('T');
-  const bench = await place('1', 'Workbench', -4, 0);
+  const bench = start.field.workshop.stations.find(m => m.kind === 'Workbench').id;
   const a = await place('2', 'Hearth', -4, 2);
   const b = await place('2', 'Hearth', -4, -2);
   const empty = await look(a);
@@ -128,7 +123,7 @@ await withGame(async game => {
   await collect(game, a, 'Bronze', 16);
 
   // A blocked retrofit must leave the original hearth visible and intact.
-  await steamParts(game, bench);
+  const mechanical = await steamParts(game, bench);
   await reserveCasing(true);
   await look(b);
   await press('B');
@@ -149,9 +144,13 @@ await withGame(async game => {
   await look(b);
   await press('C');
   const crusher = await place('4', 'Steam crusher', 4, -2);
-  await look(bench);
-  await press('Next');
-  const pipe = await press('C');
+  const short = await look(mechanical);
+  assert.match(short.field.objective, /Mechanical bench.*Bronze pipe.*Craft/);
+  assert.match(short.guide.following, /Mechanical bench.*Bronze pipe.*Craft/);
+  await capture();
+  await craft(game, 'Bronze pipe', 1, 4);
+  const pipe = await game.state();
+  assert.match(pipe.field.objective, /X at the boiler.*E at the crusher/);
   assert.equal(pipe.field.items['Bronze pipe'], 4);
   assert.equal(pipe.field.items.Bronze, 2);
   await look(b);
@@ -159,6 +158,7 @@ await withGame(async game => {
   await look(crusher);
   const linked = await press('E');
   assert.equal(linked.field.workshop.links, 1, linked.field.message);
+  assert.match(linked.field.objective, /Steam crusher.*Crush copper.*Add one copper ore/);
   await batch(crusher, /1 Copper ore/);
   await capture();
   for (let i = 0; i < 26 && !machine(await game.state(), crusher).running; i++) await step(300);
@@ -169,7 +169,7 @@ await withGame(async game => {
   assert.equal(done.field.items.Copper, 2);
   assert.equal(done.field.items['Copper ore'], undefined);
   assert.equal(done.field.items.Coal, undefined);
-  assert.equal(done.field.items.Wood, start.field.items.Wood - 5);
+  assert.equal(done.field.items.Wood, start.field.items.Wood - 1);
   assert.equal(done.field.workshop.batch, null);
   assert.equal((await press('J')).guide.chapter, 'Industry');
   await capture();

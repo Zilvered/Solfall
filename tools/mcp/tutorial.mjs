@@ -1,7 +1,7 @@
 // Only settings cross this process boundary. Each world starts empty.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { controls } from './field-kit.mjs';
+import { controls, starterBench } from './field-kit.mjs';
 import { withGame } from './session.mjs';
 
 const small = process.argv.includes('--small');
@@ -64,8 +64,12 @@ await withGame(async game => {
   assert.equal(on.field.items.Wood, 12);
   await press('J');
   const resumed = await press('T');
-  assert.match(resumed.guide.following, /stone/);
+  assert.match(resumed.guide.following, /B.*1.*Workbench.*E/);
   assert.ok(!resumed.guide.visible && !resumed.guide.route);
   await game.capture();
+  await starterBench(game);
+  const placed = await game.state();
+  assert.match(placed.guide.following, /stone/i);
+  assert.ok(!placed.guide.visible && !placed.guide.route);
   console.log('Tutorial toggle survived restart. Gathering, explicit tracking and resuming from live stock passed.');
 }, { layout: 0, settingsFrom });

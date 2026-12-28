@@ -225,7 +225,10 @@ fn blocked(factory: &Factory, station: &Station, study: Study, hint: String) -> 
                 "{} · {} per batch at the {}",
                 recipe.name(),
                 recipe.output().1,
-                recipe.bench().expect("Handmade sample recipe").name()
+                recipe
+                    .bench()
+                    .expect("Sample recipe requires a bench")
+                    .name()
             )
         };
         return (format!("{} · {loaded}/{need} in well", item.name()), advice);

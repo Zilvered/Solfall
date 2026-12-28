@@ -75,7 +75,7 @@ fn outcrop(y: &mut Yard, n: &Node, rng: &mut Scatter, detailed: bool) {
         let b = arc[(i + 1) % 7];
         let facing = light((a[0] + b[0] - 2. * p).normalize_or_zero());
         let rock = rgb(host) * (0.54 + 0.7 * facing);
-        if detailed {
+        if detailed || n.requires_drill() {
             for k in 0..3 {
                 let c = if k == 1 {
                     rgb(seam) * (0.56 + 0.76 * facing)
@@ -88,6 +88,16 @@ fn outcrop(y: &mut Yard, n: &Node, rng: &mut Scatter, detailed: bool) {
             band(y, [a[0], b[0]], [a[3], b[3]], rock.lerp(rgb(seam), 0.21));
         }
         y.flat([a[3], b[3], crown], rock.lerp(rgb(crystal), 0.37));
+    }
+    // Keep the tall cluster and its mineral bands recognizable at low detail.
+    if n.requires_drill() {
+        for i in 0..5 {
+            let side = radial(heading + i as f32 * TAU / 5.);
+            let center = p + side * (r * 0.72) + Vec3::Y * (h * 0.48);
+            let size = Vec3::new(r * 0.27, h * (0.35 + 0.12 * rng.unit()), r * 0.26);
+            let mineral = if i % 2 == 0 { crystal } else { seam };
+            lump(y, center, size, rgb(mineral), rng);
+        }
     }
     if !detailed {
         return;

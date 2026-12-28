@@ -49,15 +49,18 @@ await withGame(async game => {
   const aimed = await aim(-4, 0.7, 0);
   assert.equal(aimed.field.workshop.target, bench.id);
   assert.notDeepEqual(aimed.feet, start.feet);
-  assert.ok((await crafting('I', 'Saw planks')).field.crafting.bench);
-  const reset = await crafting('R', 'Saw planks');
+  assert.equal((await crafting('I', 'Stone pick')).field.crafting.station, 'Workbench');
+  const reset = await crafting('R', 'Stone pick');
   assert.deepEqual(reset.feet, aimed.feet);
   assert.equal(reset.field.workshop.source, null);
   const held = await step(20, ['Shift', 'W', 'Space']);
   assert.deepEqual(held.feet, aimed.feet);
   await step(3);
-  assert.ok(!(await crafting('H', 'Stone pick')).field.crafting.bench);
-  await crafting('W', 'Saw planks');
+  const tools = await crafting('W', 'Stone pick');
+  assert.deepEqual(tools.field.crafting.visible.slice(0, 7), [
+    'Stone pick', 'Stone axe', 'Stone shovel', 'Iron pick', 'Iron axe', 'Iron shovel', 'Wooden hammer',
+  ]);
+  await crafting('8', 'Saw planks');
   await crafting('Right', 'Press paper');
   await crafting('Left', 'Saw planks');
   assert.ok((await crafting('PageDown', 'Saw planks')).field.crafting.first > 0);
@@ -68,13 +71,18 @@ await withGame(async game => {
   assert.deepEqual(blocked.field.workshop.stations, [bench]);
   await capture();
   // Browsing a higher tier must not silently turn a plain bench into one.
-  assert.deepEqual(blocked.field.crafting.visible.slice(6, 9), [
-    'Form bronze casing', 'Cut bronze gear', 'Fit steam valve',
+  const parts = await crafting('M', 'Bronze pipe');
+  assert.equal(parts.field.crafting.station, 'Mechanical bench');
+  assert.deepEqual(parts.field.crafting.visible.slice(0, 4), [
+    'Bronze pipe', 'Form bronze casing', 'Cut bronze gear', 'Fit steam valve',
   ]);
-  const gated = await crafting('7', 'Form bronze casing');
+  const gated = await crafting('2', 'Form bronze casing');
   assert.match(gated.field.message, /mechanical bench/i);
   assert.deepEqual(gated.field.items, {});
   await capture();
+  const engineering = await crafting('G', 'Press graphite');
+  assert.equal(engineering.field.crafting.station, 'Engineering bench');
+  assert.deepEqual(engineering.field.items, {});
 
   await close();
   const free = await step(10, ['S']);
@@ -83,8 +91,8 @@ await withGame(async game => {
   const gathered = await take('Wood', 4, 'C');
   assert.match(gathered.field.message, /4 in pack/);
   assert.equal((await aim(-4, 0.7, 0)).field.workshop.target, bench.id);
-  assert.equal((await crafting('I', 'Saw planks')).field.message, '');
-  const made = await crafting('Enter', 'Saw planks');
+  assert.equal((await crafting('I', 'Stone pick')).field.message, '');
+  const made = await crafting('8', 'Saw planks');
   assert.deepEqual(made.field.items, { Wood: 3, Plank: 4 });
   await capture();
   const done = await close();

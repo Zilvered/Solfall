@@ -6,14 +6,10 @@ use solfall_sim::StationKind;
 
 pub(in crate::shift) use view::{refresh, setup};
 
-const HAND: &[Recipe] = &[
-    Recipe::Pick,
-    Recipe::Hammer,
-    Recipe::Axe,
-    Recipe::Shovel,
-    Recipe::IronPick,
-    Recipe::IronAxe,
-    Recipe::IronShovel,
+const BENCHES: [StationKind; 3] = [
+    StationKind::Workbench,
+    StationKind::MechanicalBench,
+    StationKind::EngineeringBench,
 ];
 const VISIBLE: usize = 10;
 const COLUMNS: usize = 2;
@@ -21,7 +17,7 @@ const COLUMNS: usize = 2;
 #[derive(Default)]
 pub(in crate::shift) struct Menu {
     pub(in crate::shift) open: bool,
-    bench: bool,
+    tab: usize,
     cursor: usize,
     needs_choice: bool,
     first: usize,
@@ -36,8 +32,7 @@ pub(in crate::shift) struct Menu {
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::shift) enum Action {
-    Hand,
-    Bench,
+    Tab(usize),
     Search,
     Clear,
     Ready,
@@ -53,11 +48,7 @@ pub(in crate::shift) enum Action {
 
 impl Menu {
     fn all(&self) -> &'static [Recipe] {
-        if self.bench {
-            StationKind::Workbench.recipes()
-        } else {
-            HAND
-        }
+        BENCHES[self.tab].recipes()
     }
     fn recipes(&self) -> &[Recipe] {
         self.filtered.as_deref().unwrap_or_else(|| self.all())
@@ -106,9 +97,9 @@ impl Menu {
         // Never change the selected output just because the grid scrolled.
     }
     pub(in crate::shift) fn select(&mut self, recipe: Recipe) {
-        if recipe.craftable() {
+        if let Some(tab) = BENCHES.iter().position(|&b| Some(b) == recipe.bench()) {
             self.clear();
-            self.bench = !recipe.by_hand();
+            self.tab = tab;
             self.reveal(self.all().iter().position(|&r| r == recipe).unwrap_or(0));
         }
     }
@@ -121,8 +112,9 @@ impl Menu {
             return Some(Action::Search);
         }
         [
-            (KeyH, Action::Hand),
-            (KeyW, Action::Bench),
+            (KeyW, Action::Tab(0)),
+            (KeyM, Action::Tab(1)),
+            (KeyG, Action::Tab(2)),
             (Enter, Action::Craft),
             (NumpadEnter, Action::Craft),
             (Space, Action::Repeat),
@@ -134,7 +126,7 @@ impl Menu {
     #[cfg(feature = "dev-mcp")]
     pub(in crate::shift) fn report(&self) -> Option<serde_json::Value> {
         self.open.then(|| serde_json::json!({
-            "bench":self.bench, "recipe":self.selected().map(Recipe::name),
+            "bench":true, "station":BENCHES[self.tab].name(), "recipe":self.selected().map(Recipe::name),
             "first": self.first, "search": self.query, "craftable":self.ready,
             "visible":self.recipes().iter().skip(self.first).take(VISIBLE).map(|r|r.name()).collect::<Vec<_>>()
         }))
@@ -153,7 +145,18 @@ fn available(f: &Field, r: Recipe, bench: Option<StationKind>) -> Result<u32, St
     if let Some(tier) = r.bench()
         && !bench.is_some_and(|b| b.supports_bench(tier))
     {
-        return Err(format!("Use a nearby {}", tier.name().to_lowercase()));
+        let exists = f.works.factory.stations.values().any(|s| s.kind == tier);
+        return Err(if exists {
+            format!("Move closer to {}", tier.name())
+        } else if let Some(study) = tier.unlock()
+            && !f.works.factory.progress.researched(study)
+        {
+            format!("Study {} first", study.name())
+        } else if tier == StationKind::Workbench {
+            "B   Build Workbench with 4 wood".into()
+        } else {
+            format!("B   Build {}", tier.name())
+        });
     }
     f.craft_limit(r)
 }
@@ -180,28 +183,17 @@ impl Field {
     }
     pub(in crate::shift) fn open_workbench(&mut self, kind: StationKind) {
         self.set_crafting(true);
-        self.crafting.clear();
-        self.crafting.bench = true;
-        if kind == StationKind::MechanicalBench {
-            self.crafting.select(Recipe::Casing);
-        } else if kind == StationKind::EngineeringBench {
-            self.crafting.select(Recipe::Circuit);
-        }
+        self.crafting.select(kind.recipes()[0]);
         self.cue = Some(solfall::sound::Cue::Button);
         self.revision += 1;
     }
-    pub(in crate::shift) fn nearby_bench(&self, feet: Vec3) -> Option<StationKind> {
+    fn nearby_bench(&self, feet: Vec3, kind: StationKind) -> Option<StationKind> {
         self.works
             .factory
             .stations
             .iter()
-            .filter(|&(&id, s)| s.kind.is_bench() && self.works.reachable(feet, id))
-            .map(|(_, s)| s.kind)
-            .max_by_key(|kind| match kind {
-                StationKind::EngineeringBench => 2,
-                StationKind::MechanicalBench => 1,
-                _ => 0,
-            })
+            .any(|(&id, s)| s.kind == kind && self.works.reachable(feet, id))
+            .then_some(kind)
     }
     fn filter_recipes(&mut self, feet: Vec3) {
         let m = &self.crafting;
@@ -212,7 +204,7 @@ impl Field {
             None
         } else {
             let access = if m.ready {
-                self.nearby_bench(feet)
+                self.nearby_bench(feet, BENCHES[m.tab])
             } else {
                 None
             };
@@ -257,8 +249,8 @@ impl Field {
                 session.pack = action == Action::Pack;
                 self.set_crafting(false);
             }
-            Action::Hand | Action::Bench => {
-                m.bench = action == Action::Bench;
+            Action::Tab(tab) => {
+                m.tab = tab;
                 m.clear();
             }
             Action::Clear => m.clear(),
@@ -296,7 +288,13 @@ impl Field {
         recipe: Recipe,
         feet: Vec3,
     ) -> Result<String, String> {
-        let count = available(self, recipe, self.nearby_bench(feet))?;
+        let count = available(
+            self,
+            recipe,
+            recipe
+                .bench()
+                .and_then(|kind| self.nearby_bench(feet, kind)),
+        )?;
         let made = if self.crafting.stack {
             let (out, units) = recipe.output();
             let batches = count.min(pack::layout::limit(out) / units);
@@ -436,7 +434,7 @@ mod tests {
             .insert(solfall_sim::Study::ElectricalTheory);
         f.open_workbench(StationKind::EngineeringBench);
         f.filter_recipes(Vec3::ZERO);
-        assert_eq!(f.crafting.selected(), Some(Recipe::Circuit));
+        assert_eq!(f.crafting.selected(), Some(Recipe::Graphite));
         assert!(f.crafting.recipes().contains(&Recipe::Piston));
         assert!(!f.crafting.recipes().contains(&Recipe::GreenSample));
         f.crafting.query = "electrical sample".into();
@@ -456,11 +454,31 @@ mod tests {
         for (item, count) in [(Item::Stone, 3), (Item::Wood, 4), (Item::Fiber, 2)] {
             field.works.factory.inventory.add(item, count);
         }
+        assert!(
+            field
+                .craft_here(Recipe::Pick, Vec3::ZERO)
+                .unwrap_err()
+                .contains("Build Workbench")
+        );
+        field.works.factory.inventory.add(Item::Wood, 4);
+        let id = field
+            .works
+            .factory
+            .place(StationKind::Workbench, solfall_sim::Tile::default())
+            .unwrap();
+        field.works.turns.insert(id, 0);
+        field.works.levels.insert(id, 0.);
+        assert!(
+            field
+                .craft_here(Recipe::Pick, Vec3::X * 50.)
+                .unwrap_err()
+                .contains("Move closer")
+        );
         field.craft_input(&mut session, Action::Ready, false, false);
         field.filter_recipes(Vec3::ZERO);
         assert_eq!(field.crafting.selected(), Some(Recipe::Pick));
         field.craft_here(Recipe::Pick, Vec3::ZERO).unwrap();
-        assert_eq!(field.crafting.recipes(), &[Recipe::Hammer]);
+        assert_eq!(field.crafting.recipes().first(), Some(&Recipe::Hammer));
         assert_eq!(field.crafting.selected(), None);
         field.craft_input(&mut session, Action::Craft, false, false);
         assert!(field.action.is_none());
@@ -469,12 +487,42 @@ mod tests {
     }
 
     #[test]
+    fn adjacent_benches_keep_their_own_recipes_and_reach() {
+        use StationKind::{MechanicalBench, Workbench};
+        let mut field = Field::default();
+        for (x, kind, first) in [
+            (0, Workbench, Recipe::Pick),
+            (2, MechanicalBench, Recipe::Pipe),
+        ] {
+            for &(item, amount) in kind.cost() {
+                field.works.factory.inventory.add(item, amount);
+            }
+            let id = field
+                .works
+                .factory
+                .place(kind, solfall_sim::Tile::new(x, 0, 0))
+                .unwrap();
+            field.works.turns.insert(id, 0);
+            field.works.levels.insert(id, 0.);
+            field.open_workbench(kind);
+            assert_eq!(field.crafting.selected(), Some(first));
+            assert_eq!(field.crafting.recipes(), kind.recipes());
+        }
+        field.works.factory.inventory.add(Item::Wood, 1);
+        field.works.factory.inventory.add(Item::Bronze, 2);
+        let between = Vec3::X * 2.;
+        assert!(field.craft_here(Recipe::Pipe, -Vec3::X * 5.).is_err());
+        field.craft_here(Recipe::Pipe, between).unwrap();
+        field.craft_here(Recipe::Plank, between).unwrap();
+    }
+
+    #[test]
     fn every_craftable_recipe_has_a_unique_visible_card_and_key() {
         let mut menu = Menu::default();
         for &r in Recipe::ALL {
-            let count = HAND
-                .iter()
-                .chain(StationKind::Workbench.recipes())
+            let count = BENCHES
+                .into_iter()
+                .flat_map(StationKind::recipes)
                 .filter(|&&listed| listed == r)
                 .count();
             assert_eq!(count, usize::from(r.craftable()), "{}", r.name());
@@ -484,7 +532,7 @@ mod tests {
             menu.select(r);
             assert_eq!(menu.selected(), Some(r));
             assert_eq!(menu.card(menu.cursor - menu.first), Some(r));
-            assert_eq!(menu.bench, !r.by_hand());
+            assert_eq!(Some(BENCHES[menu.tab]), r.bench());
             assert!(
                 r.inputs().len() <= 4,
                 "Every ingredient must fit on the bill"
@@ -494,10 +542,7 @@ mod tests {
 
     #[test]
     fn scrolling_keeps_the_inspected_recipe_and_never_exposes_invalid_keys() {
-        let mut m = Menu {
-            bench: true,
-            ..default()
-        };
+        let mut m = Menu::default();
         let recipe = m.selected();
         m.scroll(1);
         assert_eq!(m.first, COLUMNS);

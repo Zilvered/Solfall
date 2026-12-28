@@ -1,6 +1,6 @@
 // Use only player controls, including in the build with public gathering rules.
 import assert from 'node:assert/strict';
-import { controls } from './field-kit.mjs';
+import { controls, starterBench } from './field-kit.mjs';
 import { withGame } from './session.mjs';
 
 await withGame(async game => {
@@ -19,7 +19,10 @@ await withGame(async game => {
   if (start.smooth) await press('F4');
   await aim(1.72, 0.16, -3.3);
   if (!start.field.quick_gather) assert.deepEqual((await press('G')).field.items, {});
-  for (const n of [4, 8, 12]) await take('Wood', n, 'C');
+  await take('Wood', 4, 'C');
+  await starterBench(game);
+  await aim(1.72, 0.16, -3.3);
+  for (const n of [4, 8]) await take('Wood', n, 'C');
   await aim(-1.16, 0.18, -4.6);
   await take('Stone', 4, 'C');
   await press('R');
@@ -52,20 +55,23 @@ await withGame(async game => {
   const made = await click(892, 554);
   assert.equal(made.field.items['Stone pick'], 1);
   assert.equal(made.field.pack.held, 'Stone pick');
-  assert.equal(made.field.items.Wood, 10);
-  assert.deepEqual(made.field.crafting.visible, ['Wooden hammer', 'Stone shovel']);
+  assert.equal(made.field.items.Wood, 6);
+  assert.deepEqual(made.field.crafting.visible, ['Stone shovel', 'Wooden hammer', 'Saw planks', 'Press paper']);
   assert.equal(made.field.crafting.recipe, null);
   await capture();
   // A double click must not spend the remaining wood on the new first card.
   assert.deepEqual((await click(892, 554)).field.items, made.field.items);
   assert.deepEqual((await press('Enter')).field.items, made.field.items);
-  assert.equal((await click(165, 192)).field.crafting.recipe, 'Wooden hammer');
-  const away = await press('W');
-  assert.equal(away.field.crafting.recipe, 'Saw planks');
-  assert.deepEqual((await press('Enter')).field.items, made.field.items);
+  assert.equal((await click(165, 192)).field.crafting.recipe, 'Stone shovel');
+  assert.equal((await press('W')).field.crafting.recipe, 'Stone pick');
   const scrolled = await perform({ op: 'step',frames:1,wheel:-1,pointer:[0.35,0.4] });
   assert.equal(scrolled.field.crafting.first,2);
-  assert.equal(scrolled.field.crafting.recipe,'Saw planks');
+  assert.equal(scrolled.field.crafting.recipe,'Stone pick');
+  const pipe = await press('M');
+  assert.equal(pipe.field.crafting.recipe, 'Bronze pipe');
+  const blocked = await press('Enter');
+  assert.match(blocked.field.message, /Build Mechanical bench/i);
+  assert.deepEqual(blocked.field.items, made.field.items);
   await click(194,116);
   const recipe = await perform({op:'step',frames:2,text:'valve'});
   assert.deepEqual(recipe.field.crafting.visible,['Fit steam valve']);
@@ -79,14 +85,16 @@ await withGame(async game => {
   assert.ok(pack.pack && !pack.field.crafting);
   await press('Escape');
   await press('R');
-  await aim(-4, 0, 0);
-  await press('B');
-  await press('1');
-  const built = await press('E');
-  assert.equal(built.field.workshop.stations[0].kind, 'Workbench');
-  if (built.field.workshop.building) await press('Escape');
+  await step(45, ['Shift', 'D']);
   await press('V');
   await press('W');
+  const away = await press('8');
+  assert.equal(away.field.crafting.recipe, 'Saw planks');
+  assert.match(away.field.message, /Move closer to Workbench/i);
+  assert.deepEqual(away.field.items, made.field.items);
+  await press('Escape');
+  await press('R');
+  assert.equal((await press('V')).field.crafting.recipe, 'Saw planks');
   const pinned = await press('P');
   assert.equal(pinned.field.pack.pinned, 'Saw planks');
   await capture();

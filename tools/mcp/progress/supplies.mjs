@@ -11,7 +11,7 @@ export async function supplies(game) {
   assert.equal(start.smooth, false);
   const bench = start.field.workshop.stations.find(m => m.kind === 'Research bench');
   assert.equal(bench?.produced, 4, 'Start after Electrical Theory');
-  assert.equal(start.field.items['Stone pick'], 1);
+  assert.equal(start.field.items['Stone pick'], 2);
 
   async function walk(x, z) {
     const { feet: [a, , b] } = await aim(x, 1.65, z);
@@ -30,13 +30,13 @@ export async function supplies(game) {
     await gatherStock(game, s, item, count, tool);
   }
 
-  // Keep the worn pick in hand first. The next three full mining batches
-  // use the rest of it and leave its replacement at the same wear level.
+  // The opening's pick lasts through the next copper and coal batches.
+  // The spare takes over for the stone outcrop.
   const oldPick = await equip('Stone pick');
+  assert.equal(oldPick.field.wear, 256);
   await press('V');
-  await press('H');
-  await take('Stone pick', 2, '1');
-  await take('Stone axe', 1, '3');
+  await press('W');
+  await take('Stone axe', 1, '2');
   await press('Escape');
   await walk(0, -7);
   await gather('Fiber', 16, 3.12, 0.42, -6.9);
@@ -61,8 +61,8 @@ export async function supplies(game) {
   // shovel from the logs we have actually brought back from the west.
   await press('R');
   await press('V');
-  await press('H');
-  await take('Stone shovel', 1, '4');
+  await press('W');
+  await take('Stone shovel', 1, '3');
   await press('Escape');
 
   // East riverbank.
@@ -80,8 +80,10 @@ export async function supplies(game) {
   await equip('Stone pick');
   const end = await press('R');
   assert.deepEqual(end.feet, [0, 0, 0]);
-  assert.equal(end.field.wear, oldPick.field.wear);
+  assert.equal(end.field.wear, 64);
   assert.equal(end.field.items['Stone pick'], 1);
+  const shovel = end.field.pack.shortcuts.indexOf('Stone shovel');
+  assert.equal(end.field.hud.slots[shovel].uses, 192);
   assert.ok((await press('Tab')).pack);
   await game.capture();
   assert.ok(!(await press('Escape')).pack);

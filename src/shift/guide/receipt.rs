@@ -45,7 +45,7 @@ pub(super) fn update_entry(field: &Field, mut e: Entry) -> Entry {
         .find(|s| p.other_half(&s.output, Copper))
     {
         (
-            format!("Check {} #{} for the matching ingot.", s.kind.name(), s.id),
+            format!("Take the matching ingot from {} #{}.", s.kind.name(), s.id),
             Destination::Unit(s.id),
         )
     } else if let Some(s) = f
@@ -56,7 +56,7 @@ pub(super) fn update_entry(field: &Field, mut e: Entry) -> Entry {
         let what = match f.station_state(s.id) {
             StationState::Paused => "P · Resume",
             StationState::VentBlocked => "Clear the vent above",
-            StationState::OutputFull => "Full output tray at",
+            StationState::OutputFull => "Clear the output tray at",
             StationState::NeedsService => "Add fuel to",
             _ => "Second piece smelting in",
         };
@@ -67,7 +67,11 @@ pub(super) fn update_entry(field: &Field, mut e: Entry) -> Entry {
         .find(|s| p.other_half(&s.output, CrushedCopper))
     {
         (
-            format!("Trace the other piece to {} #{}.", s.kind.name(), s.id),
+            format!(
+                "{} #{} · Take the piece to a Hearth for Smelt crushed copper.",
+                s.kind.name(),
+                s.id
+            ),
             Destination::Unit(s.id),
         )
     } else if p.other_half(&f.inventory, CrushedCopper) {
@@ -85,7 +89,7 @@ pub(super) fn update_entry(field: &Field, mut e: Entry) -> Entry {
     e.detail = if found {
         "1/2 collected · The first ingot still counts if you use it."
     } else {
-        "Smelt both pieces from one ore and collect both ingots."
+        "Hearth · Smelt crushed copper · Use both pieces from one ore."
     }
     .into();
     e

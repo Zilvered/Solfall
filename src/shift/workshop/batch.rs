@@ -38,7 +38,7 @@ impl Field {
     fn batch(&self, s: &Station) -> Result<Batch, String> {
         let f = &self.works.factory;
         let recipe = if s.kind.is_bench() {
-            Some(self.workshop.bench_job())
+            Some(self.workshop.bench_job(s.kind))
         } else {
             s.recipe
         };

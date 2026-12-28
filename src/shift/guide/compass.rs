@@ -215,8 +215,9 @@ fn action(target: Target, field: &Field, valley: &Valley) -> &'static str {
             Some(Method::Gather) => "[LMB] Gather",
             Some(Method::Chip) => "[LMB] Chip by hand",
             Some(Method::Mine) => "[LMB] Mine",
+            Some(Method::DrillOnly) => field.drill_hint(),
             Some(Method::Needs(tool)) if tool.available(field) => "[T] Equip tool",
-            Some(Method::Needs(_)) => "[V] Craft tool",
+            Some(Method::Needs(_)) => "Craft at the Workbench",
             None => "Target unavailable",
         },
         Target::River if field.pail_space().is_ok() => "[LMB] Fill pail",
@@ -472,7 +473,7 @@ mod tests {
         let valley = Valley::new(0);
         let ore = Target::Resource(valley.nearest(ResourceKind::Copper, SPAWN).unwrap().id);
         let mut field = Field::default();
-        assert_eq!(action(ore, &field, &valley), "[V] Craft tool");
+        assert_eq!(action(ore, &field, &valley), "Craft at the Workbench");
         field.works.factory.inventory.add(Item::Pick, 1);
         field.pack.layout.reconcile(&field.works.factory.inventory);
         assert_eq!(action(ore, &field, &valley), "[T] Equip tool");

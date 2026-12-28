@@ -27,12 +27,17 @@ export async function samples(game) {
   assert.ok(machine(ground, mill).running);
   await collect(game, mill, 'Copper wire', 24);
 
-  await face(game, id('Engineering bench'));
+  await face(game, id('Workbench'));
   await craft(game, 'Plank', 1, 4);
   await craft(game, 'Paper', 2, 2);
   await craft(game, 'Mechanical sample', 3, 4);
+  await face(game, id('Mechanical bench'));
   await craft(game, 'Copper cable', 3);
   await craft(game, 'Glass pane', 2, 2);
+  // Clear the aisle to the original furnace for the next steel order.
+  const reclaimed = await press('K');
+  assert.equal(reclaimed.field.items.Plank, (items.Plank ?? 0) + 8);
+  await face(game, id('Engineering bench'));
   await craft(game, 'Graphite', 2, 4);
   await craft(game, 'Resistor', 2, 4);
   await craft(game, 'Board', 4);

@@ -697,7 +697,7 @@ mod tests {
         let n = *r.valley.nearest(ResourceKind::Tin, Vec3::ZERO).unwrap();
         r.field.works.deposits.insert(1, n.id);
         assert!(r.valley.set_drilled(n.id, true));
-        let edge = Block::new(n.position + Vec3::X * 0.8, Vec3::splat(0.2));
+        let edge = Block::new(n.block().max, Vec3::splat(0.2));
         assert!(reserved_seam(&r.field.works, &r.valley, edge));
         r.valley.harvest(n.id, n.capacity, 0);
         assert!(!reserved_seam(&r.field.works, &r.valley, edge));

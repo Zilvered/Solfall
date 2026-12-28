@@ -84,6 +84,12 @@ impl Layout {
         }
     }
 
+    pub(in crate::shift) fn scale_wear(&mut self, factor: u32) {
+        for wear in self.wear.values_mut() {
+            *wear = wear.saturating_mul(factor);
+        }
+    }
+
     pub(in crate::shift) fn locked(&self, slot: usize) -> bool {
         self.locked.contains(&slot) || self.reserved(slot)
     }

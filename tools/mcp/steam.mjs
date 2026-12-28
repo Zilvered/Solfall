@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { controls, stockWorkshop } from './field-kit.mjs';
-import { steamParts, takeOutput } from './progress/kit.mjs';
+import { craft, steamParts, takeOutput } from './progress/kit.mjs';
 import { withGame } from './session.mjs';
 
 const layout = 1;
@@ -65,7 +65,12 @@ await withGame(async game => {
   }
 
   await save(3);
-  const bench = await place(-4, 0, '1', 'Workbench');
+  const bench = stock.field.workshop.stations.find(m => m.kind === 'Workbench').id;
+  // Leave enough wood in Slot 1 to make another pick after paying for the bench planks.
+  await step(23, ['S']);
+  await aim(-3.7, 0.16, 4.4);
+  assert.equal((await press('C')).field.items.Wood, stock.field.items.Wood + 4);
+  await press('R');
   const hearth = await place(-4, 2, '2', 'Hearth');
   await press('C');
   const kiln = await place(4, 2, '2', 'Hearth');
@@ -104,11 +109,8 @@ await withGame(async game => {
   assert.equal((await takeOutput(game, hearth)).field.items.Bronze, 16);
   // Leave the hearth ready for the crusher's output when the player loads slot 1.
   assert.equal(machine(await press('Next'), hearth).job, 'Smelt crushed copper');
-  await face(bench);
-  await press('Next');
-  assert.equal((await press('C')).field.items['Bronze pipe'], 4);
-
   await steamParts(game, bench);
+  await craft(game, 'Bronze pipe', 1, 4);
   await face(kiln);
   await press('B');
   await press('3');

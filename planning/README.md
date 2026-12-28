@@ -6,7 +6,7 @@
 
 ## Powered Lines tester pilot
 
-The [offline Windows benchmark](../README.md#powered-lines-benchmark-pilot) and First Shift share the reviewed NanoLize factory simulation. Build `ports-1` uses the integrated Low graphics profile with VSync off. Route `powered-v2` keeps seed 0 and the original section counts, with straight utility lanes clear of neighboring machines on a level deck above the terrain. Keep results from the new socket meshes separate from `clearance-1` and `powered-v1` reports. Each line has five processors, three warmed boilers, two turbines, one crate, five belts, three steam links and two power cables. Testing uses preloaded materials, direct placement and a 110-tick head start. Expected measured production for 50, 250, 1,000 and 5,000 processors is 30, 250, 1,000 and 3,000 coils respectively.
+The [offline Windows benchmark](../README.md#powered-lines-benchmark-pilot) and First Shift share the reviewed NanoLize factory simulation. Build `ports-2` uses the integrated Low graphics profile with VSync off. Route `powered-v2` keeps seed 0 and the original section counts, with straight utility lanes clear of neighboring machines on a level deck above the terrain. Keep these results separate from `ports-1`, `clearance-1` and `powered-v1` reports. Each line has five processors, three warmed boilers, two turbines, one crate, five belts, three steam links and two power cables. Testing uses preloaded materials, direct placement and a 110-tick head start. Expected measured production for 50, 250, 1,000 and 5,000 processors is 30, 250, 1,000 and 3,000 coils respectively.
 
 Phase 0 compared the full rewrite and the simulation-only hybrid against d31038e. In four local pairs with 5,000 powered processors, the hybrid took 21.55 ms per step versus 21.20 ms for the original. Production and end states matched. The earlier speedup on simpler smelters did not carry over. The original whole-game rewrite and the experimental conveyor-only change stay separate from the playable game.
 
@@ -95,6 +95,12 @@ The [opening route](../README.md#field-guide) now follows missing materials, too
 The [double copper check](../tools/mcp/README.md#crusher-controls) covers a split pair, a dropped piece under another pile, reloading and resuming a paused hearth. In a playtest, check whether the player understands that the first ingot still counts after they spend it.
 
 ## Primitive Industry opening
+
+[Surface seams and deep deposits](../README.md#surface-seams-and-deep-deposits) split the first mining trip from later extraction. In a new valley, try a pick on both sizes of deposit, empty a small seam and find another one. Compare raw and crushed tin, iron and copper. Check that only a matching copper pair advances the opening trial. Use the full game for a powered drill and belt delivery from a large deposit.
+
+Inspect both ends of each [connection](../README.md#first-workshop) while a machine runs. The roller deck should meet a real opening. Follow steam and water into the plumbing and a power lead to a fixed box. Rotate the receiving machine and repeat. Check [Audio](../README.md#audio) from the title and pause screens, then restart to verify the saved levels.
+
+Test the [four-wood opening](../README.md#run-the-game) from an empty pack. Follow the HUD without opening J. Build the Workbench, craft a pick, smelt the first ingots, then build the Mechanical bench for steam parts. Check that the prompt changes when a part is made, a tool breaks or a machine loses its supply. Verify that the [crafting grid](../README.md#crafting) and field guide use the same station names. Wear values are doubled for gathering tools with existing damage preserved proportionally.
 
 The [workshop vent check](../tools/mcp/README.md#workshop-vents) covers a low ceiling, a crusher exhaust behind a railing and a reload during a stalled batch. In a playtest, check whether the amber preview and station message help the player find the obstruction, clear it and finish the batch.
 

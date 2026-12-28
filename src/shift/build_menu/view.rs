@@ -480,7 +480,7 @@ fn demo_details(blueprint: Blueprint) -> (&'static str, &'static str) {
         ),
         Blueprint::Station(Assembler) => (
             "Uses LV power to make parts\nin repeating batches.",
-            "Stand by an engineering bench.\nPress V, then W to craft motors\nand circuits.",
+            "Stand by an engineering bench.\nPress V, then G to craft motors\nand circuits.",
         ),
         Blueprint::Station(Splitter) => (
             "Divides items from one belt\namong several machines.",

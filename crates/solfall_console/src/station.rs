@@ -1,4 +1,4 @@
-//! Machine controls and hand crafting. The panel is a snapshot, never a reservation.
+//! Machine controls and bench crafting. The panel is a snapshot, never a reservation.
 use crate::{Button, Cost, Panel, Row, station_at};
 use solfall_sim::{Factory, Id, LinkKind, Recipe, Station, StationKind};
 
@@ -78,19 +78,39 @@ fn unlocked(factory: &Factory, recipe: Recipe) -> bool {
             .is_none_or(|gate| factory.progress.researched(gate))
 }
 
-/// One button per known hand or workbench recipe. Costs and results use the same batch size.
+/// Browse known recipes, including those that need a bench yet to be built.
 pub fn crafting(factory: &Factory, batches: u32) -> Result<Panel, String> {
+    let mut panel = Panel::new("Crafting", format!("Batches · {batches}"));
+    panel.rows = crafting_rows(factory, batches, Recipe::ALL)?;
+    Ok(panel)
+}
+
+/// Show only recipes made at the open bench. The host checks reach on use.
+pub fn crafting_at(factory: &Factory, id: Id, batches: u32) -> Result<Panel, String> {
+    let kind = station_at(factory, id)?.kind;
+    if !kind.is_bench() {
+        return Err("Choose a crafting bench".into());
+    }
+    let mut panel = Panel::new(format!("{} #{id}", kind.name()), factory.status(id));
+    panel.rows = crafting_rows(factory, batches, kind.recipes())?;
+    Ok(panel)
+}
+
+fn crafting_rows(factory: &Factory, batches: u32, recipes: &[Recipe]) -> Result<Vec<Row>, String> {
     if batches == 0 {
         return Err("Minimum batch size is one".into());
     }
-    let mut panel = Panel::new("Crafting", format!("Batches · {batches}"));
-    for &recipe in Recipe::ALL {
-        if !recipe.craftable() || !unlocked(factory, recipe) {
+    let mut rows = Vec::new();
+    for &recipe in recipes {
+        let Some(bench) = recipe.bench() else {
+            continue;
+        };
+        if !unlocked(factory, recipe) {
             continue;
         }
         let total = |n: u32| n.checked_mul(batches).ok_or("Batch too large");
         let (out, n) = recipe.output();
-        let method = recipe.bench().map_or("By hand", StationKind::name);
+        let method = bench.name();
         let mut row = Row::new(
             recipe.name(),
             format!("{method} · {} × {}", total(n)?, out.name()),
@@ -99,17 +119,20 @@ pub fn crafting(factory: &Factory, batches: u32) -> Result<Panel, String> {
         for &(item, count) in recipe.inputs() {
             row = row.cost(Cost::pack(factory, item, total(count)?));
         }
-        panel.rows.push(row.button(Button::new(
+        rows.push(row.button(Button::new(
             "Craft",
             Command::Craft { recipe, batches },
             factory.can_craft(recipe, batches),
         )));
     }
-    Ok(panel)
+    Ok(rows)
 }
 
 pub fn panel(factory: &Factory, id: Id) -> Result<Panel, String> {
     let s = station_at(factory, id)?;
+    if s.kind.is_bench() {
+        return crafting_at(factory, id, 1);
+    }
     let subtitle = if s.kind == StationKind::ResearchBench {
         // The general status includes the next objective. Keep that behind a hint.
         if s.paused {
@@ -133,10 +156,6 @@ pub fn panel(factory: &Factory, id: Id) -> Result<Panel, String> {
         factory.status(id)
     };
     let mut panel = Panel::new(format!("{} #{id}", s.kind.name()), subtitle);
-    if s.kind.is_bench() {
-        panel.rows = crafting(factory, 1)?.rows;
-        return Ok(panel);
-    }
 
     let label = s
         .recipe
@@ -321,6 +340,55 @@ mod tests {
         f.inventory.add(Item::Wood, 2);
         f.dismantle(id).unwrap();
         assert!(apply(&mut f, make).is_err());
+    }
+
+    #[test]
+    fn bench_panels_keep_tools_and_parts_separate_and_reject_stale_crafts() {
+        let mut f = Factory::default();
+        let work = install(&mut f, StationKind::Workbench);
+        let parts = install(&mut f, StationKind::MechanicalBench);
+        let hearth = install(&mut f, StationKind::Hearth);
+        for &(item, n) in Recipe::Pick.inputs() {
+            f.inventory.add(item, n);
+        }
+        let tools = panel(&f, work).unwrap();
+        let hardware = crafting_at(&f, parts, 2).unwrap();
+        assert_eq!(tools.rows[0].item, Some(Item::Pick));
+        assert_eq!(hardware.rows[0].item, Some(Item::Pipe));
+        assert_eq!(hardware.rows[0].costs[0].need, 4);
+        assert!(!tools.rows.iter().any(|r| r.item == Some(Item::Pipe)));
+        assert!(!hardware.rows.iter().any(|r| r.item == Some(Item::Pick)));
+        assert!(crafting_at(&f, hearth, 1).is_err());
+
+        let pick = command(&tools.rows[0]);
+        f.dismantle(work).unwrap();
+        let before = f.clone();
+        assert!(crafting_at(&f, work, 1).is_err());
+        assert!(apply(&mut f, pick).is_err());
+        assert_eq!(f, before);
+    }
+
+    #[test]
+    fn selecting_a_crusher_job_returns_leftovers_and_only_loads_the_chosen_ore() {
+        use crate::inventory::{self, Command::AutoFeed};
+        let mut f = Factory::default();
+        install(&mut f, StationKind::Workbench);
+        let id = install(&mut f, StationKind::Crusher);
+        f.inventory.add(Item::RawTin, 2);
+        f.inventory.add(Item::RawIron, 2);
+        for recipe in [Recipe::CrushedTin, Recipe::CrushedIron] {
+            let p = panel(&f, id).unwrap();
+            let row = find(&p, recipe.name());
+            let ore = recipe.inputs()[0].0;
+            assert_eq!(row.costs, [Cost::new(ore, 0, 1)]);
+            assert_eq!(row.item, Some(recipe.output().0));
+            apply(&mut f, command(row)).unwrap();
+            let port = (&f.stations[&id]).into();
+            inventory::apply_available(&mut f, AutoFeed(port), |_| 1).unwrap();
+            assert!(f.stations[&id].input.iter().eq([(ore, 1)]));
+        }
+        assert_eq!(f.inventory.get(Item::RawTin), 2);
+        assert_eq!(f.inventory.get(Item::RawIron), 1);
     }
 
     #[test]

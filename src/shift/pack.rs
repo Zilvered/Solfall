@@ -1,5 +1,6 @@
 //! A movable view of the factory inventory. No gesture owns or spends cargo.
 mod catalog;
+pub(super) use catalog::recipe_source;
 mod chest;
 #[cfg(test)]
 mod gesture_tests;

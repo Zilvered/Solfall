@@ -48,7 +48,7 @@ fn electrical_samples_direct_the_player_to_a_capable_bench() {
     install(&mut f, ResearchBench);
     f.inventory.add(Item::RedSample, 4);
     let missing = &book(&f)[5];
-    assert!(missing.action.contains("Build an engineering bench"));
+    assert_eq!(missing.action, "Workbench → Plank for Engineering bench");
     assert_eq!(missing.costs[0].item, Item::Plank);
     install(&mut f, EngineeringBench);
     f.dismantle(table).unwrap();
@@ -183,7 +183,10 @@ fn installed_turbine_does_not_hide_the_missing_bench_or_spend_its_parts_twice() 
     f.inventory.add(Item::Steel, 1);
     assert!(book(&f)[4].action.contains("wiremill"));
     f.inventory.add(Item::CopperWire, 2);
-    assert!(book(&f)[4].action.contains("engineering bench"));
+    assert_eq!(
+        book(&f)[4].action,
+        "Workbench → Plank for Engineering bench"
+    );
     install(&mut f, EngineeringBench);
     assert!(book(&f)[4].action.contains("Piston"));
     f.inventory.add(Item::Piston, 1);
@@ -258,6 +261,17 @@ fn grinding_samples_checks_the_steam_path_before_sending_players_to_the_bench() 
 }
 
 #[test]
+fn the_hud_names_the_station_holding_an_lv_component() {
+    let mut f = late();
+    let crate_id = install(&mut f, StationKind::Crate);
+    f.inventory.add(Item::Piston, 1);
+    f.insert(crate_id, Item::Piston, 1).unwrap();
+    let guide = &book(&f)[4];
+    assert_eq!(guide.targets[0], Unit(crate_id));
+    assert_eq!(guide.action, "Storage crate · Take Piston for the LV line.");
+}
+
+#[test]
 fn steel_inside_the_hammer_does_not_send_the_player_back_to_the_furnace() {
     let mut f = late();
     let boiler = install(&mut f, Boiler);
@@ -266,7 +280,10 @@ fn steel_inside_the_hammer_does_not_send_the_player_back_to_the_furnace() {
     f.insert(hammer, Item::Steel, 28).unwrap();
     let reserve = &book(&f)[4];
     assert_eq!(reserve.targets[0], Unit(hammer));
-    assert!(reserve.action.contains("Keep one steel"));
+    assert_eq!(
+        reserve.action,
+        "Steam hammer · Take 1 steel back for the LV bender."
+    );
     f.take_input(hammer, Item::Steel).unwrap();
     f.inventory.add(Item::Pipe, 1);
     assert_eq!(book(&f)[4].targets, [Unit(boiler), Unit(hammer)]);

@@ -115,6 +115,7 @@ enum Method {
     Chip,
     Mine,
     Needs(hands::Tool),
+    DrillOnly,
 }
 
 #[derive(Resource)]
@@ -313,6 +314,20 @@ impl Field {
         Ok(format!("Fresh water    +{added} L"))
     }
 
+    fn drill_hint(&self) -> &'static str {
+        let factory = &self.works.factory;
+        if factory.is_demo() {
+            "LV drill in full game · Mine low seams"
+        } else if factory
+            .progress
+            .researched(solfall_sim::Study::PoweredExtraction)
+        {
+            "B → LV drill · Place on this deposit"
+        } else {
+            "Needs LV drill · Mine low seams"
+        }
+    }
+
     fn take(&mut self, valley: &mut Valley, group: bool) -> Result<String, String> {
         let id = match self.target {
             Target::Station(_) => return Err("Look beyond the equipment to gather".into()),
@@ -323,6 +338,9 @@ impl Field {
         let node = valley.node(id).ok_or("Resource unavailable")?;
         let item = node.kind.item();
         let method = self.method(node);
+        if method == Method::DrillOnly {
+            return Err(self.drill_hint().into());
+        }
         if let Method::Needs(tool) = method {
             if let Some(reason) = tool.equip_blocker(self) {
                 return Err(reason.into());
@@ -330,7 +348,7 @@ impl Field {
             let next = if tool.available(self) {
                 "Middle-click to equip"
             } else {
-                "V to craft"
+                "Craft at a Workbench"
             };
             return Err(format!("Equip {}   ·   {next}", tool.label()));
         }
@@ -350,7 +368,7 @@ impl Field {
         let max = tool.map_or(limit, |t| {
             limit.min(pack::layout::durability(t) - l.wear(slot))
         });
-        let count = valley.harvest(id, max, self.works.factory.ticks / u64::from(HZ));
+        let count = valley.harvest_by_hand(id, max, self.works.factory.ticks / u64::from(HZ));
         if count == 0 {
             return Err("Deposit exhausted".into());
         }
@@ -610,6 +628,10 @@ fn play(
                 match f.method(node) {
                     Method::Needs(tool) => f.select_tool(tool),
                     Method::Chip => f.select_tool(hands::Tool::Pick),
+                    Method::DrillOnly => {
+                        let reason = f.drill_hint();
+                        f.tell(Err(reason.into()));
+                    }
                     _ => {}
                 }
                 return;
@@ -728,6 +750,16 @@ mod tests {
         assert_eq!(f.works.factory.inventory.get(Item::Water), 8);
     }
 
+    fn place_workbench(field: &mut Field) {
+        let f = &mut field.works.factory;
+        f.inventory.add(Item::Wood, 4);
+        f.place(
+            solfall_sim::StationKind::Workbench,
+            solfall_sim::Tile::default(),
+        )
+        .unwrap();
+    }
+
     #[test]
     fn you_can_replace_the_last_pick_when_loose_stone_runs_out() {
         let mut v = Valley::new(0);
@@ -752,13 +784,63 @@ mod tests {
             f.take(&mut v, false).unwrap();
         }
         assert_eq!(f.pack.layout.wear(f.pack.layout.hand()), 0);
+        place_workbench(&mut f);
         f.craft(Recipe::Pick, false).unwrap();
         assert_eq!(f.works.factory.inventory.get(Item::Pick), 1);
     }
 
     #[test]
+    fn deep_deposits_reject_every_hand_tool_and_the_private_batch_key() {
+        for layout in 0..=2 {
+            let mut valley = Valley::new(layout);
+            let deep = valley
+                .nodes()
+                .iter()
+                .copied()
+                .filter(valley::Node::requires_drill)
+                .collect::<Vec<_>>();
+            assert!(deep.len() >= 4);
+            for node in deep {
+                for tool in [None, Some(Item::Pick), Some(Item::IronPick)] {
+                    let mut field = Field {
+                        target: Target::Resource(node.id),
+                        ..default()
+                    };
+                    let f = &mut field.works.factory;
+                    if let Some(item) = tool {
+                        f.inventory.add(item, 1);
+                        field.pack.layout.reconcile(&f.inventory);
+                        field.pack.layout.equip(item);
+                    }
+                    let before = f.inventory.clone();
+                    for batch in [false, true] {
+                        assert!(
+                            field
+                                .take(&mut valley, batch)
+                                .unwrap_err()
+                                .contains("LV drill")
+                        );
+                        assert_eq!(valley.remaining(node.id), node.capacity);
+                        assert_eq!(field.works.factory.inventory, before);
+                        assert_eq!(field.pack.layout.wear(field.pack.layout.hand()), 0);
+                    }
+                }
+            }
+        }
+    }
+
+    // Test a full tool lifetime on an existing first-generation save too.
+    fn original_valley() -> Valley {
+        Valley::restore(
+            0,
+            serde_json::from_str(r#"{"generator":1,"layout":0,"changes":{}}"#).unwrap(),
+        )
+        .unwrap()
+    }
+
+    #[test]
     fn mining_batches_stop_at_the_last_pick_use() {
-        let mut v = Valley::new(0);
+        let mut v = original_valley();
         let copper = v.nearest(ResourceKind::Copper, Vec3::ZERO).unwrap().id;
         let mut f = Field {
             target: Target::Resource(copper),
@@ -770,17 +852,18 @@ mod tests {
             f.target = Target::Resource(v.nearest(kind, Vec3::ZERO).unwrap().id);
             f.take(&mut v, false).unwrap();
         }
+        place_workbench(&mut f);
         f.craft(Recipe::Pick, false).unwrap();
         f.target = Target::Resource(copper);
-        for mined in [64, 128, 192] {
+        for mined in (64..=PICK_USES).step_by(64) {
             f.take(&mut v, true).unwrap();
             assert_eq!(f.works.factory.inventory.get(Item::RawCopper), mined);
             assert_eq!(f.pack.layout.wear(f.pack.layout.hand()), mined % PICK_USES);
         }
-        assert_eq!(v.remaining(copper), 7008);
+        assert_eq!(v.remaining(copper), 7200 - PICK_USES);
         assert_eq!(f.works.factory.inventory.get(Item::Pick), 0);
         assert!(f.take(&mut v, true).is_err());
-        assert_eq!(v.remaining(copper), 7008);
+        assert_eq!(v.remaining(copper), 7200 - PICK_USES);
         f.works.factory.validate().unwrap();
     }
 
@@ -814,7 +897,7 @@ mod tests {
 
     #[test]
     fn equipped_tool_tier_and_slot_determine_wear_and_batch_size() {
-        let mut valley = Valley::new(0);
+        let mut valley = original_valley();
         let id = valley.nearest(ResourceKind::Iron, Vec3::ZERO).unwrap().id;
         let mut f = Field {
             target: Target::Resource(id),
@@ -828,12 +911,12 @@ mod tests {
         f.pack.layout.equip(Item::Axe);
         assert!(f.take(&mut valley, true).is_err());
         f.pack.layout.equip(Item::IronPick);
-        for _ in 0..8 {
+        for _ in 1..Item::IronPick.durability() / 64 {
             f.take(&mut valley, true).unwrap();
         }
-        assert_eq!(f.pack.layout.wear(f.pack.layout.hand()), 512);
+        assert_eq!(f.pack.layout.wear(f.pack.layout.hand()), 1_088);
         f.take(&mut valley, true).unwrap();
-        assert_eq!(f.works.factory.inventory.get(Item::RawIron), 576);
+        assert_eq!(f.works.factory.inventory.get(Item::RawIron), 1_152);
         assert_eq!(f.pack.layout.held(), None);
         assert!(f.take(&mut valley, true).is_err());
     }
@@ -857,9 +940,10 @@ mod tests {
     }
 
     #[test]
-    fn hand_and_workbench_batches_leave_the_locked_stack_in_place() {
+    fn workbench_batches_leave_the_locked_stack_in_place() {
         use pack::layout::BAR;
         let mut field = Field::default();
+        place_workbench(&mut field);
         let bag = &mut field.works.factory.inventory;
         bag.add(Item::Wood, 68);
         bag.add(Item::Fiber, 6);
@@ -900,6 +984,7 @@ mod tests {
     #[test]
     fn a_max_craft_does_not_change_the_next_single_craft() {
         let mut f = Field::default();
+        place_workbench(&mut f);
         f.works.factory.inventory.add(Item::Wood, 8);
         f.works.factory.inventory.add(Item::Fiber, 4);
         f.craft(Recipe::Hammer, true).unwrap();

@@ -283,7 +283,7 @@ mod tests {
         field.works.factory.inventory.add(Item::Hammer, 1);
         field.pack.layout.reconcile(&field.works.factory.inventory);
         field.pack.layout.damage(BAR, 64);
-        assert_eq!(Stack::read(&field, 0).uses, 128);
+        assert_eq!(Stack::read(&field, 0).uses, 320);
         assert_eq!(Stack::read(&field, 1).uses, 0);
         assert!(field.works.factory.inventory.take(Item::Pick, 2));
         field.pack.layout.reconcile(&field.works.factory.inventory);

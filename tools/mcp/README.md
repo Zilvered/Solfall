@@ -40,6 +40,10 @@ The first run uses low graphics. For graphics changes, also run `node tools/bevy
 
 Each run uses its own directory in `captures/mcp-*`. The yard scenario saves `yard.json` with the executable SHA-256 and checkpoints, a PNG from Bevy, and `test.log`. A failed assertion exits nonzero. Keep these artifacts out of Git. The test checks hidden mode, anti-aliasing, the one-metre jump, sprint timing, reset, camera pan, raw mouse input, diagnostics, pause and held keys on resume. It checks game state with a fixed timestep, so it cannot measure display smoothness or frame rates.
 
+## Audio
+
+Run `node tools/mcp/audio-settings.mjs --small` at 800×500 or use `--720` for 1280×720. Inspect all six sliders. Verify drag, keyboard edits, cancel, quick footsteps, mute, restart and reset. The hidden game uses its own profile and stays silent. The mixer tests check gain without opening an audio device.
+
 ## Advanced graphics
 
 Run `node tools/mcp/graphics.mjs --720` and repeat with `--small` for 1280×720 and 800×500. Omitting both sizes uses 960×540. The script starts in Low, builds a workbench, saws planks and uses virtual keys and in-game touch events to operate the pause menu. It checks the camera, light, shadow maps, valley batches, preview timeout, saved Custom choices, a temporary Low override and a damaged copy. Each restart uses the same executable and a fresh test directory.
@@ -52,7 +56,7 @@ For a valley check, run `node tools/mcp/valley.mjs 0` and repeat with 1 and 2. E
 
 ## Field pack
 
-Run `node tools/mcp/crafting.mjs --private` after the development build above. Check that inventory keys spend nothing, a locked ingredient blocks quick craft and All, the craft button equips a pick after unlocking, and the other page requires a nearby workbench. After spending the last affordable pick, confirm the filtered grid removes it and a second click cannot craft another tool by mistake. Check scrolling, search, pinning, repeat, limited Shift-click and closing. To verify the gathering rules in a public playtest, build with `cargo build --locked --profile prototype --features dev-mcp` alone and run `node tools/mcp/crafting.mjs` without the flag. G must give nothing when aiming at a branch. Rebuild with both features before tests that gather whole batches. Neither test executable is for distribution.
+Run `node tools/mcp/crafting.mjs --private` after the development build above. Check that inventory keys spend nothing, a locked ingredient blocks quick craft and All, and the Craft button equips a pick after unlocking. A Workbench in reach enables tools and planks. Bronze pipe still requires a Mechanical bench. Walk away and verify plank crafting is blocked until returning. After spending the last affordable pick, confirm the filtered grid removes it and a second click cannot craft another tool by mistake. Check scrolling, search, pinning, repeat, limited Shift-click and closing. To verify the gathering rules in a public playtest, build with `cargo build --locked --profile prototype --features dev-mcp` alone and run `node tools/mcp/crafting.mjs` without the flag. G must give nothing when aiming at a branch. Rebuild with both features before tests that gather whole batches. Neither test executable is for distribution.
 
 Run `node tools/mcp/build-menu.mjs` for card-to-hotbar drag, cancelled drops, keyboard assignment, repeating a binding, clearing by right-click or Ctrl+number, persistence, wheel selection and paid placement. A locked stack must allow a preview but prevent payment until unlocked. Both this and the crafting replay also support `$env:SOLFALL_MCP_SMALL = "1"`.
 
@@ -62,7 +66,7 @@ Run `node tools/mcp/pack.mjs` to test direct drags over occupied slots, intentio
 
 Run `node tools/mcp/hands.mjs` at the standard test size. Inspect the pick in both hands, the forward point at impact and the sleeve on the axe and shovel. Check equipped tool requirements, middle-click selection without mining, changing slots while mining, drop recovery across reload, dragging a worn pick over a hearth shortcut, closing a panel over a seam and the saved footstep volume. This replay passes only settings to a second private launch. Hidden runs never open a sound device.
 
-Run `node tools/mcp/field-hud.mjs` and repeat with `--small` for the workshop HUD. Inspect the private screenshots for equipped stock, wear, recipe shortages, objective and F3 clearance. The replay mines through one pick, restores it with 128 uses, selects an empty hand and checks placement, panel and menu priority. It also switches from a workbench pin to Follow steps, loads a hearth, pauses and resumes smelting and checks the ingot counter after collection. Check the hearth images for rated output, progress and pause state with no compass. The replay Shift-clicks the first output, then checks that later stock stays off the HUD and the lesson stays complete.
+Run `node tools/mcp/field-hud.mjs` and repeat with `--small` for the workshop HUD. Inspect the private screenshots for equipped stock, wear, recipe shortages, objective and F3 clearance. The replay mines through one pick, restores it with 320 uses left, selects an empty hand and checks placement, panel and menu priority. It also switches from a workbench pin to Follow steps, loads a hearth, pauses and resumes smelting and checks the ingot counter after collection. Check the hearth images for rated output, progress and pause state with no compass. The replay Shift-clicks the first output, then checks that later stock stays off the HUD and the lesson stays complete.
 
 Run `node tools/mcp/tutorial.mjs` and repeat with `--small`. Check the text-only steps, pause switch, hidden objective and starter tip, and manual compass. The replay carries only settings to a fresh launch, gathers wood with the tutorial off and resumes from the current supplies.
 
@@ -84,13 +88,13 @@ The next four scenarios start with a fresh save in a private test directory. [Th
 
 Run `node tools/mcp/first-batch.mjs 0` from an empty valley. With only `dev-mcp` enabled it gathers the starter materials four at a time. The private build can gather these in batches. Both builds mine 13 copper, 4 tin, 3 iron and 6 coal one unit at a time. Check the first hearth panel for 12 ore loaded, one ore left in the pack and 11 ingots left after taking one. Repeat with layouts 1 and 2. On layout 2, confirm a wood pile blocks the first mechanical bench site without spending materials and the opposite bay works.
 
-The replay checks repeated and paused loads, runs parallel hearths and casts 16 bronze. Make a mechanical bench, casings, gears and a valve. Check the refused retrofit with a locked casing. The original hearth should still be visible under a red marker. The replay unlocks the casing, installs the boiler and verifies the Industry chapter after collecting both ingots from the crushed ore. Repeat with layout 1 or 2 and optionally `--small`.
+The replay checks repeated and paused loads, runs parallel hearths and casts 16 bronze. Make a mechanical bench, casings, gears and a valve. Check the refused retrofit with a locked casing. The original hearth should still be visible under a red marker. After installing the boiler and crusher, check that the HUD names Bronze pipe at the Mechanical bench. It should offer X and E only when enough sections are available, then name Crush copper after connection. Collecting both ingots opens the Industry chapter. Repeat with layout 1 or 2 and optionally `--small`.
 
-Run `node tools/mcp/guide.mjs` to start with an empty pack, follow the field guide to supplies, craft a pick and place a workbench. The scenario also checks switching between Follow steps and a manual pin, panel focus, depleted nodes, station tracking and restoring a save. Compare the private captures listed in `guide.json` with their recorded costs and targets.
+Run `node tools/mcp/guide.mjs` to start with an empty pack, follow the field guide to supplies, place a Workbench and craft a Stone pick there. The scenario also checks switching between Follow steps and a manual pin, panel focus, depleted nodes, station tracking and restoring a save. Compare the private captures listed in `guide.json` with their recorded costs and targets.
 
 Add `--small` to assert 800×500 PNG dimensions or `--default-graphics` to check the normal rendering preset. The small-window option sets `SOLFALL_MCP_SMALL=1` for the development client only.
 
-Run `node tools/mcp/steam-guide.mjs` with the private playtest tools. Starting from supplied stock, track the river, fill a pail, add water, lock and unlock coal, then fire the boiler. Check the HUD prompt for the missing steam pipe and connect the crusher. Run `node tools/mcp/plate-supply.mjs` to check a missing cable, missing steam pipe and a turbine paused partway through a press cycle. Repair each fault and collect exactly one plate. Both tests use temporary worlds.
+Run `node tools/mcp/steam-guide.mjs` with the private playtest tools. Starting from supplied stock, track the river, fill a pail, add water, lock and unlock coal, then fire the boiler. Connect the crusher with the supplied pipe. The pack is out of ore, so the HUD and J should direct the player to fresh copper. Run `node tools/mcp/plate-supply.mjs` to check a missing cable, missing steam pipe and a turbine paused partway through a press cycle. Repair each fault and collect exactly one plate. Both tests use temporary worlds.
 
 Run `node tools/mcp/research-desk.mjs <opening.sav>` with the [opening checkpoint](#first-shift-progression). Verify the seven study choices, sample returns, repeated Start clicks, Enter to pause and resume, completion, missing requirements, hints and tab changes.
 
@@ -106,23 +110,31 @@ Run `node tools/mcp/copy.mjs` to gather one stone batch, rotate a hearth and set
 
 Run `node tools/mcp/move.mjs` to build a workshop from scratch, try moving a live hearth onto the bench, cancel and rotate it in place. It then moves the paused machine across the workshop and reloads during another preview. Check the original station ID, inventory, batch progress and two finished ingots. Repeat with `--small` to check the shortcut labels at 800×500.
 
-Run `node tools/mcp/console.mjs` on low graphics to build a workbench, open its panel, verify that movement and reset are blocked, and recover from a wood shortage. The replay checks the mechanical bench requirement, plank yield, dismantling refund and switching between hearth tabs. Inspect the missing cost, completed craft and return to the world. A manual hearth has no Routes tab. Pressing X should explain that it has no ports.
+Run `node tools/mcp/console.mjs` on low graphics to build a workbench, open its panel, verify that movement and reset are blocked, and recover from a wood shortage. Check W for Workbench tools, M for Mechanical bench parts and G for Engineering bench recipes. The replay also checks missing bench feedback, plank yield, dismantling refund and switching between hearth tabs. Inspect the missing cost, completed craft and return to the world. A manual hearth has no Routes tab. Pressing X should explain that it has no ports.
 
-Run `node tools/mcp/gather.mjs 0` and repeat with 1 and 2. Each run starts with an empty pack, makes a pick, sprints to the local copper seam and mines 64 units. Check that left-click then mines a single unit and that the screenshots have no hunger bar. Omitting the layout selects 0.
+Run `node tools/mcp/gather.mjs 0` and repeat with 1 and 2. Each run starts with an empty pack. Check the prompt to build a Workbench, spend the first four wood on it, then gather supplies for a Stone pick. Sprint to the local copper seam and mine 64 units. Check that left-click then mines a single unit and that the screenshots have no hunger bar. Omitting the layout selects 0.
 
-Run `node tools/mcp/mill.mjs` to mine copper and coal, place a workbench, craft planks and paper, dismantle and replace the bench, then build and run a hearth. The test pauses a batch, saves to the private test slot, dismantles the machine and reloads before finishing and collecting an ingot. The private `mill.json` contains the executable hash, inventory, station and save checkpoints. Inspect the sibling PNGs to compare the placement preview, missing-input state, running rate and completed output.
+Run `node tools/mcp/mill.mjs` to make a pick at a Workbench, mine copper and coal, craft planks and paper, dismantle and replace the bench, then build and run a hearth. The test pauses a batch, saves to the private test slot, dismantles the machine and reloads before finishing and collecting an ingot. The private `mill.json` contains the executable hash, inventory, station and save checkpoints. Inspect the sibling PNGs to compare the placement preview, missing-input state, running rate and completed output.
 
 ### Legacy workshop
 
 Run `node tools/mcp/legacy.mjs "<zero-food.sav>"` with a private 0.0.2a test checkpoint. Start with the layout 0 mill replay's paused hearth save in the old build. Leave the machines and tools alone, gather berries and roots by hand, sprint until hunger reaches zero, reset with R and save to a separate test slot. The replay expects the original mill inventory plus the old food stacks, pick wear 128 and the hearth paused at 31%.
 
-The replay copies that checkpoint into its own directory. Check for the removal notice, resumed smelting, placement on the old berry patch, a 10 m sprint, pick replacement and a fresh batch of copper. Keep the resulting `migrated.sav`, screenshots and `progress.json` private.
+The replay copies that checkpoint into its own directory. Check that 128 wear becomes 256 on the longer-lasting pick, preserving its remaining fraction. Check for the removal notice, resumed smelting, placement on the old berry patch, a 10 m sprint, pick replacement and a fresh batch of copper. Keep the resulting `migrated.sav`, screenshots and `progress.json` private.
 
 ## Temporary workshop setup
 
-Run `node tools/mcp/field-kit.mjs 0` with the development build above. Repeat with `1` or `2` for the other valleys. The player starts empty, gathers supplies, crafts two picks and a hammer, then brings back 64 each of copper ore, coal, iron ore and tin ore. Run `node tools/mcp/field-kit.mjs recovery` to break the last pick, chip stone by hand, make a replacement and check that its last batch stops at 63 ore. Each replay records `field-kit.json` and screenshots under its own capture directory.
+Run `node tools/mcp/field-kit.mjs 0` with the development build above. Repeat with `1` or `2` for the other valleys. The player starts empty, builds a Workbench, crafts two picks and a hammer, then brings back 64 each of copper ore, coal, iron ore and tin ore. Run `node tools/mcp/field-kit.mjs recovery` to break the last pick, chip stone by hand, make a replacement and check that its last batch stops at 63 ore. Each replay records `field-kit.json` and screenshots under its own capture directory.
 
-For a follow-on test, import `stockWorkshop` from [field-kit.mjs](field-kit.mjs) and call `await stockWorkshop(game, layout)` inside a fresh `withGame` callback with the same layout. It returns the live state at the terrace with a stocked pack, raw mouse input and no menu open. Only virtual controls are used. Remove this helper and its callers when the development scenarios retire.
+For a follow-on test, import `stockWorkshop` from [field-kit.mjs](field-kit.mjs) and call `await stockWorkshop(game, layout)` inside a fresh `withGame` callback with the same layout. It returns the live state at the terrace with raw mouse input and no menu open. Reuse the paid Workbench at `(-4, 0)`. The player has two wood and two picks. The equipped pick has 256 wear and 128 uses left. The spare is fresh. Only virtual controls are used. Remove this helper and its callers when the development scenarios retire.
+
+## Deposits and physical connections
+
+- Run `node tools/mcp/deposits.mjs` with the full game and private gathering enabled. It exhausts the small seam, tries a pick on the deep one, powers a drill there, delivers by belt and reloads. Use `--first-plate-demo` with the demo client to check the hand-mining explanation without building a drill.
+- Run `node tools/mcp/crush-ores.mjs` to compare raw and crushed tin and iron at the hearth. The copper trial must stay incomplete across a reload.
+- Run `node tools/mcp/port-tour.mjs` for the bender, storage and shore fittings. Inspect the rollers on both sides, the fixed electrical mount and the pipe entering the pump. `utility-ports.mjs` checks incompatible and occupied sockets, alignment and reload. `industrial-furnace.mjs` exercises a working furnace between two storage units.
+
+These focused tests use temporary stock. Use the [demo campaign](#first-plate-demo) for the earned route.
 
 ## Construction checks
 
@@ -136,7 +148,7 @@ Run `node tools/mcp/steam.mjs` with the development build. It gathers the stock 
 
 For a short hands-on test, copy only the three `manual-*.sav` files from that run to a new `Playtest/Solfall/saves` folder beside a matching **ordinary** game executable. Leave the normal game saves untouched. In PowerShell 7.4 or newer, run `./tools/mcp/play-workshop.ps1 -Game ./target/prototype/solfall.exe` with the path to that executable. The game keeps progress in this separate profile.
 
-Press F9 to load the operating crusher. Right-click it and Shift-click the output. Close the panel, turn to the brick hearth behind you and open it the same way. Select the crushed copper recipe, add both pieces and collect the two ingots after ten seconds. For two working hearths press F7 once before loading, or twice for a stocked pack and an empty site.
+Press F9 to load the operating crusher. Right-click it and Shift-click the output. Close the panel, turn to the brick hearth behind you and open it the same way. Select the crushed copper recipe, add both pieces and collect the two ingots after ten seconds. For two working hearths press F7 once before loading, or twice for a stocked pack and the starter Workbench.
 
 ### Crusher controls
 
@@ -182,7 +194,7 @@ Use [progress.mjs](progress.mjs) with the hidden low-graphics client. Each comma
 | `node tools/mcp/progress.mjs studies <opening.sav>` | Make and load mechanical samples. Complete the first four studies and save `electrical.sav`. |
 | `node tools/mcp/progress.mjs supplies <electrical.sav>` | Return to the workshop with furnace materials and save `supplies.sav`. |
 | `node tools/mcp/progress.mjs steel <supplies.sav>` | Run six hearths in parallel. Inspect the first ingot in `first-steel.sav`, three active furnaces in `furnaces.sav` and 32 collected steel in `steel.sav`. |
-| `node tools/mcp/progress.mjs plate <steel.sav>` | Connect river water, run the hammer and wiremill and save `components.sav`. Power an LV bender, collect the first electric plate and reload `electric.sav` after dismantling the bender. |
+| `node tools/mcp/progress.mjs plate <steel.sav>` | Rebuild the Mechanical bench for pipe and cable, connect river water, run the hammer and wiremill and save `components.sav`. Power an LV bender, collect the first electric plate and reload `electric.sav` after dismantling the bender. |
 | `node tools/mcp/progress.mjs samples <electric.sav>` | Make 12 mechanical samples and 12 electrical samples. Check both stacks in the field pack and save `samples.sav`. |
 | `node tools/mcp/progress.mjs automation <samples.sav>` | Complete Material Handling, Powered Extraction and Automated Assembly. Accept the order at 0/6 and save `automation.sav`. |
 | `node tools/mcp/progress.mjs stock <automation.sav>` | Smelt copper while the furnace makes steel. Check for 12 copper ingots, 8 steel and 2 spare iron in `stock.sav`. |

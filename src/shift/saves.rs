@@ -102,6 +102,8 @@ struct Snapshot {
     returned_belts: usize,
     #[serde(default)]
     drops: Vec<super::hands::Drop>,
+    #[serde(default)]
+    extended_tool_life: bool,
     wear: u32,
     remainder: f64,
     feet: [f32; 3],
@@ -138,6 +140,7 @@ impl Snapshot {
             retired_goods: false,
             directed_belts: true,
             returned_belts: 0,
+            extended_tool_life: true,
             wear: 0,
             drops: field.drops.clone(),
             remainder: field.remainder,

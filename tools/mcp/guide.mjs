@@ -9,7 +9,7 @@ const small = process.argv.includes('--small') || process.env.SOLFALL_MCP_SMALL 
 if (small) process.env.SOLFALL_MCP_SMALL = '1';
 
 const titles = [
-  'Stone pick', 'Workbench', 'Hearth', 'Smelt copper', 'Smelt tin', 'Bronze blend',
+  'Workbench', 'Stone pick', 'Hearth', 'Smelt copper', 'Smelt tin', 'Bronze blend',
   'Cast bronze', 'Water pail', 'Boiler', 'Steam crusher', 'Steam pipe', 'Double copper',
 ];
 
@@ -97,13 +97,14 @@ await withGame(async game => {
 
   const pick = { Stone: 3, Wood: 2, Fiber: 1 };
   const opening = await press('J');
-  assert.equal(objective(opening, 0, pick).preview.name, 'Fallen branch');
+  assert.equal(objective(opening, 0, { Wood: 4 }).preview.name, 'Fallen branch');
   await shot('opening', opening);
-  const second = page(await press('Right'), 0);
+  assert.equal(page(await press('Down'), 1).preview.name, 'Fallen branch');
+  const second = page(await press('Right'), 1);
   assert.equal(second.focus, 1);
   assert.equal(second.preview.name, 'Loose stone');
-  assert.equal(page(await press('Left'), 0).focus, 0);
-  for (let i = 1; i < titles.length; i++) page(await press('Down'), i);
+  assert.equal(page(await press('Left'), 1).focus, 0);
+  for (let i = 2; i < titles.length; i++) page(await press('Down'), i);
   page(await press('Up'), titles.length - 2);
   assert.equal(page(await press('Home'), 0).preview.name, 'Fallen branch');
   const follow = screen(await press('T'));
@@ -142,43 +143,15 @@ await withGame(async game => {
   assert.equal(cleared.tracked, false);
   screen(await press('J'));
 
-  await take('Wood', 12);
-  assert.equal(objective(await press('J'), 0, pick).preview.name, 'Loose stone');
-  const stone = await track('Loose stone');
-  await sight('Loose stone', stone);
-  const mined = await take('Stone', 32);
-  assert.notDeepEqual(mined.guide.route.position, stone, 'Still pointing at the depleted stone');
+  const stocked = await take('Wood', 12);
   await press('R');
-  const missing = await press('J');
-  assert.equal(objective(missing, 0, pick).preview.name, 'Fiber');
-  await shot('missing-fiber', missing);
-  const guided = screen(await press('T'));
-  assert.equal(guided.guide.route, null);
-  assert.match(guided.guide.following, /fiber/i);
-  const fiber = missing.guide.preview.position;
-  await shot('toward-fiber', await game.state());
-  await step(35, ['W']);
-  assert.ok(screen(await aim(...fiber)).field.target !== null);
-  const supplied = await take('Fiber', 16);
-  assert.equal(supplied.guide.route, null);
-  assert.match(supplied.guide.following, /Craft your stone pick/);
-  const ready = await press('J');
-  assert.match(objective(ready, 0, pick).action, /V.*1/);
-  await shot('pick-ready', ready);
-  screen(await press('Escape'));
-
-  screen(await press('Tab'), 'pack');
-  screen(await press('J'), 'pack');
-  await press('V');
-  const crafted = await take('Stone pick', 1, '1');
-  assert.deepEqual(crafted.field.items, { Wood: 10, Stone: 29, Fiber: 15, 'Stone pick': 1 });
-  screen(await press('Escape'));
-  await press('R');
+  page(await press('J'), 0);
+  screen(await press('T'));
   const plans = await press('J');
   assert.match(plans.guide.following, /B.*1.*E/);
-  assert.match(objective(plans, 1, { Wood: 4 }).action, /B.*1.*E/);
+  assert.match(objective(plans, 0, { Wood: 4 }).action, /B.*1.*E/);
   await shot('workbench', plans);
-  assert.equal(page(await press('Enter'), 1).preview, null, 'No bench to track before placement');
+  assert.equal(page(await press('Enter'), 0).preview, null, 'No bench to track before placement');
   assert.equal((await checkpoint('F6')).saves.saved, 1);
   screen(await press('Escape'), 'pause');
   screen(await press('J'), 'pause');
@@ -195,21 +168,53 @@ await withGame(async game => {
   assert.equal(plan.building, 'Workbench');
   assert.match(plan.instructions, /Ready to place/);
   const built = await press('E');
-  assert.equal(built.field.items.Wood, 6);
-  assert.match(built.guide.following, /B.*2.*E/);
+  assert.equal(built.field.items.Wood, 8);
+  assert.match(built.guide.following, /stone/i);
   const [bench] = built.field.workshop.stations;
   assert.equal(bench.kind, 'Workbench');
   assert.equal((await aim(-4, 0.7, 0)).field.workshop.target, bench.id);
   const manual = screen(await press('X'));
   assert.equal(manual.field.workshop.source, null);
   assert.match(manual.field.message, /manual.*no connection ports/i);
-  screen(await press('J'), 'guide');
+
+
+  assert.equal(objective(await press('J'), 1, pick).preview.name, 'Loose stone');
+  const stone = await track('Loose stone');
+  await sight('Loose stone', stone);
+  const mined = await take('Stone', 32);
+  assert.notDeepEqual(mined.guide.route.position, stone, 'Still pointing at the depleted stone');
+  await press('R');
+  const missing = await press('J');
+  assert.equal(objective(missing, 1, pick).preview.name, 'Fiber');
+  await shot('missing-fiber', missing);
+  const guided = screen(await press('T'));
+  assert.equal(guided.guide.route, null);
+  assert.match(guided.guide.following, /fiber/i);
+  const fiber = missing.guide.preview.position;
+  await shot('toward-fiber', await game.state());
+  await step(35, ['W']);
+  assert.ok(screen(await aim(...fiber)).field.target !== null);
+  const supplied = await take('Fiber', 16);
+  assert.equal(supplied.guide.route, null);
+  assert.match(supplied.guide.following, /Right-click.*Workbench.*Stone pick/);
+  const ready = await press('J');
+  assert.match(objective(ready, 1, pick).action, /Right-click.*Workbench.*Stone pick/);
+  assert.equal(ready.guide.preview.name, 'Workbench #' + bench.id);
+  await shot('pick-ready', ready);
   screen(await press('Escape'));
 
+  screen(await press('Tab'), 'pack');
+  screen(await press('J'), 'pack');
+  await press('V');
+  const crafted = await take('Stone pick', 1, '1');
+  assert.deepEqual(crafted.field.items, { Wood: 6, Stone: 29, Fiber: 15, 'Stone pick': 1 });
+  screen(await press('Escape'));
+  await press('R');
+  assert.equal((await aim(-4, 0.7, 0)).field.workshop.target, bench.id);
   const recipes = screen(await press('I'), 'pack');
-  assert.equal(recipes.field.crafting.recipe, 'Saw planks');
-  assert.equal(screen(await press('J'), 'pack').field.crafting.recipe, 'Saw planks');
-  const made = screen(await press('Enter'), 'pack');
+  assert.equal(recipes.field.crafting.recipe, 'Stone pick');
+  assert.equal(screen(await press('J'), 'pack').field.crafting.recipe, 'Stone pick');
+  const made = screen(await press('8'), 'pack');
   assert.equal(made.field.items.Plank, 4);
   screen(await press('Escape'));
   const next = await press('J');
@@ -219,15 +224,16 @@ await withGame(async game => {
   // A placed bench is now a valid destination. Restoring the pre-build world
   // must clear both the panel and the old station pin, then recalculate the goal.
   page(await press('Up'), 1);
+  page(await press('Up'), 0);
   const [x, , z] = await track('Workbench #' + bench.id);
   assert.deepEqual([x, z], [-4, 0]);
   page(await press('J'), 2);
   const restored = await checkpoint('F9');
   assert.equal(restored.saves.restores, 1);
-  assert.deepEqual(restored.field.items, crafted.field.items);
+  assert.deepEqual(restored.field.items, stocked.field.items);
   assert.deepEqual(restored.field.workshop.stations, []);
   assert.equal(restored.guide.route, null);
   assert.equal(restored.guide.tracked, false);
-  objective(await press('J'), 1, { Wood: 4 });
+  objective(await press('J'), 0, { Wood: 4 });
   console.log('Field guide passed', { frame: restored.frame, goods: made.field.items });
 }, { layout: 0 });

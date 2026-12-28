@@ -8,6 +8,16 @@ use std::collections::BTreeSet;
 impl Snapshot {
     pub(super) fn decode(bytes: &[u8]) -> Result<Self> {
         let mut snapshot = Self::decode_goods(bytes)?;
+        // Wear records uses spent. When the lifetime doubles, double spent
+        // uses too so each old tool keeps its remaining percentage.
+        if !snapshot.extended_tool_life {
+            snapshot.wear = snapshot.wear.saturating_mul(2);
+            snapshot.pack.scale_wear(2);
+            for drop in &mut snapshot.drops {
+                drop.wear = drop.wear.saturating_mul(2);
+            }
+            snapshot.extended_tool_life = true;
+        }
         if !snapshot.directed_belts {
             if snapshot
                 .works

@@ -84,8 +84,9 @@ pub(in crate::shift) fn setup(commands: &mut Commands, fonts: &Fonts) {
             p.spawn((rect(0.,0.,1240.,4.), BackgroundColor(GOLD)));
             cell(p,[24.,14.,210.,60.], fonts.label("Crafting",40.,true,CREAM));
             for (x,w,action,title) in [
-                (235.,190.,Action::Hand,"H    Hand tools"),
-                (437.,199.,Action::Bench,"W    Workbench"),
+                (224.,194.,Action::Tab(0),"W   Workbench"),
+                (428.,194.,Action::Tab(1),"M   Mechanical"),
+                (632.,206.,Action::Tab(2),"G   Engineering"),
                 (850.,190.,Action::Pack,"Tab    Field pack"),
                 (1052.,164.,Action::Close,"Esc    Close"),
             ] {
@@ -193,7 +194,7 @@ pub(in crate::shift) fn refresh(
         *last = None;
     }
     let view = last.get_or_insert_with(|| {
-        let bench = f.nearby_bench(feet);
+        let bench = f.nearby_bench(feet, BENCHES[m.tab]);
         let selected = choice
             .ok_or_else(|| "No matching recipe".to_string())
             .and_then(|r| available(f, r, bench));
@@ -219,8 +220,7 @@ pub(in crate::shift) fn refresh(
             continue;
         }
         let active = match a {
-            Action::Hand => !m.bench,
-            Action::Bench => m.bench,
+            Action::Tab(tab) => tab == m.tab,
             Action::Select(n) => choice.is_some() && n + m.first == m.cursor,
             Action::Search => m.typing,
             Action::Ready => m.ready,
@@ -381,11 +381,14 @@ pub(in crate::shift) fn refresh(
                     FRAME
                 },
             ),
-            Label::Location if m.bench => match bench {
-                Some(kind) => (format!("{} in reach", kind.name()), TEAL),
-                None => ("Place a bench from B or move closer".into(), MUTED),
-            },
-            Label::Location => ("Hand tools can be made anywhere".into(), MUTED),
+            Label::Location => {
+                let kind = BENCHES[m.tab];
+                if bench.is_some() {
+                    (format!("{} in reach", kind.name()), TEAL)
+                } else {
+                    (format!("{} out of reach", kind.name()), MUTED)
+                }
+            }
             Label::Output if count == 0 => ("No matches".into(), GOLD),
             Label::Output if choice.is_none() => ("Select a recipe".into(), GOLD),
             Label::Notice if choice.is_none() && !f.message.is_empty() => (f.message.clone(), GOLD),

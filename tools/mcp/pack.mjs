@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { withGame } from './session.mjs';
-import { controls, packSlot, small } from './field-kit.mjs';
+import { controls, packSlot, small, starterBench } from './field-kit.mjs';
 import { face, machine } from './progress/kit.mjs';
 
 let recovery;
@@ -33,12 +33,17 @@ await withGame(async game => {
   await step(35, ['W']);
   await aim(3.12, 0.42, -6.9);
   await take('Fiber', 16);
+  const starter = await starterBench(game);
   await press('B');
   for (const digit of ['7', '8', '9']) await chord('Shift', digit);
   await press('Escape');
   await press('V');
   await take('Stone pick', 1, '1');
-  await take('Hammer', 1, '2');
+  await take('Hammer', 1, '7');
+  await press('Escape');
+  await face(game, starter);
+  // Reclaim the wood for the split-stack checks and rebuild at the crate later.
+  assert.equal((await press('K')).field.items.Wood, 8);
   const start = await press('Tab');
   const { items } = start.field;
   const pack = state => {

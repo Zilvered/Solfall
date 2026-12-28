@@ -30,9 +30,12 @@ fn opening() -> App {
 fn following_can_stop_without_a_waypoint_and_does_not_survive_a_reload() {
     let mut app = opening();
     let mut field = app.world_mut().resource_mut::<Field>();
-    for (item, n) in [(Item::Wood, 2), (Item::Stone, 3), (Item::Fiber, 1)] {
-        field.works.factory.inventory.add(item, n);
+    let f = &mut field.works.factory;
+    for (item, n) in [(Item::Wood, 6), (Item::Stone, 3), (Item::Fiber, 1)] {
+        f.inventory.add(item, n);
     }
+    f.place(StationKind::Workbench, solfall_sim::Tile::default())
+        .unwrap();
     app.world_mut()
         .resource_mut::<Guide>()
         .choose(Choice::Follow);
@@ -84,6 +87,9 @@ fn disabling_tutorial_clears_steps_but_manual_navigation_is_independent() {
 fn selection_survives_a_live_update_and_tracks_the_chosen_source() {
     let mut app = opening();
     let mut guide = app.world_mut().resource_mut::<Guide>();
+    assert_eq!(guide.entries[guide.selected].title, "Workbench");
+    guide.choose(Choice::Select(1));
+    assert_eq!(guide.entries[guide.selected].title, "Stone pick");
     assert_eq!(guide.destination(), Some(Destination::Resource(Item::Wood)));
     guide.choose(Choice::Next);
     app.update();

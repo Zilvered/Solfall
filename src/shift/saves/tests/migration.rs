@@ -60,11 +60,12 @@ fn zero_hunger_and_retired_goods_migrate_only_on_the_loaded_copy() {
     assert!(field.works.factory.stations[&hearth].running);
     field.pack.layout.reconcile(&field.works.factory.inventory);
     let pick = field.pack.layout.find(Item::Pick).unwrap();
-    field.pack.layout.damage(pick, 7);
+    field.pack.layout.damage(pick, 14);
     let clean = snapshot(&field, &valley, &site);
     assert!(clean.get("food").is_none() && clean.get("retired_goods").is_none());
     let mut old = clean.clone();
     old.as_object_mut().unwrap().remove("pack");
+    old.as_object_mut().unwrap().remove("extended_tool_life");
     old["wear"] = json!(7);
     old["food"] = json!(0);
     let pack = &mut old["works"]["factory"]["inventory"];
@@ -97,6 +98,49 @@ fn zero_hunger_and_retired_goods_migrate_only_on_the_loaded_copy() {
         app.world().resource::<Field>().message,
         "Loaded Slot 1   ·   Valley 3"
     );
+}
+
+#[test]
+fn legacy_tool_wear_scales_once_across_slots_and_recoverable_drops() {
+    use crate::shift::pack::layout::OFF;
+    use Item::{Axe, IronPick, IronShovel, Pick};
+
+    let (dir, mut app) = rig();
+    let mut field = Field::default();
+    for tool in [Pick, Axe, IronPick, IronShovel] {
+        field.works.factory.inventory.add(tool, 1);
+    }
+    let layout = &mut field.pack.layout;
+    layout.reconcile(&field.works.factory.inventory);
+    layout.equip(Pick);
+    layout.damage(layout.hand(), 191);
+    assert!(layout.move_slot(layout.find(IronPick).unwrap(), OFF));
+    layout.damage(OFF, 575);
+    let axe = layout.find(Axe).unwrap();
+    layout.damage(axe, 64);
+    layout.toggle_lock(axe);
+    let shovel = layout.find(IronShovel).unwrap();
+    layout.damage(shovel, 253);
+    field.drop_stack(shovel, true, &Player::in_valley());
+    let mut old = snapshot(&field, &Valley::new(2), &Site::default());
+    old.as_object_mut().unwrap().remove("extended_tool_life");
+    seed(&dir, &old);
+
+    for key in [F9, F6, F9] {
+        tap(&mut app, key);
+        let restored = app.world().resource::<Field>();
+        let layout = &restored.pack.layout;
+        assert_eq!(layout.held(), Some(Pick));
+        assert_eq!(layout.wear(layout.hand()), 382);
+        assert_eq!(layout.wear(OFF), 1_150);
+        assert!(layout.locked(axe));
+        assert_eq!(layout.wear(axe), 128);
+        assert_eq!(restored.drops[0].wear, 506);
+    }
+    let mut restored = app.world_mut().resource_mut::<Field>();
+    assert!(restored.recover(valley::SPAWN));
+    let layout = &restored.pack.layout;
+    assert_eq!(layout.wear(layout.find(IronShovel).unwrap()), 506);
 }
 
 #[test]

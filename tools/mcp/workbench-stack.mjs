@@ -20,7 +20,7 @@ await withGame(async game => {
   const stock = (await face(game, id)).field.items;
   const open = await press('I');
   assert.ok(open.pack && open.field.crafting.bench && !open.console.open);
-  assert.equal(open.field.crafting.recipe, 'Saw planks');
+  assert.equal(open.field.crafting.recipe, 'Stone pick');
   await perform({ op: 'step', frames: 3, pointer: pos(165, 192) });
   await capture();
   const scroll = async x => {
@@ -29,11 +29,11 @@ await withGame(async game => {
   };
   assert.equal((await scroll(698)).first, 2);
   assert.equal((await scroll(55)).first, 0);
-  await press('H');
   const tool = await shiftCraft();
   assert.equal(tool.field.items['Stone pick'], 1);
   assert.equal(tool.field.items.Wood, stock.Wood - 2);
-  await press('W');
+  for (let row = 0; row < 3; row++) await press('Down');
+  assert.equal((await press('Right')).field.crafting.recipe, 'Saw planks');
   const wood = tool.field.items.Wood;
   assert.ok(wood > 16 && wood % 16 !== 0);
   for (let spent = 0; spent < wood;) {

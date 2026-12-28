@@ -515,20 +515,21 @@ fn prompt_and_craft_use_the_aimed_bench_even_when_a_remote_higher_tier_exists() 
         opening_batch(&[(Item::Bronze, 4), (Item::Plank, 4), (Item::Stone, 2)]);
     let f = &mut field.works.factory;
     let advanced = f.place(Kind::MechanicalBench, Tile::new(20, 0, 0)).unwrap();
-    field.workshop.bench = Kind::Workbench
-        .recipes()
-        .iter()
-        .position(|&r| r == Recipe::Casing)
+    field
+        .operate(advanced, &input(KeyCode::BracketRight))
         .unwrap();
-    let before = f.clone();
+    assert_eq!(
+        field.workshop.bench_job(Kind::MechanicalBench),
+        Recipe::Casing
+    );
+    let before = field.works.factory.clone();
     field.target = Target::Station(bench);
     let prompt = field.workshop.instructions(&field).unwrap();
-    let reason = field.operate(bench, &input(KeyCode::KeyC)).unwrap_err();
-    assert!(reason.contains(Kind::MechanicalBench.name()));
     assert!(
-        prompt.contains(&reason) && !prompt.contains("Ready"),
+        prompt.contains(Item::Plank.name()) && !prompt.contains(Item::Casing.name()),
         "{prompt}"
     );
+    assert!(field.operate(bench, &input(KeyCode::KeyC)).is_err());
     assert_eq!(field.works.factory, before);
     field.target = Target::Station(advanced);
     assert!(
@@ -627,11 +628,10 @@ fn batch_skips_locked_fuel_and_recovers_an_unfueled_load_without_extra_ore() {
 fn mixing_and_casting_stop_at_four_batches_with_extra_stock() {
     use Item::*;
     let (mut field, bench, hearth, _) = opening_batch(&[(Copper, 15), (Tin, 5), (Coal, 2)]);
-    field.workshop.bench = Kind::Workbench
-        .recipes()
-        .iter()
-        .position(|&r| r == Recipe::BronzeBlend)
-        .unwrap();
+    field
+        .workshop
+        .bench
+        .insert(Kind::Workbench, Recipe::BronzeBlend);
     let g = input(KeyCode::KeyG);
     field.operate(bench, &g).unwrap();
     let f = &mut field.works.factory;

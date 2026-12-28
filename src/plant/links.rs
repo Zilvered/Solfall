@@ -307,7 +307,8 @@ pub(super) fn parcel(item: Item) -> Shape {
     let mut y = Shape::default();
     let color = match item {
         Copper | RawCopper | CopperWire | CrushedCopper => COPPER,
-        Steel | SteelPlate | Iron | RawIron | Tin | RawTin => STEEL,
+        Steel | SteelPlate | Iron | RawIron | Tin | RawTin | CrushedTin => STEEL,
+        CrushedIron => OXIDE,
         Coal | Charcoal | CoalDust => DARK,
         RedSample => RED,
         GreenSample => LIP,

@@ -15,13 +15,16 @@ export async function gatherStock(game, aimed, item, count, tool) {
   const before = field.items[item] ?? 0;
   const goal = before + count;
   assert.notEqual(field.target, null, 'Aim at ' + item + ' from ' + aimed.feet);
-  if (tool) assert.equal(field.pack.held, tool, 'Equip ' + tool + ' for ' + item);
-  if (field.quick_gather) return controls(game).take(item, goal);
-
   // Each planned stop fits in the current tool. The last swing can break
   // it, including the pick which is automatically replaced by a fresh one.
   const uses = tool && field.hud.slots[field.pack.equipped]?.uses;
-  if (tool) assert.ok(uses >= count, 'Insufficient ' + tool + ' uses for ' + item);
+  if (tool) {
+    assert.equal(field.pack.held, tool, 'Equip ' + tool + ' for ' + item);
+    assert.equal(uses + field.wear, 384, tool + ' durability');
+    assert.ok(uses >= count, 'Insufficient ' + tool + ' uses for ' + item);
+  }
+  if (field.quick_gather) return controls(game).take(item, goal);
+
   const yieldPerHit = tool ? 1 : 4;
   assert.ok(count > 0 && count % yieldPerHit === 0, 'Choose whole swings of ' + item);
   const hits = count / yieldPerHit;
@@ -63,19 +66,33 @@ export async function face(game, id) {
   return s;
 }
 
-export async function feed(game, id, job) {
+export async function selectJob(game, id, job) {
   const { press } = controls(game);
   let s = await face(game, id);
-  for (let i = 0; i < 8 && machine(s, id).job !== job; i++) s = await press('Next');
-  assert.equal(machine(s, id).job, job);
-  return press('C');
+  const visited = new Set();
+  while (machine(s, id).job !== job) {
+    const current = machine(s, id).job;
+    assert.ok(!visited.has(current), 'Cannot select ' + job + ' at ' + machine(s, id).kind);
+    visited.add(current);
+    s = await press('Next');
+  }
+  return s;
+}
+
+export async function feed(game, id, job) {
+  await selectJob(game, id, job);
+  return controls(game).press('C');
 }
 
 export async function craft(game, item, batches = 1, yieldPerBatch = 1) {
   const { press } = controls(game);
   const before = (await game.state()).field.items[item] ?? 0;
+  const mechanical = ['Bronze pipe', 'Bronze casing', 'Bronze gear', 'Steam valve',
+    'Copper cable', 'Tin cable', 'Glass pane'];
+  const engineering = ['Graphite', 'Magnetic rod', 'Resistor', 'Board', 'Basic circuit',
+    'Motor', 'LV hull', 'Rotor', 'Piston', 'Electrical sample', 'Belt section', 'Drill head'];
   await press('V');
-  await press('W');
+  await press(mechanical.includes(item) ? 'M' : engineering.includes(item) ? 'G' : 'W');
   await game.step(1, ['Ctrl', 'F']);
   await game.step(2);
   const match = await game.perform({ op: 'step', frames: 2, text: item });

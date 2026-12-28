@@ -10,7 +10,7 @@ pub(super) fn page(f: &Factory, id: Id) -> Result<Page, String> {
 pub(super) fn page_with_batches(f: &Factory, id: Id, batches: u32) -> Result<Page, String> {
     let s = f.stations.get(&id).ok_or("Station removed")?;
     if s.kind.is_bench() {
-        let mut panel = station::crafting(f, batches)?;
+        let mut panel = station::crafting_at(f, id, batches)?;
         panel.title = format!("{} #{id}", s.kind.name());
         panel.subtitle = f.status(id);
         let ready = panel

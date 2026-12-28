@@ -2,7 +2,7 @@ use super::*;
 use StationKind::*;
 const GONE: &str = "Station no longer exists";
 pub const FUELS: [Item; 3] = [Item::Coal, Item::Charcoal, Item::Wood];
-pub(super) const TRIAL: &str = "Collect both ingots from one crushed ore";
+pub(super) const TRIAL: &str = "Collect both ingots from one crushed copper ore";
 impl Recipe {
     fn uses(self, item: Item) -> bool {
         self.inputs().iter().any(|entry| entry.0 == item)
@@ -63,14 +63,12 @@ impl Factory {
         if !self.allows_recipe(recipe) {
             return Err(DEMO_LIMIT.into());
         }
-        if !recipe.craftable() {
+        let Some(bench) = recipe.bench() else {
             return Err("Use a production machine".into());
-        }
+        };
         self.gate(recipe.unlock())?;
-        if let Some(tier) = recipe.bench()
-            && !self.stations.values().any(|s| s.kind.supports_bench(tier))
-        {
-            return Err(format!("Place a {} first", tier.name().to_lowercase()));
+        if !self.stations.values().any(|s| s.kind == bench) {
+            return Err(format!("Place a {} first", bench.name().to_lowercase()));
         }
         let (i, q) = recipe.output();
         if batches > (u32::MAX - self.inventory.get(i)) / q {

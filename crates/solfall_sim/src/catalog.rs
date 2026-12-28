@@ -34,14 +34,15 @@ choices! { Item,
     Belt => "Belt section", DrillHead => "Drill head", Coil => "Instrument coil",
     Axe => "Stone axe", Shovel => "Stone shovel", IronPick => "Iron pick",
     IronAxe => "Iron axe", IronShovel => "Iron shovel",
-    Casing => "Bronze casing", Gear => "Bronze gear", Valve => "Steam valve"
+    Casing => "Bronze casing", Gear => "Bronze gear", Valve => "Steam valve",
+    CrushedTin => "Crushed tin", CrushedIron => "Crushed iron"
 }
 
 impl Item {
     pub const fn durability(self) -> u32 {
         match self {
-            Self::Pick | Self::Axe | Self::Shovel => 192,
-            Self::IronPick | Self::IronAxe | Self::IronShovel => 576,
+            Self::Pick | Self::Axe | Self::Shovel => 384,
+            Self::IronPick | Self::IronAxe | Self::IronShovel => 1_152,
             _ => 0,
         }
     }
@@ -196,27 +197,21 @@ recipes! {
     TinWire "Draw tin" [Tin 1] -> TinWire 2, 10, Some(Metalworking);
     PressPlate "Press plate" [Steel 1] -> SteelPlate 1, 10, Some(ElectricalTheory);
     Coil "Instrument coil" [CopperWire 4, SteelPlate 1] -> Coil 1, 10, Some(AutomatedAssembly);
+    CrushedTin "Crush tin" [RawTin 1] -> CrushedTin 2, 10, None;
+    CrushedIron "Crush iron" [RawIron 1] -> CrushedIron 2, 10, None;
+    SmeltCrushedTin "Smelt crushed tin" [CrushedTin 1] -> Tin 1, 5, None;
+    SmeltCrushedIron "Smelt crushed iron" [CrushedIron 1] -> Iron 1, 5, None;
 }
 
 impl Recipe {
-    pub const fn by_hand(self) -> bool {
-        matches!(
-            self,
-            Self::Pick
-                | Self::Hammer
-                | Self::Axe
-                | Self::Shovel
-                | Self::IronPick
-                | Self::IronAxe
-                | Self::IronShovel
-        )
-    }
+    /// The specific bench for manual crafting. Machine jobs have no bench.
     pub const fn bench(self) -> Option<StationKind> {
-        if self.by_hand() || !self.craftable() {
+        if !self.craftable() {
             return None;
         }
         Some(match self {
-            Self::Casing
+            Self::Pipe
+            | Self::Casing
             | Self::Valve
             | Self::Gear
             | Self::CopperCable
@@ -253,32 +248,35 @@ impl StationKind {
     pub const fn storage(self) -> bool {
         matches!(self, Self::Crate | Self::IndustrialCrate)
     }
-    pub const fn supports_bench(self, tier: Self) -> bool {
+    pub const fn supports_bench(self, required: Self) -> bool {
         use StationKind::*;
-        match tier {
-            Workbench => self.is_bench(),
-            MechanicalBench => matches!(self, MechanicalBench | EngineeringBench),
-            EngineeringBench => matches!(self, EngineeringBench),
-            _ => false,
-        }
+        matches!(
+            (self, required),
+            (Workbench, Workbench)
+                | (MechanicalBench, MechanicalBench)
+                | (EngineeringBench, EngineeringBench)
+        )
     }
 
     pub const fn recipes(self) -> &'static [Recipe] {
         use Recipe::*;
         match self {
-            Self::Workbench | Self::MechanicalBench | Self::EngineeringBench => &[
+            Self::Workbench => &[
+                Pick,
+                Axe,
+                Shovel,
+                IronPick,
+                IronAxe,
+                IronShovel,
+                Hammer,
                 Plank,
                 Paper,
                 Pail,
                 BronzeBlend,
-                Pipe,
                 RedSample,
-                Casing,
-                Gear,
-                Valve,
-                CopperCable,
-                TinCable,
-                GlassPane,
+            ],
+            Self::MechanicalBench => &[Pipe, Casing, Gear, Valve, CopperCable, TinCable, GlassPane],
+            Self::EngineeringBench => &[
                 Graphite,
                 MagneticRod,
                 Resistor,
@@ -302,6 +300,8 @@ impl StationKind {
                 Firebrick,
                 Charcoal,
                 Steel,
+                SmeltCrushedTin,
+                SmeltCrushedIron,
             ],
             Self::Hearth => &[
                 Copper,
@@ -312,8 +312,10 @@ impl StationKind {
                 Glass,
                 Firebrick,
                 Charcoal,
+                SmeltCrushedTin,
+                SmeltCrushedIron,
             ],
-            Self::Crusher => &[CrushedCopper, CoalDust],
+            Self::Crusher => &[CrushedCopper, CoalDust, CrushedTin, CrushedIron],
             Self::FirebrickFurnace => &[Steel],
             Self::ForgeHammer => &[SteelPlate, SteelRod],
             Self::Wiremill => &[CopperWire, TinWire],

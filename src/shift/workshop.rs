@@ -39,7 +39,7 @@ pub(super) struct Workshop {
     service: Option<LinkKind>,
     meter: solfall_console::routing::RouteMeter,
     connected: bool,
-    bench: usize,
+    bench: std::collections::BTreeMap<Kind, Recipe>,
     study: usize,
     stock: usize,
     note: String,
@@ -155,8 +155,14 @@ impl Workshop {
             .then_some(id)
     }
 
-    fn bench_job(&self) -> Recipe {
-        Kind::Workbench.recipes()[self.bench]
+    fn bench_job(&self, kind: Kind) -> Recipe {
+        self.bench.get(&kind).copied().unwrap_or_else(|| {
+            if kind == Kind::Workbench {
+                Recipe::Plank
+            } else {
+                kind.recipes()[0]
+            }
+        })
     }
 
     fn cargo(&self, bag: &Inventory) -> Option<(Item, u32)> {
@@ -234,7 +240,7 @@ impl Workshop {
         let f = &works.factory;
         let s = f.stations.get(&id)?;
         if s.kind.is_bench() {
-            let recipe = self.bench_job();
+            let recipe = self.bench_job(s.kind);
             let (item, count) = recipe.output();
             let need = check_bench(s.kind, recipe)
                 .and_then(|()| field.craft_limit(recipe))
@@ -725,16 +731,20 @@ impl Field {
         let change = prev || keys.just_pressed(BracketRight);
         match s.kind {
             kind if kind.is_bench() && change => {
-                loop {
-                    w.bench = cycle(w.bench, Kind::Workbench.recipes().len(), prev);
-                    if f.allows_recipe(w.bench_job()) {
+                let recipes = kind.recipes();
+                let current = w.bench_job(kind);
+                let mut i = recipes.iter().position(|&r| r == current).unwrap_or(0);
+                for _ in recipes {
+                    i = cycle(i, recipes.len(), prev);
+                    if f.allows_recipe(recipes[i]) {
+                        w.bench.insert(kind, recipes[i]);
                         break;
                     }
                 }
                 return Ok(String::new());
             }
             kind if kind.is_bench() && keys.just_pressed(KeyC) => {
-                let job = w.bench_job();
+                let job = w.bench_job(kind);
                 check_bench(kind, job)?;
                 return self.craft(job, false);
             }

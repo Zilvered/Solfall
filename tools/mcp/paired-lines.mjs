@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { controls } from './field-kit.mjs';
 import { checkpoint as restore, industrial } from './progress/industrial.mjs';
-import { checkpoint, connect, face, machine, place, run } from './progress/kit.mjs';
+import { checkpoint, connect, face, machine, place, run, selectJob } from './progress/kit.mjs';
 
 async function steam(game) {
   const { press, aim, take } = controls(game);
@@ -82,9 +82,7 @@ async function electrify(game) {
   const wire = await place(game, 'LV assembler', -12, -6, '0', 'Next', 'Next');
   const coils = await place(game, 'LV assembler', -4, -14, '0', 'Next', 'Next');
   await place(game, 'Research bench', -4, -18, '5');
-  await face(game, wire);
-  await press('Prev');
-  assert.equal(machine(await press('Prev'), wire).job, 'Draw copper');
+  await selectJob(game, wire, 'Draw copper');
   await feedBank(game, west.id, [cu, copper, wire, coils]);
   await game.capture();
 
@@ -93,9 +91,7 @@ async function electrify(game) {
   const iron = await place(game, 'LV electric furnace', 10, -10, '1', 'Prev');
   const steel = await place(game, 'LV electric furnace', 4, -2, '1', 'Prev');
   const bender = await place(game, 'LV bender', 2, -12, '9', 'Next');
-  await face(game, iron);
-  await press('Next');
-  assert.equal(machine(await press('Next'), iron).job, 'Smelt iron');
+  await selectJob(game, iron, 'Smelt iron');
   await feedBank(game, east.id, [fe, iron, steel, bender]);
   await game.capture();
 
@@ -110,9 +106,7 @@ async function electrify(game) {
   assert.deepEqual(corner.pose[0], [2, 0, -6]);
   await press('Escape');
   await press('R');
-  await face(game, steel);
-  const selected = await press('Prev');
-  assert.equal(machine(selected, steel).job, 'Forge steel');
+  const selected = await selectJob(game, steel, 'Forge steel');
   assert.equal(selected.field.workshop.links, 11);
   await checkpoint(game, 'lv-pair');
 }

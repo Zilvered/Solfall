@@ -27,12 +27,24 @@ fn valley_can_cross_the_shallows_reach_a_bank_and_walk_to_the_boundary() {
     assert_eq!(player.motion.velocity.x, 0.);
 }
 
+fn original_valley(layout: u8) -> Valley {
+    Valley::restore(
+        layout,
+        HarvestState {
+            generator: LEGACY_GENERATOR,
+            layout,
+            ..default()
+        },
+    )
+    .unwrap()
+}
+
 #[test]
 fn node_identity_matches_generator_revision() {
     // Generator 1, excluding retired entries only. The signature covers each
     // surviving ID, kind, yield and horizontal position to the centimetre.
     let signatures = [0, 1, 2].map(|layout| {
-        let valley = Valley::new(layout);
+        let valley = original_valley(layout);
         let mut h: u64 = 0xcbf29ce484222325;
         for n in valley.nodes() {
             for word in [
@@ -48,7 +60,7 @@ fn node_identity_matches_generator_revision() {
         (valley.nodes().len(), valley.resources.slots(), h)
     });
     assert_eq!(
-        (GENERATOR, signatures),
+        (LEGACY_GENERATOR, signatures),
         (
             1,
             [
@@ -58,6 +70,104 @@ fn node_identity_matches_generator_revision() {
             ]
         )
     );
+}
+
+#[test]
+fn new_valleys_only_resize_the_original_ores_and_append_deep_deposits() {
+    for layout in 0..=2 {
+        let old = original_valley(layout);
+        let starter = old.node(0).unwrap();
+        assert_eq!(
+            (starter.capacity, starter.radius, starter.height),
+            (7200, 1.24, 1.57)
+        );
+        let new = Valley::new(layout);
+        assert_eq!(new.state().generator, 2);
+        assert_eq!(new.nodes().len(), old.nodes().len() + 4);
+        for before in old.nodes() {
+            let n = new.node(before.id).unwrap();
+            assert_eq!((n.kind, n.position), (before.kind, before.position));
+            if n.requires_drill() {
+                assert!(n.kind.drillable() && n.position.xz().length() >= 90.);
+                assert_eq!(n.capacity, before.capacity);
+                assert!(n.radius > before.radius && n.height > before.height);
+            } else if n.kind.drillable() {
+                assert!(n.radius < before.radius && (0.96..1.1).contains(&n.height));
+                assert!(n.capacity <= 160);
+            } else {
+                assert_eq!(
+                    (n.capacity, n.radius, n.height),
+                    (before.capacity, before.radius, before.height)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn every_deep_deposit_takes_a_real_drill_and_rejects_hand_mining() {
+    use crate::install::{Area, Installations, blocks_spawn};
+    use solfall_sim::{StationKind::Drill, Study};
+
+    for (layout, first_id) in [(0, 6055), (1, 6059), (2, 6080)] {
+        let mut v = Valley::new(layout);
+        let mut works = Installations::default();
+        works.factory.progress.studies.extend(Study::ALL);
+        works.factory.progress.copper_trial = true;
+        works.factory.progress.electric_plates = 1;
+        let deep = v
+            .nodes()
+            .iter()
+            .copied()
+            .filter(Node::requires_drill)
+            .collect::<Vec<_>>();
+        assert!(
+            deep.len() > 4,
+            "missing industrial sites away from the terrace"
+        );
+        for &(item, count) in Drill.cost() {
+            works.factory.inventory.add(item, count * deep.len() as u32);
+        }
+        let area = |feet| Area {
+            feet,
+            ground: &|p| height(p.x, p.z),
+            blocked: &blocks_spawn,
+        };
+        let ores = [(Copper, 7200), (Iron, 7200), (Tin, 1800), (Coal, 3600)];
+        for (i, (kind, capacity)) in ores.into_iter().enumerate() {
+            let n = *v.node(first_id + i as u32).unwrap();
+            assert!(n.requires_drill() && n.height > 1.8 && n.radius > 1.3);
+            assert_eq!((n.kind, n.capacity), (kind, capacity));
+        }
+        for n in deep {
+            assert_eq!(v.harvest_by_hand(n.id, u32::MAX, 0), 0);
+            let a = area(n.position + Vec3::Z * 3.);
+            let drill = works
+                .place(&mut v, a, Drill, n.position, 0)
+                .unwrap_or_else(|reason| panic!("{n:?}: {reason}"));
+            assert_eq!(works.deposits[&drill], n.id);
+            assert_eq!(
+                works.factory.stations[&drill].deposit,
+                Some((n.kind.item(), n.capacity))
+            );
+        }
+        // Debit one unit through the shared seam and let the live drill
+        // synchronize its remaining count before revalidating the save.
+        assert_eq!(v.harvest(first_id, 1, 0), 1);
+        works.tick(&mut v);
+        let mut loaded = Valley::restore(layout, v.state().clone()).unwrap();
+        assert_eq!(loaded.remaining(first_id), 7199);
+        works.validate(&mut loaded, area(SPAWN)).unwrap();
+        let (&drill, &id) = works
+            .deposits
+            .iter()
+            .find(|&(_, &id)| id == first_id)
+            .unwrap();
+        let feet = loaded.node(id).unwrap().position + Vec3::Z * 3.;
+        works.dismantle(&mut loaded, feet, drill).unwrap();
+        assert_eq!(loaded.harvest_by_hand(id, 1, 0), 0);
+        assert_eq!(loaded.remaining(id), 7199);
+    }
 }
 
 #[test]
@@ -100,7 +210,7 @@ fn two_level_mill_sites_and_a_walkable_ford() {
 fn guaranteed_opening_and_alternate_seams_in_every_layout() {
     let mut positions = Vec::new();
     for layout in 0..=2 {
-        let v = Valley::new(layout);
+        let mut v = Valley::new(layout);
         let second = Valley::new(layout);
         assert_eq!(v.nodes().len(), second.nodes().len());
         for n in v.nodes() {
@@ -116,26 +226,28 @@ fn guaranteed_opening_and_alternate_seams_in_every_layout() {
             (Fiber, 6),
             (Resin, 8),
             (Stone, 21),
-            (Copper, 7200),
-            (Iron, 7200),
-            (Coal, 64),
-            (Tin, 8),
+            (Copper, 160),
+            (Iron, 128),
+            (Coal, 160),
+            (Tin, 64),
             (Sand, 8),
             (Clay, 27),
         ] {
-            let n = v.nearest(kind, SPAWN).unwrap();
+            let n = *v.nearest(kind, SPAWN).unwrap();
             assert!(n.capacity >= budget);
             assert!(n.position.length() < 30., "distant {n:?}");
             if kind.drillable() {
                 let p = (n.position.xz() * 0.5).round() * 2.;
                 assert_eq!(v.drill_site(p.x, p.y).unwrap().id, n.id);
-                assert!(
-                    v.nodes()
-                        .iter()
-                        .filter(|o| o.kind == kind && o.position.length() < 90.)
-                        .count()
-                        >= 2
-                );
+                let eye = n.position + Vec3::new(0., crate::motion::EYE_HEIGHT, 4.);
+                let aim = n.position + Vec3::Y * 0.68;
+                assert_eq!(v.pick(eye, aim - eye, 6.).unwrap().id, n.id);
+                assert_eq!(v.harvest_by_hand(n.id, u32::MAX, 0), budget);
+                let spare = *v
+                    .nearest_matching(kind, SPAWN, |s| !s.requires_drill())
+                    .unwrap();
+                assert!(spare.position.length() < 60.);
+                assert_eq!(v.harvest_by_hand(spare.id, 1, 0), 1);
                 if kind == Copper {
                     positions.push(n.position);
                 }
@@ -155,7 +267,7 @@ fn legacy_harvest_drops_only_retired_patches_and_keeps_distant_drill_targets() {
         (1, 77, 6055, Tin, 443.362, 492.931),
         (2, 65, 6067, Copper, 221.485, 489.801),
     ] {
-        let mut v = Valley::new(layout);
+        let mut v = original_valley(layout);
         let seam = *v.node(id).unwrap();
         assert_eq!(seam.kind, kind);
         assert!(seam.position.xz().distance(Vec2::new(x, z)) < 0.001);
@@ -200,12 +312,13 @@ fn one_reserve_for_drill_and_hand_survives_reload_and_exhaustion() {
     assert_eq!(cast(&v), Some(rock.id));
     assert!(v.pick(p + Vec3::Y * 3., Vec3::ZERO, 4.).is_none());
     assert!(v.pick(p + Vec3::Y * 3., Vec3::NEG_Y, 0.2).is_none());
-    assert_eq!(v.harvest(rock.id, 64, 0), 64);
+    assert_eq!(v.harvest_by_hand(rock.id, 64, 0), 64);
     let mut walls = Vec::new();
     v.blocks(p, 0.5, &mut walls);
     assert_eq!(walls.len(), 1);
     assert!(v.set_drilled(rock.id, true));
     assert!(!v.set_drilled(rock.id, true));
+    assert_eq!(v.harvest_by_hand(rock.id, 1, 1), 0);
     assert!(v.drill_site(p.x, p.z).is_none());
     assert_eq!(cast(&v), None);
     walls.clear();
@@ -252,6 +365,11 @@ fn invalid_reserves_do_not_enter_a_loaded_game() {
     let v = Valley::new(0);
     let mut state = v.state().clone();
     assert!(Valley::restore(1, state.clone()).is_err());
+    for generator in [0, GENERATOR + 1] {
+        let mut bad = state.clone();
+        bad.generator = generator;
+        assert!(Valley::restore(0, bad).is_err());
+    }
     for (id, count, time) in [(u32::MAX, 0, None), (0, u32::MAX, None), (0, 0, Some(88))] {
         state.changes.clear();
         state.changes.insert(

@@ -80,7 +80,7 @@ impl Catalog {
             .map_or(Recipe::ALL, |(_, recipes)| recipes)
     }
 
-    // Ore before crushed copper, hammering before electric pressing.
+    // Raw ore before crushed ore, hammering before electric pressing.
     pub(super) fn recipes(&self, item: Item) -> impl Iterator<Item = Recipe> {
         self.all()
             .iter()
@@ -103,12 +103,12 @@ fn recipe(item: Item) -> Option<Recipe> {
 pub(super) fn process(recipe: Recipe) -> String {
     use StationKind::*;
     let Some(station) = producer(recipe) else {
-        return "By hand    /    M   Open recipe in Crafting".into();
+        return "Check recipe source".into();
     };
     // Show the first usable route. Shared recipes can also be automated
-    // later, but an assembler cannot replace the minimum bench at the start.
+    // later, but an assembler cannot replace the required bench at the start.
     let supply = match station {
-        s if s.is_bench() => "Stand nearby",
+        s if s.is_bench() => "M   Open in Crafting",
         Crusher | ForgeHammer | Wiremill => "Steam from a boiler",
         Bender | Assembler | ElectricFurnace => "LV power",
         Hearth => "Fuel",
@@ -136,14 +136,14 @@ pub(super) fn producer(recipe: Recipe) -> Option<StationKind> {
     })
 }
 
+pub(in crate::shift) fn recipe_source(item: Item) -> Option<(StationKind, Recipe)> {
+    let job = recipe(item)?;
+    Some((producer(job)?, job))
+}
+
 pub(super) fn source(item: Item) -> &'static str {
-    if let Some(r) = recipe(item) {
-        if r.by_hand() {
-            return "By hand";
-        }
-        if let Some(station) = producer(r) {
-            return station.name();
-        }
+    if let Some((station, _)) = recipe_source(item) {
+        return station.name();
     }
     match item {
         Item::Wood => "Branches and trees",
@@ -190,7 +190,7 @@ mod tests {
     fn previews_prefer_the_earliest_route_and_its_actual_station() {
         assert_eq!(recipe(Item::RawCopper), None);
         assert_eq!(source(Item::RawCopper), "Copper seam");
-        assert_eq!(source(Item::Pick), "By hand");
+        assert_eq!(source(Item::Pick), StationKind::Workbench.name());
         assert_eq!(source(Item::Motor), StationKind::EngineeringBench.name());
         assert_eq!(source(Item::Gear), StationKind::MechanicalBench.name());
         assert_eq!(recipe(Item::Copper), Some(Recipe::Copper));
@@ -208,10 +208,9 @@ mod tests {
             if let Some(r) = recipe(item) {
                 assert_eq!(r.output().0, item);
                 assert!(
-                    r.by_hand()
-                        || StationKind::ALL
-                            .iter()
-                            .any(|s| { s.name() == source(item) && s.recipes().contains(&r) })
+                    StationKind::ALL
+                        .iter()
+                        .any(|s| { s.name() == source(item) && s.recipes().contains(&r) })
                 );
             }
         }
@@ -250,19 +249,24 @@ mod tests {
     }
 
     #[test]
-    fn copper_ore_has_both_uses_and_crushed_copper_has_its_own_bill() {
-        assert_eq!(
-            Catalog::default().uses(Item::RawCopper).collect::<Vec<_>>(),
-            [Recipe::Copper, Recipe::CrushedCopper]
-        );
-        let crush = recipe(Item::CrushedCopper).unwrap();
-        assert_eq!(crush.inputs(), &[(Item::RawCopper, 1)]);
-        assert_eq!(crush.output(), (Item::CrushedCopper, 2));
-        assert_eq!(source(Item::CrushedCopper), StationKind::Crusher.name());
-        assert!(
-            Catalog::default()
-                .uses(Item::CrushedCopper)
-                .eq([Recipe::SmeltCrushed])
-        );
+    fn each_ore_has_a_direct_smelt_and_a_crushing_path() {
+        use Item::*;
+        use Recipe as R;
+        let book = Catalog::default();
+        for (ore, raw, crushed, smelt) in [
+            (RawCopper, R::Copper, CrushedCopper, R::SmeltCrushed),
+            (RawTin, R::Tin, CrushedTin, R::SmeltCrushedTin),
+            (RawIron, R::Iron, CrushedIron, R::SmeltCrushedIron),
+        ] {
+            let crush = recipe(crushed).unwrap();
+            assert!(book.uses(ore).eq([raw, crush]));
+            assert_eq!(crush.inputs(), &[(ore, 1)]);
+            assert_eq!(crush.output(), (crushed, 2));
+            assert_eq!(source(crushed), StationKind::Crusher.name());
+            assert!(book.uses(crushed).eq([smelt]));
+            assert_eq!(smelt.inputs(), &[(crushed, 1)]);
+            assert_eq!(smelt.output(), raw.output());
+            assert!(book.recipes(raw.output().0).eq([raw, smelt]));
+        }
     }
 }

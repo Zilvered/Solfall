@@ -30,7 +30,13 @@ await withGame(async game => {
   assert.equal((await click(header)).field.pack.recipeStart, 0);
   await game.capture();
   assert.equal(machine(await click(row(8)), furnace).job, 'Forge steel');
+  // Reopening centers the current job, so the two crushed ores are visible.
+  assert.equal((await click(header)).field.pack.recipeStart, 2);
+  assert.equal(machine(await click(row(7)), furnace).job, 'Smelt crushed tin');
   await click(header);
+  assert.equal(machine(await click(row(8)), furnace).job, 'Smelt crushed iron');
+  await click(header);
+  assert.equal((await press('PageUp')).field.pack.recipeStart, 0);
   assert.equal(machine(await click(row(0)), furnace).job, 'Smelt copper ore');
   await press('Escape');
   const ingots = await installMachine(game, 'Industrial storage', 0, -2);

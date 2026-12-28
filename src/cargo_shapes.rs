@@ -296,6 +296,18 @@ pub fn cargo(item: Item, emit: impl FnMut(P, P, P, u32)) {
                 m.chip([x, 0, z], r, h, SEAM)
             }
         }
+        CrushedTin => {
+            m.chip([-21, 0, -10], 22, 30, TIN);
+            m.chip([21, 0, -8], 17, 23, TIN);
+            m.chip([4, 0, 22], 15, 17, TIN);
+            m.chip([-23, 0, 22], 9, 12, TIN_ROCK);
+        }
+        CrushedIron => {
+            m.chip([-25, 0, 11], 18, 24, ORE);
+            m.chip([-8, 0, -21], 16, 18, OXIDE);
+            m.chip([17, 0, 4], 21, 34, ORE);
+            m.chip([0, 0, 29], 8, 13, OXIDE);
+        }
         Copper => m.strip(
             Z,
             base,

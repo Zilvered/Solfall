@@ -24,6 +24,13 @@ export async function plate(game) {
     await game.step(44, ['W']);
   }
 
+  // Reuse the four planks and two stone reclaimed during the six-hearth run.
+  // The west aisle can take this bench after the furnaces have finished.
+  await press('R');
+  const mechanical = await place(game, 'Mechanical bench', -2, 2);
+  const rebuilt = await face(game, mechanical);
+  assert.equal(rebuilt.field.items.Plank ?? 0, items.Plank - 4);
+  assert.equal(rebuilt.field.items.Stone ?? 0, items.Stone - 2);
   await water(game);
   // Reserve one iron and two drawn wires for the new engineering bench.
   const hearth = workshop.stations.find(m => m.kind === 'Hearth').id;
@@ -77,7 +84,7 @@ export async function plate(game) {
   await craft(game, 'Piston');
   const ready = await checkpoint(game, 'components');
   assert.equal(ready.field.items.Steel, 5);
-  assert.match(ready.field.objective, /powered LV bender/);
+  assert.match(ready.field.objective, /Build the LV turbine/);
 
   // Reuse the hammer bay and its refunded pipe. Walk behind the turbine
   // to install the bender and reach both ends of its power cable.
@@ -92,12 +99,14 @@ export async function plate(game) {
   await game.step(62, ['D']);
   const bender = await place(game, 'LV bender', 6, -4, '9', 'Next');
   assert.equal((await connect(game, turbine, bender, 'LV cable')).sections, 1);
+  assert.match((await game.state()).field.objective, /Right-click the LV bender.*add one steel ingot/);
   const loaded = await feed(game, bender, 'Press plate');
   assert.equal(loaded.field.items['Steel plate'] ?? 0, 0);
   assert.equal(machine(loaded, bender).input.Steel, 5);
   const powered = await game.step(300);
   assert.match(machine(powered, turbine).status, /Supplying 32 LV/);
   assert.ok(machine(powered, bender).running && machine(powered, bender).progress > 0);
+  assert.match(powered.field.objective, /Pressing the first electric plate/);
   await game.capture();
   if (powered.field.demo) {
     const first = await game.step(300);
@@ -110,7 +119,9 @@ export async function plate(game) {
   assert.equal(machine(end, bender).produced, 1);
   assert.equal(end.field.items.Steel, 4);
   assert.equal(end.field.items['Steel plate'], 1);
-  assert.match(end.field.objective, end.field.demo ? /First plate complete.*Keep building/ : /Research and orders/);
+  assert.match(end.field.objective, end.field.demo
+    ? /First plate complete.*Keep building/
+    : /workbench.*Mechanical samples/i);
   await game.capture();
 
   // Remove the machine, then reload the earned plate and the powered workshop.

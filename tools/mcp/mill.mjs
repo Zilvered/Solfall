@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { controls, starterTools } from './field-kit.mjs';
 import { takeOutput } from './progress/kit.mjs';
 import { withGame } from './session.mjs';
 
@@ -43,7 +44,8 @@ await withGame(async game => {
   const place = async (number, name, x, z) => {
     await look(x, 0, z);
     await press('B');
-    const plan = await press(number);
+    await press(number);
+    const plan = await state();
     assert.equal(plan.field.workshop.building, name);
     assert.match(plan.field.workshop.instructions, /Ready to place/, JSON.stringify(plan.field));
     await capture();
@@ -65,20 +67,15 @@ await withGame(async game => {
   await press('R');
   await step(28, ['W']);
   await take('Fiber', 16, [3.12, 0.42, -6.9], 'G');
-  await press('V');
-  const tool = await press('1');
-  assert.equal(tool.field.items['Stone pick'], 1);
-  await press('Escape');
-  await press('R');
-  await step(60, ['Shift', 'A']);
-  await step(75, ['Shift', 'W']);
+  const benchId = await starterTools(game);
+  const { trip } = controls(game);
+  await trip(-8, -14);
   await take('Copper ore', 64, [-8, 0.8, -14], 'G');
-  await press('R');
-  await step(112, ['Shift','A']);
-  await step(130, ['Shift','W']);
+  await trip(-15, -22);
   await take('Coal', 64, [-15, 0.6, -22], 'G');
   await press('R');
-  const bench = await place('1','Workbench',-4,0);
+  const bench = await look(-4, 0.7, 0);
+  assert.equal(bench.field.workshop.target, benchId);
   assert.equal(bench.field.items.Wood, 6);
   const milled = await press('C');
   assert.equal(milled.field.items.Plank, 4);

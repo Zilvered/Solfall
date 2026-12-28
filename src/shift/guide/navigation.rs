@@ -36,7 +36,8 @@ pub(super) fn locate(
                     })
                     .or_else(|| valley.nearest(kind, feet))?
             } else {
-                valley.nearest(kind, feet)?
+                // Early mining directions must never lead to drill-only rock.
+                valley.nearest_matching(kind, feet, |n| !n.requires_drill())?
             };
             let name = match item {
                 Item::Stone if field.method(node) == Method::Gather => "Loose stone",
@@ -214,6 +215,25 @@ mod tests {
     }
 
     #[test]
+    fn hand_mining_guidance_skips_the_deep_site_under_the_player() {
+        let field = Field::default();
+        for layout in 0..=2 {
+            let valley = Valley::new(layout);
+            let mut player = Player::in_valley();
+            for deep in valley.nodes().iter().filter(|n| n.requires_drill()) {
+                player.motion.feet = deep.position;
+                let goal = locate(Resource(deep.kind.item()), &field, &valley, &player).unwrap();
+                let Target::Resource(id) = goal.target else {
+                    panic!()
+                };
+                let n = valley.node(id).unwrap();
+                assert_eq!(n.kind, deep.kind);
+                assert!(!n.requires_drill());
+            }
+        }
+    }
+
+    #[test]
     fn seams_follow_the_layout_drill_claims_and_exhaustion() {
         let field = Field::default();
         let player = Player::in_valley();
@@ -271,7 +291,7 @@ mod tests {
         let mut field = Field::default();
         let mut valley = Valley::new(0);
         let player = Player::in_valley();
-        // A higher-tier replacement also handles basic workbench jobs.
+        // A nearby Mechanical bench cannot make Workbench or Engineering recipes.
         let kind = StationKind::MechanicalBench;
         for &(item, count) in kind.cost() {
             field.works.factory.inventory.add(item, 2 * count);
@@ -285,16 +305,10 @@ mod tests {
             };
             field.works.place(&mut valley, area, kind, base, 1).unwrap()
         });
-        let nearest = locate(Station(StationKind::Workbench), &field, &valley, &player).unwrap();
-        assert!(
-            locate(
-                Station(StationKind::EngineeringBench),
-                &field,
-                &valley,
-                &player
-            )
-            .is_none()
-        );
+        let nearest = locate(Station(kind), &field, &valley, &player).unwrap();
+        for other in [StationKind::Workbench, StationKind::EngineeringBench] {
+            assert!(locate(Station(other), &field, &valley, &player).is_none());
+        }
         assert_eq!(nearest.target, Target::Station(near));
         assert_eq!(nearest.meters, 4.);
         assert!(nearest.position.y > 2. && nearest.pitch > 0.);

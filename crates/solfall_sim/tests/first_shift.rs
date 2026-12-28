@@ -100,11 +100,13 @@ fn walkthrough() -> Factory {
     assert!(f.stations.is_empty());
     assert!(f.craft(R::Pick, 1).is_err());
 
-    // One raw ore stays in the bag and all six coal are accounted for.
-    gather(&mut f, &[(Wood, 8), (Fiber, 2), (Stone, 21)]);
+    gather(&mut f, &[(Wood, 4)]);
+    install(&mut f, K::Workbench, -4, 2);
+    assert!(f.inventory.is_empty());
+    gather(&mut f, &[(Wood, 4), (Fiber, 2), (Stone, 21)]);
     make(&mut f, R::Pick, 1);
     make(&mut f, R::Hammer, 1);
-    install(&mut f, K::Workbench, -4, 2);
+    // One raw ore stays in the bag and all six coal are accounted for.
     let boiler = install(&mut f, K::Hearth, 0, 0);
     let cu = install(&mut f, K::Hearth, 2, 1);
     gather(
@@ -121,6 +123,7 @@ fn walkthrough() -> Factory {
     assert_eq!(f.progress.bronze, 16);
     assert!(f.upgrade(boiler, K::Boiler).is_err());
     assert!(f.can_craft(R::Casing, 1).is_err());
+    assert!(f.can_craft(R::Pipe, 1).is_err());
     gather(&mut f, &[(Wood, 1), (Stone, 2)]);
     make(&mut f, R::Plank, 1);
     install(&mut f, K::MechanicalBench, -4, 3);

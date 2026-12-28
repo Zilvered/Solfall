@@ -293,7 +293,48 @@ fn chest_rearrangement_preserves_positions_and_never_claims_belt_delivery_credit
 }
 
 #[test]
-fn recipe_dropdown_shows_all_furnace_jobs_and_cannot_interrupt_work() {
+fn last_crushed_ore_recipes_are_reachable_in_each_machine_dropdown() {
+    use StationKind::{Crusher, ElectricFurnace, Hearth, Workbench};
+    let mut field = Field::default();
+    field
+        .works
+        .factory
+        .progress
+        .studies
+        .extend(solfall_sim::Study::ALL);
+    for (x, kind) in [Workbench, Crusher, Hearth, ElectricFurnace]
+        .into_iter()
+        .enumerate()
+    {
+        let f = &mut field.works.factory;
+        for &(item, count) in kind.cost() {
+            f.inventory.add(item, count);
+        }
+        let id = f.place(kind, Tile::new(x as i32, 0, 0)).unwrap();
+        let jobs = match kind {
+            Crusher => [Recipe::CrushedTin, Recipe::CrushedIron],
+            Hearth | ElectricFurnace => [Recipe::SmeltCrushedTin, Recipe::SmeltCrushedIron],
+            _ => continue,
+        };
+        for (offset, recipe) in jobs.into_iter().enumerate() {
+            let p = &mut field.pack;
+            p.machine = Snapshot::read(&field.works.factory, id);
+            p.choose(Action::RecipeMenu, false);
+            p.scroll_recipes(100);
+            let row = p.recipe_count().min(machine::RECIPES) - 2 + offset;
+            assert_eq!(p.listed_recipe(row), Some(recipe));
+            p.choose(Action::ChooseRecipe(row), false);
+            execute(&mut field).unwrap();
+            let view = Snapshot::read(&field.works.factory, id).unwrap();
+            assert_eq!(view.recipe, Some(recipe));
+            assert_eq!(view.slots[0].item, recipe.inputs()[0].0);
+            assert_eq!(view.output, Some(recipe.output().0));
+        }
+    }
+}
+
+#[test]
+fn recipe_dropdown_preserves_steel_position_and_cannot_interrupt_work() {
     let mut field = Field::default();
     let f = &mut field.works.factory;
     let kind = StationKind::ElectricFurnace;

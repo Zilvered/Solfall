@@ -10,11 +10,11 @@ Generate rock belts before placing ore. Follow fractures for narrow metal veins,
 
 Start with a visible clue. A hand sample identifies the material, a steam bench assays it, an LV probe estimates extent and an MV core rig produces a cross-section with depth, expected products and remaining stock. The map distinguishes sampled and inferred ground. Inspection stays useful without color cues. Recommend a freight route only after the player has surveyed a site.
 
-A pick chips exposed material away. The steam winch moves loaded skips. An LV drill feeds a belt. An MV quarry strips cover, cuts terraces and supplies fill stone. A compact bore leaves the surface intact at higher operating cost. Show the planned cut, spoil volume and protected structures before work starts. Pause at a conflict. Never excavate under a building, road or protected discovery. Backfill restores buildable land without restoring ore.
+A pick mines low surface seams. Reserve the tall deposits for powered drills. See [First Shift deposits](resource-atlas.md#first-shift-deposits) for current reserves. The steam winch moves loaded skips. An LV drill feeds a belt. An MV quarry strips cover, cuts terraces and supplies fill stone. A compact bore leaves the surface intact at higher operating cost. Show the planned cut, spoil volume and protected structures before work starts. Pause at a conflict. Never excavate under a building, road or protected discovery. Backfill restores buildable land without restoring ore.
 
 Track extraction per deposit and worked section. Hand mining, grading, quarries and drills share that record. Moving soil cannot duplicate ore. Only reshape the visible surface where a cut occurred. Distant rigs advance from production records with the same supply and storage limits. Validate that return trips, save reloads and overlapping rigs conserve material.
 
-Trial a shallow copper reserve of 7,200 units feeding a 12/min drill for ten operating hours. Warn at 25% and 10% with remaining runtime and surveyed alternatives. A full belt stops depletion. Compare this runway against the actual time to commission a replacement. At HV a separate deep reservoir might sustain 24/min across all connected wells. A new basin raises total capacity. Retain high-output finite pits for bursts and coproducts. Test that a compact world can finish the campaign.
+Trial a drill-only copper deposit of 7,200 units feeding a 12/min drill for ten operating hours. Warn at 25% and 10% with remaining runtime and surveyed alternatives. A full belt stops depletion. Compare this runway against the actual time to commission a replacement. At HV a separate deep reservoir might sustain 24/min across all connected wells. A new basin raises total capacity. Retain high-output finite pits for bursts and coproducts. Test that a compact world can finish the campaign.
 
 #### Hand tools and extraction
 
@@ -36,7 +36,7 @@ Once a vein empties, the machine can become a deep-well intake, freight station 
 
 See [ore processing and metallurgy](metallurgy.md) for proposed equipment, foundry controls, material recovery and throughput tests.
 
-One raw copper in a hearth gives one ingot. The steam crusher gives two crushed units. Each smelts to one ingot. A second grinding pass yields impure powder. Smelt directly or wash into clean powder for alloying. A centrifuge can recover a trace cobalt coproduct in addition to the powder. Prototype one bonus per nine operations with a persistent remainder. A washing basin is optional.
+In the first workshop, direct smelting gives one ingot per raw copper, tin or iron ore. The steam crusher gives two crushed pieces. Each smelts to one ingot in a hearth or LV electric furnace. A second grinding pass yields impure powder. Smelt directly or wash into clean powder for alloying. A centrifuge can recover a trace cobalt coproduct in addition to the powder. Prototype one bonus per nine operations with a persistent remainder. A washing basin is optional.
 
 #### Transportable measures
 

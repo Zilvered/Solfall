@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { controls } from './field-kit.mjs';
+import { controls, starterBench } from './field-kit.mjs';
 import { withGame } from './session.mjs';
 
 const args = process.argv.slice(2).filter(arg => arg !== '--default-graphics');
@@ -24,7 +24,8 @@ await withGame(async game => {
   assert.equal(raw.smooth, false);
   await press('V');
   const short = await press('1');
-  assert.match(short.field.message, /Need/);
+  assert.equal(short.field.crafting.station, 'Workbench');
+  assert.match(short.field.message, /Build Workbench/i);
   assert.deepEqual(short.field.items, {});
   await press('Escape');
 
@@ -38,6 +39,29 @@ await withGame(async game => {
   assert.deepEqual(held.field.items, {}, 'A held inventory key cannot start harvesting on exit');
   await step(3);
   checkpoints.Wood = await take('Wood', 4, 'C');
+
+  // Research still requires a bench, even when we hold enough wood to build one.
+  await aim(0, 0, 4);
+  await press('B');
+  const preview = await press('5');
+  assert.match(preview.field.workshop.instructions, /workbench first/i);
+  const denied = await press('C');
+  assert.match(denied.field.message, /workbench first/i);
+  assert.deepEqual(denied.field.workshop.stations, []);
+  assert.deepEqual(denied.field.items, checkpoints.Wood.field.items);
+  assert.ok(!(await press('Escape')).paused);
+
+  await starterBench(game);
+  const bench = await press('I');
+  assert.equal(bench.field.crafting.recipe, 'Stone pick');
+  const shortPick = await press('1');
+  assert.match(shortPick.field.message, /Need/i);
+  assert.deepEqual(shortPick.field.items, {});
+  checkpoints.workbench = shortPick;
+  await capture();
+  await press('Escape');
+  await aim(2.2 + offset, 0.16, -3.3);
+  await take('Wood', 4, 'C');
   await aim(-0.68 + offset, 0.18, -4.6);
   checkpoints.Stone = await take('Stone', 4, 'C');
   await press('R');

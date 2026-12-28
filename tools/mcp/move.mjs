@@ -13,7 +13,7 @@ await withGame(async game => {
   const shop = s => s.field.workshop;
   const start = await stockWorkshop(game, layout);
   assert.ok(start.hidden && start.low);
-  const bench = await place(game, 'Workbench', -4, 0, '1');
+  const bench = shop(start).stations.find(m => m.kind === 'Workbench').id;
   const hearth = await place(game, 'Hearth', -4, 2, '2');
   await face(game, hearth);
   await press('C');

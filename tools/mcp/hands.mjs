@@ -1,7 +1,7 @@
 // Start with nothing. No debug grants, teleport, real desktop input or personal worlds.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { controls, packSlot, small } from './field-kit.mjs';
+import { controls, packSlot, small, starterBench } from './field-kit.mjs';
 import { withGame } from './session.mjs';
 
 let settingsFrom;
@@ -35,7 +35,9 @@ await withGame(async game => {
   await step(35,['W']);
   await aim(3.12,0.42,-6.9);
   await take('Fiber',16);
+  await starterBench(game);
   assert.ok((await press('V')).field.crafting);
+  await press('W');
   await take('Stone pick',1,'1');
   await press('Tab');
   assert.equal((await search('stone axe')).recipe,'Stone axe');
@@ -59,6 +61,7 @@ await withGame(async game => {
   assert.equal(equipped.pack,false);
   assert.equal(equipped.field.pack.held,'Stone pick');
   assert.equal(equipped.field.wear,0);
+  assert.deepEqual(equipped.field.hud.slots.slice(0, 3).map(s => s.uses), [384, 384, 384]);
   assert.deepEqual(equipped.field.items,wrong.field.items);
   await step(2);
   await capture();
@@ -128,6 +131,7 @@ await withGame(async game => {
   const resumed = await mouse({left:true}, pausePoint(292, 206));
   assert.ok(!resumed.paused && !resumed.pack);
   assert.equal(resumed.field.wear,2);
+  assert.equal(resumed.field.hud.slots[0].uses, 382);
   assert.equal(resumed.field.items['Copper ore'],2);
   await step(2);
   await press('R');
@@ -136,14 +140,18 @@ await withGame(async game => {
   assert.equal((await press('G')).field.items.Resin,undefined);
   await press('2');
   await capture();
-  assert.equal((await take('Resin', 12)).field.sound, 'Chop');
+  const chopped = await take('Resin', 12);
+  assert.equal(chopped.field.sound, 'Chop');
+  assert.equal(chopped.field.hud.slots[1].uses, 372);
   await press('R');
   await step(75,['Shift','D']);
   await aim(12.72,0.12,-4.5);
   assert.equal((await press('G')).field.items.Clay,undefined);
   await press('3');
   await capture();
-  assert.equal((await take('Clay', 64)).field.sound, 'Earth');
+  const dug = await take('Clay', 64);
+  assert.equal(dug.field.sound, 'Earth');
+  assert.equal(dug.field.hud.slots[2].uses, 320);
   console.log('Held mining, switch cancellation, offhand, drop/reload, clicks, axe and shovel passed.');
 }, {layout:0});
 await withGame(async ({step})=>{

@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 pub(super) struct Drop {
     item: Item,
     pub(super) stock: Inventory,
-    wear: u32,
+    pub(super) wear: u32,
     position: [f32; 3],
 }
 
@@ -106,6 +106,9 @@ impl Tool {
 impl Field {
     pub(super) fn method(&self, node: &valley::Node) -> Method {
         use ResourceKind as R;
+        if node.requires_drill() {
+            return Method::DrillOnly;
+        }
         let tool = match node.kind {
             R::Wood if node.height < 1. => return Method::Gather,
             R::Wood | R::Resin => Tool::Axe,
@@ -149,7 +152,7 @@ impl Field {
             } else if let Some(reason) = tool.equip_blocker(self) {
                 Err(reason.into())
             } else {
-                Err(format!("V · Craft {}", tool.label()))
+                Err(format!("Workbench · Craft {}", tool.label()))
             };
         self.tell(result);
     }
@@ -468,6 +471,53 @@ pub(super) fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_gathering_tool_breaks_on_its_last_use_and_keeps_the_spares_wear() {
+        use crate::shift::Target;
+        use Item::*;
+        use ResourceKind as R;
+
+        let mut valley = valley::Valley::new(0);
+        for (item, kind, life) in [
+            (Pick, R::Copper, 384),
+            (Axe, R::Resin, 384),
+            (Shovel, R::Clay, 384),
+            (IronPick, R::Copper, 1_152),
+            (IronAxe, R::Resin, 1_152),
+            (IronShovel, R::Clay, 1_152),
+        ] {
+            assert_eq!(item.durability(), life, "{item:?}");
+            let node = valley.nearest(kind, Vec3::ZERO).unwrap().id;
+            let mut field = Field {
+                target: Target::Resource(node),
+                ..default()
+            };
+            field.works.factory.inventory.add(item, 2);
+            let bar = &mut field.pack.layout;
+            bar.reconcile(&field.works.factory.inventory);
+            bar.equip(item);
+            let hand = bar.hand();
+            let spare = bar.find(item).unwrap();
+            assert_ne!(hand, spare);
+            bar.damage(hand, life - 1);
+            bar.damage(spare, life - 3);
+
+            // A batch ends at the break, even with another tool available.
+            field.take(&mut valley, true).unwrap();
+            assert_eq!(field.works.factory.inventory.get(kind.item()), 1);
+            assert_eq!(field.works.factory.inventory.get(item), 1);
+            assert_eq!(field.pack.layout.held(), Some(item));
+            assert_eq!(field.pack.layout.wear(hand), life - 3);
+            field.take(&mut valley, true).unwrap();
+            assert_eq!(field.works.factory.inventory.get(kind.item()), 4);
+            assert_eq!(field.works.factory.inventory.get(item), 0);
+            assert_eq!(field.pack.layout.held(), None);
+            assert_eq!(field.pack.layout.wear(hand), 0);
+        }
+        // The wooden hammer is reusable equipment and never spends wear.
+        assert_eq!(Hammer.durability(), 0);
+    }
 
     #[test]
     fn unlocking_is_only_needed_when_the_tool_must_move() {

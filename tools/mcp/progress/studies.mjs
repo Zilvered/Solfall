@@ -86,7 +86,7 @@ export async function studies(game) {
   if (finished.field.demo) {
     assert.match((await press('Next')).field.workshop.instructions, /Basic Mechanics/);
     assert.match((await press('Prev')).field.workshop.instructions, /Electrical Theory/);
-    assert.match(finished.field.objective, /Forge steel/);
   }
+  assert.match(finished.field.objective, /Firebrick furnace.*Fire clay|Build the Firebrick furnace|Forge steel/);
   await checkpoint(game, 'electrical');
 }

@@ -429,7 +429,7 @@ impl Factory {
         }
         match m.kind {
             Workbench | MechanicalBench | EngineeringBench => {
-                show!(Ready, "Ready for hand crafting")
+                show!(Ready, "Ready for crafting")
             }
             Boiler if m.running => show!(Running, "Supplying steam · {:.2} L", m.water_litres()),
             Boiler => show!(Ready, "Hot · standing by · {:.2} L", m.water_litres()),

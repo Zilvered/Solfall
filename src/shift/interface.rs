@@ -334,6 +334,7 @@ fn prompt(field: &Field, valley: &Valley, hint: &mut GatherHint) {
             let title = format!("{} · {count} left", node.kind.item().name());
             let group = |label| QUICK_GATHER.then_some((key_label(BATCH_KEY), label));
             match field.method(node) {
+                Method::DrillOnly => hint.blocked(&format!("Deep {title}"), field.drill_hint()),
                 Method::Gather => hint.show(&title, key, "Gather", group("Take batch")),
                 Method::Chip => hint.show(&title, key, "Chip by hand", None),
                 Method::Mine => hint.show(
@@ -352,7 +353,7 @@ fn prompt(field: &Field, valley: &Valley, hint: &mut GatherHint) {
                     } else if tool.available(field) {
                         hint.show(&title, "T", &format!("Equip {}", tool.label()), None)
                     } else {
-                        hint.blocked(&title, &format!("[V] Craft {}", tool.label()))
+                        hint.blocked(&title, &format!("Workbench · Craft {}", tool.label()))
                     }
                 }
             }
@@ -406,29 +407,22 @@ pub(super) fn objective(field: &Field) -> String {
         if let Some(item) = field.locked_ingredient(kind.cost(), 1) {
             return Field::unlock_hint(item);
         }
-        format!("B    Build a {name}")
+        let slot = match kind {
+            Workbench => 1,
+            Hearth => 2,
+            _ => unreachable!("opening stations"),
+        };
+        format!("B then {slot} · Build a {name} · E to place")
     };
     if f.progress.order_active {
         return f.progress.order_hint().into();
     }
     let hearths = || f.stations.values().filter(|s| s.kind == Hearth);
     if f.progress.copper_trial {
-        if let Some((_, hint)) = production_goal(&f.progress) {
-            return hint.into();
-        }
-        if f.is_demo() && f.progress.electric_plates > 0 {
-            return "First plate complete   ·   Keep building".into();
-        }
-        if f.is_demo() && !f.progress.studies.is_empty() {
-            return "J   Find your next research step".into();
-        }
-        if !f.progress.studies.is_empty() {
-            return "I at the bench   ·   Research and orders".into();
-        }
-        return "The research bench takes samples".into();
+        return guide::industry_objective(field);
     }
     if f.progress.paired_ingots() == 1 {
-        return "1/2 collected   ·   J to find the other piece".into();
+        return guide::trial_objective(field);
     }
     if !f.progress.collected_output
         && f.stations
@@ -438,31 +432,16 @@ pub(super) fn objective(field: &Field) -> String {
         return "Right-click a machine   ·   Shift-click its output".into();
     }
     if guide::trial_underway(field) {
-        return "J   ·   Finish both ingots from the same ore".into();
+        return guide::trial_objective(field);
     }
-    if station(Crusher) {
-        if !station(Boiler) {
-            return "B then 3   ·   Build a boiler for the crusher".into();
-        }
-        if !f
-            .links
+    if f.progress.bronze > 0 || has(Item::Bronze) || station(Boiler) || station(Crusher) {
+        if f.links
             .iter()
             .any(|l| l.kind == solfall_sim::LinkKind::Steam && f.stations[&l.to].kind == Crusher)
         {
-            return "X at the boiler   ·   E at the crusher to connect steam".into();
+            return guide::trial_objective(field);
         }
-        return "Crush one copper ore, then smelt both halves".into();
-    }
-    if f.progress.bronze > 0 || has(Item::Bronze) {
-        if !station(MechanicalBench) {
-            return if bag.get(Item::Plank) < 4 {
-                "Make 4 planks for a mechanical bench"
-            } else {
-                "B   ·   Build a mechanical bench"
-            }
-            .into();
-        }
-        return "Craft steam parts at the mechanical bench   ·   J for costs".into();
+        return guide::steam_objective(field);
     }
     let running = hearths().filter(|s| s.running).count();
     if running > 0 {
@@ -486,17 +465,17 @@ pub(super) fn objective(field: &Field) -> String {
         if let Some(item) = field.locked_ingredient(Recipe::BronzeBlend.inputs(), 1) {
             return Field::unlock_hint(item);
         }
-        return "Blend bronze at the workbench".into();
+        return "Right-click Workbench → Bronze blend".into();
     }
     if !blended {
         match blend {
             Some((Item::Tin, _)) if !supplied(Item::RawTin) => {
-                return "Mine tin for the bronze blend".into();
+                return "Mine tin · Hearth → Smelt tin for bronze".into();
             }
             Some((Item::Copper, n))
                 if !supplied(Item::RawCopper) && (has(Item::Tin) || has(Item::Copper)) =>
             {
-                return format!("Smelt {n} more copper for bronze");
+                return format!("Hearth → Smelt copper ore · {n} more for bronze");
             }
             _ => {}
         }
@@ -531,29 +510,40 @@ pub(super) fn objective(field: &Field) -> String {
                 return "Gather wood or coal for the hearth".into();
             }
         }
-        if blended {
-            return "Smelt the bronze blend".into();
-        }
-        if matches!(blend, Some((Item::Tin, _))) {
-            return "Smelt tin at the hearth".into();
-        }
-        return "Right-click the hearth to load it".into();
+        let job = match material {
+            Item::BronzeBlend => Recipe::Bronze,
+            Item::RawTin => Recipe::Tin,
+            _ => Recipe::Copper,
+        };
+        return format!("Right-click Hearth → {}", job.name());
     }
     if has(Item::Pick) || has(Item::IronPick) {
         if let Some(blocker) = super::hands::Tool::Pick.equip_blocker(field) {
             return blocker.into();
         }
-        return "Copper lies in the green seams".into();
+        if !station(Hearth) {
+            return build(Hearth);
+        }
+        return "Mine a green copper seam · Hearth → Smelt copper ore".into();
     }
-    if bag.is_empty() {
-        return "Gather fallen wood · J then T for guidance".into();
+    if !station(Workbench) {
+        if bag.get(Item::Wood) == 0 {
+            return "Gather 4 wood from fallen branches for a Workbench".into();
+        }
+        return build(Workbench);
     }
     match missing(Recipe::Pick.inputs()) {
         None => field
             .locked_ingredient(Recipe::Pick.inputs(), 1)
-            .map_or_else(|| "V    Craft a stone pick".into(), Field::unlock_hint),
-        Some((Item::Fiber, _)) => "Tall grass yields fiber".into(),
-        Some((item, n)) => format!("Gather {n} more {} for a pick", item.name().to_lowercase()),
+            .map_or_else(
+                || "Right-click Workbench → Stone pick".into(),
+                Field::unlock_hint,
+            ),
+        Some((Item::Fiber, _)) => "Gather fiber from tall grass for a stone pick".into(),
+        Some((item, n)) => format!(
+            "Gather {n} more {} for a stone pick",
+            item.name().to_lowercase()
+        ),
     }
 }
 
@@ -680,8 +670,9 @@ mod objective_tests {
         place(&mut field, Workbench, -3);
         let hearth = place(&mut field, Hearth, -2);
         let crusher = place(&mut field, Crusher, 1);
-        assert!(objective(&field).contains("Build a boiler"));
+        assert_eq!(objective(&field), "Gather 8 more stone for the boiler.");
         let boiler = place(&mut field, Boiler, 0);
+        field.works.factory.inventory.add(Item::Pipe, 2);
         let connect = objective(&field);
         assert!(connect.contains("X at the boiler") && connect.contains("E at the crusher"));
 
@@ -693,17 +684,33 @@ mod objective_tests {
             .insert(Study::BasicMechanics);
         let hammer = place(&mut field, ForgeHammer, -1);
         let f = &mut field.works.factory;
-        f.inventory.add(Item::Pipe, 2);
         f.connect(boiler, hammer, Steam).unwrap();
         assert_eq!(objective(&field), connect);
         field.works.factory.connect(boiler, crusher, Steam).unwrap();
-        assert!(objective(&field).contains("Crush one copper ore"));
+        assert!(objective(&field).contains("Mine one fresh copper ore"));
+        field.works.factory.inventory.add(Item::RawCopper, 1);
+        assert!(objective(&field).contains("Crush copper · Add one copper ore"));
+        field
+            .works
+            .factory
+            .insert(crusher, Item::RawCopper, 1)
+            .unwrap();
+        field.works.factory.set_paused(crusher, true).unwrap();
+        assert!(objective(&field).contains("Steam crusher · P"));
+        field.works.factory.set_paused(crusher, false).unwrap();
+        assert!(
+            objective(&field).contains("Water pail"),
+            "{}",
+            objective(&field)
+        );
+        field.works.factory.set_paused(boiler, true).unwrap();
+        assert!(objective(&field).contains("Resume the boiler"));
+        field.works.factory.set_paused(boiler, false).unwrap();
 
         let f = &mut field.works.factory;
         for (id, item) in [
             (boiler, Item::Water),
             (boiler, Item::Coal),
-            (crusher, Item::RawCopper),
             (hearth, Item::Coal),
         ] {
             f.inventory.add(item, 1);
@@ -714,7 +721,11 @@ mod objective_tests {
         }
         f.collect(crusher).unwrap();
         f.disconnect(boiler, crusher, Steam).unwrap();
-        assert!(objective(&field).contains("both ingots"));
+        assert!(
+            objective(&field).contains("Smelt crushed copper"),
+            "{}",
+            objective(&field)
+        );
         let f = &mut field.works.factory;
         f.insert(hearth, Item::CrushedCopper, 2).unwrap();
         for _ in 0..2 * Recipe::SmeltCrushed.seconds() * HZ {
@@ -727,29 +738,56 @@ mod objective_tests {
     }
 
     #[test]
-    fn electrical_theory_points_to_production_until_the_first_electric_plate() {
-        use solfall_sim::Study::*;
-
+    fn the_opening_hud_points_to_the_exact_tool_card_after_four_wood() {
         let mut field = Field::default();
-        let progress = &mut field.works.factory.progress;
-        progress.copper_trial = true;
-        progress
-            .studies
-            .extend([BasicMechanics, PrimitiveMetallurgy, Metalworking]);
-        assert!(objective(&field).contains("Research"));
-        field
-            .works
-            .factory
-            .progress
-            .studies
-            .insert(ElectricalTheory);
-        assert_eq!(objective(&field), "Forge steel in a firebrick furnace");
-        field.works.factory.progress.steel = 1;
-        assert_eq!(objective(&field), "Draw wire in a steam wiremill");
-        field.works.factory.progress.wire = 2;
-        assert_eq!(objective(&field), "Press steel in a powered LV bender");
+        assert!(objective(&field).contains("4 wood from fallen branches"));
+        let f = &mut field.works.factory;
+        f.inventory.add(Item::Wood, 4);
+        assert!(objective(&field).contains("B then 1"));
+        let f = &mut field.works.factory;
+        f.place(StationKind::Workbench, Tile::default()).unwrap();
+        for &(item, n) in Recipe::Pick.inputs() {
+            f.inventory.add(item, n);
+        }
+        assert_eq!(objective(&field), "Right-click Workbench → Stone pick");
+        field.works.factory.craft(Recipe::Pick, 1).unwrap();
+        assert!(objective(&field).contains("stone for a hearth"));
+    }
+
+    #[test]
+    fn research_and_electricity_use_the_actual_next_machine_and_recipe() {
+        use solfall_sim::Study::*;
+        let mut field = Field::default();
+        let f = &mut field.works.factory;
+        f.inventory.add(Item::Wood, 4);
+        f.place(StationKind::Workbench, Tile::default()).unwrap();
+        f.progress.copper_trial = true;
+        f.inventory.add(Item::Bronze, 2);
+        assert_eq!(objective(&field), "Workbench → Plank for Research bench");
+        let f = &mut field.works.factory;
+        f.inventory.add(Item::Plank, 4);
+        f.inventory.add(Item::Paper, 1);
+        f.inventory.add(Item::Charcoal, 1);
+        f.place(StationKind::ResearchBench, Tile::new(2, 0, 0))
+            .unwrap();
+        assert!(objective(&field).contains("Mechanical samples"));
+        let p = &mut field.works.factory.progress;
+        p.studies.extend([
+            BasicMechanics,
+            PrimitiveMetallurgy,
+            Metalworking,
+            ElectricalTheory,
+        ]);
+        p.steel = 100;
+        p.wire = 100;
+        // Historical production does not pay for today's turbine.
+        assert!(objective(&field).contains("Firebrick furnace"));
         field.works.factory.progress.electric_plates = 1;
-        assert!(objective(&field).contains("Research"));
+        if field.works.factory.is_demo() {
+            assert!(objective(&field).contains("First plate complete"));
+        } else {
+            assert!(objective(&field).contains("Mechanical samples"));
+        }
     }
 
     #[test]
@@ -760,13 +798,13 @@ mod objective_tests {
         f.inventory.add(Item::Stone, 1);
         assert_eq!(objective(&field), "Gather 7 more stone for a hearth");
         field.works.factory.inventory.add(Item::Stone, 7);
-        assert_eq!(objective(&field), "B    Build a hearth");
+        assert_eq!(objective(&field), "B then 2 · Build a hearth · E to place");
 
         let f = &mut field.works.factory;
         let id = f.place(StationKind::Hearth, Tile::default()).unwrap();
         assert_eq!(objective(&field), "Gather wood or coal for the hearth");
         field.works.factory.inventory.add(Item::Wood, 1);
-        assert!(objective(&field).contains("hearth to load"));
+        assert!(objective(&field).contains("Hearth → Smelt copper ore"));
         let f = &mut field.works.factory;
         f.auto_feed(id).unwrap();
         f.tick();
@@ -788,7 +826,7 @@ mod objective_tests {
         let f = &mut field.works.factory;
         f.collect(id).unwrap();
         f.inventory.add(Item::RawCopper, 1);
-        assert!(objective(&field).contains("hearth to load"));
+        assert!(objective(&field).contains("Hearth → Smelt copper ore"));
     }
 
     #[test]
@@ -811,7 +849,7 @@ mod objective_tests {
         }
         assert!(objective(&field).contains("Shift-click its output"));
         field.works.factory.progress.copper_trial = true;
-        assert!(objective(&field).contains("research bench"));
+        assert!(objective(&field).contains("Rebuild the workbench"));
     }
 
     #[test]
@@ -821,14 +859,20 @@ mod objective_tests {
         bag.add(Item::Copper, 1);
         bag.add(Item::Tin, 1);
         bag.add(Item::Wood, 3);
-        assert_eq!(objective(&field), "Smelt 2 more copper for bronze");
+        assert_eq!(
+            objective(&field),
+            "Hearth → Smelt copper ore · 2 more for bronze"
+        );
         field.works.factory.inventory.add(Item::Copper, 2);
         assert_eq!(objective(&field), "Gather 1 more wood for a workbench");
         field.works.factory.inventory.add(Item::Wood, 1);
-        assert_eq!(objective(&field), "B    Build a workbench");
+        assert_eq!(
+            objective(&field),
+            "B then 1 · Build a workbench · E to place"
+        );
         let f = &mut field.works.factory;
         f.place(StationKind::Workbench, Tile::default()).unwrap();
-        assert_eq!(objective(&field), "Blend bronze at the workbench");
+        assert_eq!(objective(&field), "Right-click Workbench → Bronze blend");
         field.works.factory.craft(Recipe::BronzeBlend, 1).unwrap();
         assert_eq!(objective(&field), "Gather 8 more stone for a hearth");
     }

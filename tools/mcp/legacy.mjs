@@ -23,7 +23,8 @@ await run(async function legacy(game) {
   await game.step(2);
   const equipped=await press('E');
   assert.equal(equipped.field.pack.held,'Stone pick');
-  assert.equal(equipped.field.wear,128);
+  assert.equal(equipped.field.wear, 256);
+  assert.equal(equipped.field.hud.slots[0].uses, 128);
   assert.deepEqual(loaded.feet, [0, 0, 0]);
   assert.deepEqual(field.workshop.stations.map(m => [m.kind, m.pose]), [
     ['Workbench', [[-4, 0, 0], 0]], ['Hearth', [[-4, 0, 2], 0]],
@@ -58,21 +59,29 @@ await run(async function legacy(game) {
   await game.capture();
 
   // Sprint up the aisle before turning west to clear the saved workbench.
-  await press('R');
-  const sprint = await game.step(75, ['Shift', 'W']);
-  assert.ok(Math.abs(sprint.feet[2] + 10) < 0.01, 'Expected 10 m in 1.25 simulated seconds');
-  await game.step(60, ['Shift', 'A']);
-  const seam = await aim(-8, 0.68, -14);
-  assert.equal(seam.field.target, 0);
+  async function visitCopper() {
+    await press('R');
+    const sprint = await game.step(75, ['Shift', 'W']);
+    assert.ok(Math.abs(sprint.feet[2] + 10) < 0.01, 'Expected 10 m in 1.25 simulated seconds');
+    await game.step(60, ['Shift', 'A']);
+    const seam = await aim(-8, 0.68, -14);
+    assert.equal(seam.field.target, 0);
+  }
+  await visitCopper();
   await game.capture();
 
-  const spent = await take('Copper ore', 64);
+  assert.equal((await take('Copper ore', 64)).field.wear, 320);
+  const spent = await take('Copper ore', 128);
   assert.equal(spent.field.items['Stone pick'], undefined);
   assert.equal(spent.field.wear, 0);
+  await press('R');
+  await face(game, field.workshop.stations.find(m => m.kind === 'Workbench').id);
   await press('V');
+  await press('W');
   await take('Stone pick', 1, '1');
   await press('Escape');
-  const fresh = await take('Copper ore', 128);
+  await visitCopper();
+  const fresh = await take('Copper ore', 192);
   assert.equal(fresh.field.wear, 64);
   await game.capture();
   await checkpoint(game, 'migrated');
