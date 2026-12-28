@@ -34,6 +34,7 @@ use bevy::{
 };
 use graphics::{Graphics, render::setup};
 use motion::{EYE_HEIGHT, Motion};
+use solfall::preferences::Movement;
 use yard::{SPAWN, Walls};
 const VERSION: &str = "0.0.2a";
 const FONT_REGULAR: &[u8] = include_bytes!("../assets/fonts/Lato-Regular.ttf");
@@ -44,6 +45,8 @@ const STEP: f32 = 1. / 60.;
 pub struct Session {
     pub title: bool,
     pub save_menu: bool,
+    pub controls_menu: bool,
+    pub movement: Movement,
     pub paused: bool,
     pub pause_on_focus_loss: bool,
     pub background: bool,
@@ -68,6 +71,8 @@ impl Default for Session {
         Self {
             title: false,
             save_menu: false,
+            controls_menu: false,
+            movement: Movement::default(),
             paused: false,
             pause_on_focus_loss: solfall::preferences::Settings::default().pause_on_focus_loss,
             background: false,
@@ -203,6 +208,7 @@ fn controls(
     time: Res<Time<Real>>,
 ) {
     use KeyCode::*;
+    use solfall::preferences::Action::{Backward, Forward, Jump, Left, Right, Sprint};
     let p = &mut *player;
     let s = &mut *session;
     let dt = time.delta_secs();
@@ -231,18 +237,24 @@ fn controls(
         s.samples = default();
         p.held_on_close.clear();
     }
+    // Each dialog owns its keys and pointer, including Escape and F6.
+    // Still clear stale input above when the window loses focus.
+    if s.title || s.save_menu || s.controls_menu {
+        return;
+    }
     if s.paused
-        && !s.title
         && !unfocused
         && input.saves.is_some()
         && input.graphics.as_ref().is_none_or(|g| !g.open)
-        && input.keys.just_pressed(F6)
     {
-        s.save_menu = true;
-    }
-    // Both menus own Escape and the pointer. Still clear stale input on focus changes.
-    if s.title || s.save_menu {
-        return;
+        if input.keys.just_pressed(F2) {
+            s.controls_menu = true;
+            return;
+        }
+        if input.keys.just_pressed(F6) {
+            s.save_menu = true;
+            return;
+        }
     }
     let keys = &input.keys;
     let can_open = !unfocused
@@ -381,8 +393,10 @@ fn controls(
         p.held_on_close.clear();
         if !menu {
             p.held_on_close.extend(
-                [KeyW, KeyS, KeyA, KeyD, Space, ShiftLeft, F5]
-                    .into_iter()
+                Movement::ACTIONS
+                    .iter()
+                    .map(|&action| s.movement.key(action))
+                    .chain([F5])
                     .filter(|&key| keys.pressed(key)),
             );
         }
@@ -404,12 +418,15 @@ fn controls(
             p.turn(input.mouse.delta, dt, s);
         }
     }
-    let active = |key| !menu && keys.pressed(key) && !p.held_on_close.contains(&key);
+    let active = |action| {
+        let key = s.movement.key(action);
+        !menu && keys.pressed(key) && !p.held_on_close.contains(&key)
+    };
     let down = |k| f32::from(active(k) as u8);
     let dir = Quat::from_rotation_y(p.yaw)
-        * Vec3::new(down(KeyD) - down(KeyA), 0., down(KeyS) - down(KeyW));
-    let sprint = active(ShiftLeft);
-    let jump = active(Space) && keys.just_pressed(Space);
+        * Vec3::new(down(Right) - down(Left), 0., down(Backward) - down(Forward));
+    let sprint = active(Sprint);
+    let jump = active(Jump) && keys.just_pressed(s.movement.key(Jump));
     if let Some(region) = input.valley.as_deref() {
         input.nearby.clear();
         region.blocks(p.motion.feet, 2., &mut input.nearby);

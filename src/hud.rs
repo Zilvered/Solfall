@@ -10,6 +10,7 @@ use bevy::{
         render_resource::{Extent3d, TextureDimension, TextureFormat},
     },
 };
+use solfall::preferences::{Action as Binding, Movement, key_label};
 
 pub(crate) const fn rgb(hex: u32) -> Color {
     Color::srgb_u8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
@@ -32,6 +33,9 @@ pub enum Layer {
 pub enum Readout {
     Fov,
     Sensitivity,
+    Directions,
+    Sprint,
+    Jump,
     Footsteps,
     Tutorial,
     FocusPause,
@@ -43,6 +47,7 @@ pub enum Action {
     Play,
     Restart,
     Quit,
+    Controls,
     Tutorial,
     FocusPause,
     Fov(f32),
@@ -327,7 +332,19 @@ fn menu(
                     .with_child(f.label(title, 21., true, rgb(0xe4ecea)));
             });
     }
-    crate::graphics::menu::shortcut(panel, f);
+    crate::graphics::menu::shortcut(panel, f, can_save);
+    if can_save {
+        panel
+            .spawn(Action::Controls.button(at(302., 330., 244., 52.)))
+            .with_children(|button| {
+                button
+                    .spawn(at(20., 0., 160., 52.))
+                    .with_child(f.label("Controls", 21., true, IVORY));
+                button
+                    .spawn(centered(192., 0., 34., 52.))
+                    .with_child(f.label("F2", 18., true, PALE));
+            });
+    }
     for (name, width, y) in [("CAMERA", 77., 408.), ("CONTROLS", 98., 561.)] {
         f.heading(
             panel,
@@ -396,13 +413,13 @@ fn menu(
     panel
         .spawn(centered(461., 686., 85., 40.))
         .with_child((Readout::Footsteps, f.label("", 21., true, GOLD)));
-    for (x, y, width, key, action) in [
-        (38., 594., 69., "WASD", "Move"),
-        (207., 594., 57., "Shift", "Sprint"),
-        (377., 594., 65., "Space", "Jump"),
-        (38., 642., 36., "R", "Reset"),
-        (207., 642., 43., "Esc", "Pause"),
-        (377., 642., 38., "F3", "Stats"),
+    for (x, y, width, key, action, binding) in [
+        (38., 594., 78., "", "Move", Some(Readout::Directions)),
+        (207., 594., 65., "", "Sprint", Some(Readout::Sprint)),
+        (377., 594., 65., "", "Jump", Some(Readout::Jump)),
+        (38., 642., 36., "R", "Reset", None),
+        (207., 642., 43., "Esc", "Pause", None),
+        (377., 642., 38., "F3", "Stats", None),
     ] {
         let keycap = Node {
             border: UiRect::all(Px(2.)),
@@ -414,7 +431,12 @@ fn menu(
                 BorderColor(rgb(0x647578)),
                 BorderRadius::all(Px(5.)),
             ))
-            .with_child(f.label(key, 16.5, true, IVORY));
+            .with_children(|cap| {
+                let mut text = cap.spawn(f.label(key, 16.5, true, IVORY));
+                if let Some(field) = binding {
+                    text.insert(field);
+                }
+            });
         panel
             .spawn(at(x + width + 10., y, 165., 32.))
             .with_child(f.label(action, 18.5, false, rgb(0xd1dddd)));
@@ -600,6 +622,7 @@ pub fn load_pause_settings(panel: Res<crate::graphics::Panel>, mut session: ResM
         && let Ok(settings) = solfall::preferences::video::pause_settings(path)
     {
         session.footsteps = settings.footstep_volume;
+        session.movement = Movement::from_settings(&settings);
         session.tutorial = settings.tutorial;
         session.pause_on_focus_loss = settings.pause_on_focus_loss;
     }
@@ -617,7 +640,7 @@ pub fn buttons(
     mut fill: Query<&mut Node, With<FootstepFill>>,
     mut dirty: Local<bool>,
 ) {
-    if session.title || session.save_menu {
+    if session.title || session.save_menu || session.controls_menu {
         return;
     }
     if session.paused
@@ -658,6 +681,7 @@ pub fn buttons(
                 session.reset = true;
                 session.paused = false;
             }
+            Action::Controls => session.controls_menu = true,
             Action::Quit if saves.is_some() => session.save_menu = true,
             Action::Quit => {
                 exit.write(AppExit::Success);
@@ -693,7 +717,30 @@ pub fn buttons(
 #[derive(Default)]
 pub struct HudCache {
     controls: Option<(f32, f32, f32, bool, bool)>,
+    movement: Movement,
     next_sample: Option<f64>,
+}
+
+fn short_key(key: KeyCode) -> &'static str {
+    use KeyCode::*;
+    match key {
+        ArrowUp => "↑",
+        ArrowLeft => "←",
+        ArrowDown => "↓",
+        ArrowRight => "→",
+        ShiftRight => "R Shift",
+        _ => key_label(key),
+    }
+}
+
+fn directions(movement: &Movement) -> String {
+    use Binding::{Backward, Forward, Left, Right};
+    let labels = [Forward, Left, Backward, Right].map(|action| short_key(movement.key(action)));
+    if labels.iter().all(|label| label.chars().count() == 1) {
+        labels.concat()
+    } else {
+        "Custom".into()
+    }
 }
 
 // Bevy caches an atlas for each scaled font size. Limit resizes to eight scales.
@@ -730,6 +777,7 @@ pub fn refresh(
             Layer::Menu => {
                 !session.title
                     && !session.save_menu
+                    && !session.controls_menu
                     && session.paused
                     && panel.as_ref().is_none_or(|p| !p.open)
             }
@@ -753,15 +801,20 @@ pub fn refresh(
         session.tutorial,
         session.pause_on_focus_loss,
     );
-    let changed = session.paused && cache.controls != Some(controls);
+    let changed =
+        session.paused && (cache.controls != Some(controls) || cache.movement != session.movement);
     if !sample && !changed {
         return;
     }
     if changed {
         cache.controls = Some(controls);
+        cache.movement = session.movement;
     }
     for (field, mut text) in &mut readouts {
         let value = match field {
+            Readout::Directions if changed => directions(&session.movement),
+            Readout::Sprint if changed => short_key(session.movement.key(Binding::Sprint)).into(),
+            Readout::Jump if changed => short_key(session.movement.key(Binding::Jump)).into(),
             Readout::FocusPause if changed => if session.pause_on_focus_loss {
                 "On"
             } else {

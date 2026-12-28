@@ -1,6 +1,6 @@
-//! Graphics choices share the versioned player settings slot, never a world save.
-use super::Settings;
-use crate::storage::{self, Loaded, Slot};
+//! Graphics and controls share the player settings slot, separate from world saves.
+use super::{Movement, Settings};
+use crate::storage::{self, Loaded, SaveGuard, Slot};
 use serde::{Deserialize, Serialize};
 use std::{io, path::Path};
 
@@ -165,7 +165,23 @@ pub fn save_footsteps(root: &Path, value: f32) -> io::Result<()> {
     update(root, |s| s.footstep_volume = value)
 }
 
+pub fn save_movement(root: &Path, movement: Movement) -> io::Result<()> {
+    let guard = SaveGuard::Unchanged(Slot::Settings.info(root)?);
+    update_guarded(root, guard, |s| movement.apply_to(s))
+}
+
 fn update(root: &Path, edit: impl FnOnce(&mut Settings)) -> io::Result<()> {
+    update_guarded(root, SaveGuard::Any, |s| {
+        edit(s);
+        Ok(())
+    })
+}
+
+fn update_guarded(
+    root: &Path,
+    guard: SaveGuard,
+    edit: impl FnOnce(&mut Settings) -> io::Result<()>,
+) -> io::Result<()> {
     let mut current = match settings(root) {
         Ok(Loaded { value, backup: 0 }) => value,
         Ok(_) => {
@@ -177,12 +193,13 @@ fn update(root: &Path, edit: impl FnOnce(&mut Settings)) -> io::Result<()> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Settings::default(),
         Err(e) => return Err(e),
     };
-    edit(&mut current);
-    storage::save(
+    edit(&mut current)?;
+    storage::save_guarded(
         root,
         Slot::Settings,
         Settings::VERSION,
         &current.encode()?,
+        guard,
         Settings::decode,
     )
 }
@@ -190,7 +207,7 @@ fn update(root: &Path, edit: impl FnOnce(&mut Settings)) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::preferences::Action;
+    use crate::preferences::{Action, BindError};
     use bevy::prelude::KeyCode;
     use std::{fs, path::PathBuf};
 
@@ -334,6 +351,133 @@ mod tests {
             io::ErrorKind::InvalidData
         );
         assert_eq!(fs::read(primary).unwrap(), b"damaged");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn movement_edits_preserve_the_latest_graphics_audio_and_pause_choices() {
+        let root = temp_dir();
+        let mut movement = Movement::default();
+        save_movement(&root, movement).unwrap();
+        movement.arrows().unwrap();
+        movement.rebind(Action::Jump, KeyCode::KeyN).unwrap();
+        movement
+            .rebind(Action::Sprint, KeyCode::ShiftRight)
+            .unwrap();
+        save(&root, Video::preset(Preset::Potato)).unwrap();
+        save_footsteps(&root, 0.31).unwrap();
+        save_focus_pause(&root, false).unwrap();
+        let mut expected = pause_settings(&root).unwrap();
+        for action in Movement::ACTIONS {
+            expected.rebind(action, movement.key(action)).unwrap();
+        }
+        save_movement(&root, movement).unwrap();
+        assert_eq!(pause_settings(&root).unwrap(), expected);
+        save_tutorial(&root, false).unwrap();
+        assert_eq!(
+            Movement::from_settings(&pause_settings(&root).unwrap()),
+            movement
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn movement_uses_safe_defaults_for_legacy_world_keys_and_keeps_other_bindings() {
+        let root = temp_dir();
+        let old = br#"{"low_graphics":true,"master_volume":0.25,"bindings":{"Eat":"C","Jump":"U","Interact":"L","Debug":"F4","Smoothing":"F3"}}"#;
+        storage::save(&root, Slot::Settings, 1, old, Settings::decode).unwrap();
+        let mut expected = Settings::decode(old).unwrap();
+        let mut movement = Movement::from_settings(&expected);
+        assert_eq!(movement.key(Action::Jump), KeyCode::Space);
+        assert_eq!(
+            movement.rebind(Action::Jump, KeyCode::KeyL),
+            Err(BindError::InUse(Action::Interact))
+        );
+        assert_eq!(pause_settings(&root).unwrap(), expected);
+        expected.rebind(Action::Jump, KeyCode::Space).unwrap();
+        save_movement(&root, movement).unwrap();
+        assert_eq!(pause_settings(&root).unwrap(), expected);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn mixed_legacy_keys_keep_valid_movement_and_read_only_shortcuts() {
+        let root = temp_dir();
+        let old = br#"{"bindings":{"Forward":"Up","Interact":"W","Jump":"U","Sprint":"Ctrl","Build":"Space"}}"#;
+        storage::save(&root, Slot::Settings, 1, old, Settings::decode).unwrap();
+        let original = pause_settings(&root).unwrap();
+        let mut movement = Movement::from_settings(&original);
+        assert_eq!(movement.key(Action::Forward), KeyCode::ArrowUp);
+        assert_eq!(movement.key(Action::Sprint), KeyCode::ShiftLeft);
+        assert_eq!(movement.key(Action::Jump), KeyCode::ArrowLeft);
+        assert_eq!(pause_settings(&root).unwrap(), original);
+        movement
+            .rebind(Action::Sprint, KeyCode::ShiftRight)
+            .unwrap();
+        save_movement(&root, movement).unwrap();
+        let saved = pause_settings(&root).unwrap();
+        assert_eq!(saved.key(Action::Interact), KeyCode::KeyW);
+        assert_eq!(saved.key(Action::Build), KeyCode::Space);
+        assert_eq!(Movement::from_settings(&saved), movement);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn exhausted_legacy_keys_use_session_defaults_without_overwriting_the_profile() {
+        let root = temp_dir();
+        let old = br#"{"bindings":{"Jump":"Ctrl","Interact":"Space","Inventory":"Right Shift",
+            "Build":"Up","Remove":"Down","Rotate":"Left","Link":"Right","Journal":"L",
+            "GatherGroup":"N","Scanner":"O","Recover":"Y","Debug":"Z"}}"#;
+        storage::save(&root, Slot::Settings, 1, old, Settings::decode).unwrap();
+        let original = pause_settings(&root).unwrap();
+        let mut movement = Movement::from_settings(&original);
+        assert_eq!(movement, Movement::default());
+        movement.arrows().unwrap();
+        assert_eq!(
+            save_movement(&root, movement).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        assert_eq!(pause_settings(&root).unwrap(), original);
+        assert!(!root.join("settings.bak1").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn stale_controls_cannot_overwrite_a_legacy_assignment_or_a_damaged_profile() {
+        let root = temp_dir();
+        let primary = root.join("settings.sav");
+        let old = br#"{"bindings":{"Forward":"Up","Interact":"W"}}"#;
+        storage::save(&root, Slot::Settings, 1, old, Settings::decode).unwrap();
+        let original = fs::read(&primary).unwrap();
+        let defaults = Movement::default();
+        let mut loaded = Movement::from_settings(&pause_settings(&root).unwrap());
+        let before = loaded;
+        assert_eq!(loaded.wasd(), Err(BindError::InUse(Action::Interact)));
+        assert_eq!(loaded.reset(), Err(BindError::InUse(Action::Interact)));
+        assert_eq!(loaded, before);
+        assert_eq!(
+            save_movement(&root, defaults).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        assert_eq!(fs::read(&primary).unwrap(), original);
+        let backup = root.join("settings.bak1");
+        assert!(!backup.exists());
+        let duplicate = br#"{"bindings":{"Jump":"W"}}"#;
+        storage::save(&root, Slot::Settings, 1, duplicate, |_| Ok(())).unwrap();
+        let damaged = fs::read(&primary).unwrap();
+        for has_backup in [true, false] {
+            if !has_backup {
+                fs::remove_file(&backup).unwrap();
+            }
+            assert_eq!(
+                save_movement(&root, defaults).unwrap_err().kind(),
+                io::ErrorKind::InvalidData
+            );
+            assert_eq!(fs::read(&primary).unwrap(), damaged);
+            if has_backup {
+                assert_eq!(fs::read(&backup).unwrap(), original);
+            }
+        }
         fs::remove_dir_all(root).unwrap();
     }
 

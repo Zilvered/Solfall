@@ -34,7 +34,9 @@ cargo run --locked --profile prototype
 
 From the title screen, click an option or use **↑ / ↓** and **Enter**. **Esc** goes back. **New shift** offers three valley layouts. **Load shift** lists the manual slots and autosave, including any available backups. **Graphics** opens [advanced graphics](#advanced-graphics). The valley waits while you choose.
 
-Use WASD to walk, Shift to sprint, Space to jump and the mouse to look around. R returns to the starting point with your equipment and Escape opens the pause menu. Press F3 for diagnostics, F4 to switch between smooth and raw mouse input, or hold F5 for a constant-speed turn independent of the mouse.
+By default, use WASD to walk, Shift to sprint, Space to jump and the mouse to look around. R returns to the starting point with your equipment and Escape opens the pause menu. Press F3 for diagnostics, F4 to switch between smooth and raw mouse input, or hold F5 for a constant-speed turn independent of the mouse.
+
+In the valley, press **Esc** and choose **Controls** or press **F2** while paused. Choose **Direction keys** for WASD, arrows or a custom layout. Select **Jump** or **Sprint** to change those keys individually. Press the new key or Esc to cancel. **Apply and back** saves the changes for all valleys on this PC. To start over, choose **Direction keys → Reset all six**, then apply. Inventory shortcuts and menu navigation keep their usual keys.
 
 **Pause on Alt-Tab** in the Escape menu starts on. Turn it off to keep the factory running while you use another window. The game releases the mouse and ignores held input in the background. Manual pause stays in effect either way. This setting is saved across worlds.
 
@@ -188,7 +190,7 @@ For the live opening check, run `node tools/mcp/gather.mjs 0` with the [developm
 
 ### Advanced graphics
 
-Pause with Esc and choose **Advanced graphics** or press G while paused. Click the arrows or use Up and Down to select a row and Left and Right to adjust it. R resets the selected row. Backspace restores the High preset. Press Enter to preview, then Enter again within 15 seconds to keep the changes. Escape, loss of focus or a timeout restores the previous view. Escape in the editor discards edits and returns to the menu you opened it from.
+In the valley, pause with Esc and choose **Graphics** or press G while paused. Click the arrows or use Up and Down to select a row and Left and Right to adjust it. R resets the selected row. Backspace restores the High preset. Press Enter to preview, then Enter again within 15 seconds to keep the changes. Escape, loss of focus or a timeout restores the previous view. Escape in the editor discards edits and returns to the menu you opened it from.
 
 Start with Potato, Low, Medium, High or Ultra. Changing one value creates a Custom profile. The default High uses HDR tone mapping, MSAA 4× and two 2048 px sun shadow maps. You can adjust anti-aliasing, tone mapping, VSync, dynamic shadows, map size, shadow distance, cascades and filtering individually. The memory estimate covers the sun shadow maps alone. Turning off dynamic shadows keeps the other sun settings for later. Valley detail, grass distance and ground shading under resources are separate. Distances use the centers of 100 m sections. Changing detail leaves harvestable resources in place.
 

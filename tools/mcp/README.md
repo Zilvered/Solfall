@@ -16,6 +16,8 @@ node tools/bevy-mcp.mjs
 
 Run `node tools/mcp/start-shift.mjs --720` for the title screen. Use `--small` for 800 × 500. The replay uses three temporary profiles to check a fresh start, graphics, world input blocking, two saves, Continue, occupied slots and recovery from a truncated primary. It copies only its own test data between runs. Ordinary MCP launches skip the title and start directly in the requested world.
 
+Run `node tools/mcp/movement-keys.mjs --small` and repeat with `--720`. Check reserved keys and duplicate bindings, cancel an edit, save an arrow layout and test movement after a world reload and a restart. Confirm that inventory navigation leaves the player in place and restore the defaults.
+
 Run `node tools/mcp/pause-save.mjs --small` and repeat with `--720`. Use the pause menu in a temporary valley to save, decline both warnings, replace a manual save, load it and detect a file added from outside the menu. The script checks held input, rapid clicks and focus changes while the factory is stopped. The exit decisions are exercised separately by the Rust tests. For a manual check, choose **Save and quit** on a spare slot, relaunch and check **Continue** restores the workshop.
 
 ### Faster edit and test cycle on Windows

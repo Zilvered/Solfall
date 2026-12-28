@@ -1,5 +1,6 @@
 //! An ordinary launch waits for an explicit choice. Test tools, tours and
 //! commands that select a world keep their direct path into the valley.
+mod controls;
 mod pause;
 mod view;
 
@@ -88,11 +89,13 @@ pub(super) fn install(app: &mut App, title: bool) {
         .add_systems(PostStartup, view::setup)
         .add_systems(
             Update,
-            pause::navigate
+            (
+                pause::navigate.run_if(|s: Res<Session>| s.save_menu),
+                controls::navigate.run_if(|s: Res<Session>| s.controls_menu),
+            )
                 .in_set(Input)
                 .after(graphics::interact)
-                .before(crate::camera)
-                .run_if(|s: Res<Session>| s.save_menu),
+                .before(crate::camera),
         )
         .add_systems(Update, view::paint.after(Input));
     if !title {
