@@ -41,6 +41,7 @@ pub(super) struct Pack {
     destination: Option<usize>,
     recipe_start: Option<usize>,
     hover: Option<Action>,
+    parked: Option<(Action, Vec2)>,
     book: bool,
     starred: bool,
     history: Vec<Item>,
@@ -469,20 +470,11 @@ impl Pack {
             return None;
         }
         let len = self.pages() * PAGE_SIZE;
-        for (key, delta) in [
-            (ArrowLeft, -1),
-            (ArrowRight, 1),
-            (ArrowUp, -10),
-            (ArrowDown, 10),
-            (BracketLeft, -(PAGE_SIZE as isize)),
-            (BracketRight, PAGE_SIZE as isize),
-        ] {
-            if keys.just_pressed(key) {
-                self.cursor = (self.cursor as isize + delta).rem_euclid(len as isize) as usize;
-                self.uses = false;
-                self.variant = 0;
-                return None;
-            }
+        if let Some(delta) = cursor_delta(keys) {
+            self.cursor = (self.cursor as isize + delta).rem_euclid(len as isize) as usize;
+            self.uses = false;
+            self.variant = 0;
+            return None;
         }
         if keys.just_pressed(Enter) {
             if self.book {
@@ -743,6 +735,20 @@ impl Pack {
     }
 }
 
+fn cursor_delta(keys: &ButtonInput<KeyCode>) -> Option<isize> {
+    use KeyCode::*;
+    [
+        (ArrowLeft, -1),
+        (ArrowRight, 1),
+        (ArrowUp, -10),
+        (ArrowDown, 10),
+        (BracketLeft, -(PAGE_SIZE as isize)),
+        (BracketRight, PAGE_SIZE as isize),
+    ]
+    .into_iter()
+    .find_map(|(key, delta)| keys.just_pressed(key).then_some(delta))
+}
+
 pub(super) fn input(
     (mut session, player): (ResMut<Session>, Option<Res<crate::Player>>),
     mut field: ResMut<Field>,
@@ -769,6 +775,7 @@ pub(super) fn input(
         events.clear();
     }
     if !active {
+        p.parked = None;
         if p.grab.is_some() || p.recipe_start.is_some() {
             f.revision += 1;
         }
@@ -781,6 +788,7 @@ pub(super) fn input(
     }
     // Never carry an opening input into crafting or machine commands.
     if (session.pack && !f.message_in_pack) || station != p.machine.as_ref().map(|m| m.id) {
+        p.parked = None;
         return;
     }
     if keys.get_just_pressed().next().is_some()
@@ -800,7 +808,7 @@ pub(super) fn input(
         return;
     }
     let page = p.cursor / PAGE_SIZE;
-    let hover = buttons.iter().find_map(|(&a, pos)| {
+    let pointer = buttons.iter().find_map(|(&a, pos)| {
         if p.recipe_start.is_some()
             && !matches!(
                 a,
@@ -809,10 +817,16 @@ pub(super) fn input(
         {
             return None;
         }
-        pos.mouse_over().then_some(match a {
-            Action::Slot(n) => Action::Slot(n + page * PAGE_SIZE),
-            _ => a,
-        })
+        pos.mouse_over().then_some((a, pos.normalized?))
+    });
+    // Use the physical cell and its local coordinates. Flipping pages changes
+    // the logical slot under a stationary pointer, but isn't mouse movement.
+    if pointer != p.parked {
+        p.parked = None;
+    }
+    let hover = pointer.map(|(a, _)| match a {
+        Action::Slot(n) => Action::Slot(n + page * PAGE_SIZE),
+        _ => a,
     });
     p.hover = hover;
     let shift = keys.any_pressed([ShiftLeft, ShiftRight]);
@@ -880,11 +894,28 @@ pub(super) fn input(
             return;
         }
     }
+    let machine = p.machine.is_some() && !p.storage();
+    let digit = number(&keys);
+    // A carried output has an explicit destination regardless of pointer position.
     if !p.typing
+        && p.output_held()
+        && let Some(n) = digit
+    {
+        p.stroke = None;
+        p.place(layout::BAR + n, u32::MAX, false);
+        return;
+    }
+    // Station numbers stay reserved even when the catalog covers the pack.
+    let station_key = machine && !shift && digit.is_some();
+    let bind_cursor = shift && p.parked.is_some() && digit.is_some();
+    let next_recipe = machine && !p.book && !shift && !ctrl && keys.just_pressed(KeyR);
+    let use_keyboard = next_recipe || station_key || bind_cursor;
+    if !p.typing
+        && !use_keyboard
         && let Some(slot) = hover.and_then(Action::position)
     {
         if p.accessible(slot) {
-            if let Some(to) = number(&keys)
+            if let Some(to) = digit
                 .map(|n| layout::BAR + n)
                 .or_else(|| (!ctrl && keys.just_pressed(KeyF)).then_some(layout::OFF))
             {
@@ -931,6 +962,9 @@ pub(super) fn input(
         }
         return;
     }
+    if !p.typing && cursor_delta(&keys).is_some() {
+        p.parked = pointer;
+    }
     if let Some(recipe) = p.keyboard(&keys).or_else(|| p.make.take()) {
         f.set_crafting(true);
         f.crafting.select(recipe);
@@ -958,6 +992,226 @@ mod tests {
         f.pack.layout.reconcile(bag);
         f.pack.layout.damage(2, 47);
         f
+    }
+
+    fn hovered_pack(kind: Option<solfall_sim::StationKind>) -> (App, Entity) {
+        hovered_field(field(), kind)
+    }
+
+    fn hovered_field(mut f: Field, kind: Option<solfall_sim::StationKind>) -> (App, Entity) {
+        let mut console = ConsoleView::default();
+        if let Some(kind) = kind {
+            let factory = &mut f.works.factory;
+            if kind == solfall_sim::StationKind::ResearchBench {
+                let bench = solfall_sim::StationKind::Workbench;
+                for &(item, count) in bench.cost() {
+                    factory.inventory.add(item, count);
+                }
+                factory
+                    .place(bench, solfall_sim::Tile::new(3, 0, 0))
+                    .unwrap();
+            }
+            factory.progress.studies.extend(kind.unlock());
+            for &(item, count) in kind.cost() {
+                factory.inventory.add(item, count);
+            }
+            let id = factory.place(kind, solfall_sim::Tile::default()).unwrap();
+            console.use_custom_station(supports);
+            console.open(factory, id).unwrap();
+            f.pack.machine = Snapshot::read(factory, id);
+        }
+        f.message_in_pack = kind.is_none();
+        let mut app = App::new();
+        app.insert_resource(f)
+            .insert_resource(console)
+            .insert_resource(Session {
+                pack: kind.is_none(),
+                ..default()
+            })
+            .add_event::<KeyboardInput>()
+            .add_systems(Update, input);
+        let slot = app
+            .world_mut()
+            .spawn((
+                Action::Slot(0),
+                RelativeCursorPosition {
+                    normalized_visible_node_rect: Rect::new(0., 0., 1., 1.),
+                    normalized: Some(Vec2::splat(0.5)),
+                },
+            ))
+            .id();
+        (app, slot)
+    }
+
+    fn press<'a>(app: &'a mut App, chord: &[KeyCode]) -> &'a Pack {
+        app.insert_resource(keys(chord));
+        app.update();
+        &app.world().resource::<Field>().pack
+    }
+
+    #[test]
+    fn parked_pointer_does_not_swap_stacks_or_open_the_catalog_on_station_keys() {
+        let (mut app, slot) = hovered_pack(Some(solfall_sim::StationKind::Wiremill));
+        let before = app.world().resource::<Field>().pack.layout.clone();
+        for (key, tab) in [
+            (Digit1, None),
+            (Digit2, Some(StationTab::Inventory)),
+            (Digit3, Some(StationTab::Routes)),
+            (Digit4, Some(StationTab::Research)),
+            (Digit5, None),
+            (Digit6, None),
+            (Digit0, None),
+        ] {
+            let p = press(&mut app, &[key]);
+            assert_eq!(p.layout, before);
+            match &p.request {
+                Some(StationInput::Tab(actual)) => assert_eq!(Some(*actual), tab),
+                None => assert_eq!(tab, None),
+                _ => panic!("Unexpected station command"),
+            }
+        }
+        let p = press(&mut app, &[KeyR]);
+        assert!(!p.book);
+        assert!(matches!(
+            p.request,
+            Some(StationInput::Execute(_, "Recipe changed"))
+        ));
+        assert_eq!(p.layout, before);
+        assert_eq!(
+            press(&mut app, &[ShiftLeft, Digit2]).layout.shortcuts[1],
+            Some(Item::Wood)
+        );
+        // Even an empty hovered cell used to swap the hotbar stack back out.
+        app.world_mut().entity_mut(slot).insert(Action::Slot(9));
+        assert_eq!(
+            press(&mut app, &[Digit2]).layout.shortcuts[1],
+            Some(Item::Wood)
+        );
+    }
+
+    #[test]
+    fn station_five_only_opens_an_available_order_without_moving_the_stack() {
+        for demo in [false, true] {
+            let mut f = Field::new_shift(demo);
+            f.works.factory.inventory.add(Item::Wood, 9);
+            f.pack.layout.reconcile(&f.works.factory.inventory);
+            let before = f.pack.layout.clone();
+            let (mut app, _) = hovered_field(f, Some(solfall_sim::StationKind::ResearchBench));
+            let p = press(&mut app, &[Digit5]);
+            if demo {
+                assert!(p.request.is_none());
+            } else {
+                assert!(matches!(
+                    p.request,
+                    Some(StationInput::Tab(StationTab::Order))
+                ));
+            }
+            assert_eq!(p.layout, before);
+        }
+    }
+
+    #[test]
+    fn shift_number_follows_keyboard_navigation_until_motion_inside_the_same_cell() {
+        let (mut app, slot) = hovered_pack(Some(solfall_sim::StationKind::Hearth));
+        assert_eq!(press(&mut app, &[ArrowRight]).cursor, 1);
+        let p = press(&mut app, &[ShiftLeft, Digit3]);
+        assert_eq!(p.layout.shortcuts[2], Some(Item::Stone));
+        assert_eq!(p.layout.item(0), Some(Item::Wood));
+        app.world_mut()
+            .get_mut::<RelativeCursorPosition>(slot)
+            .unwrap()
+            .normalized = Some(Vec2::splat(0.6));
+        assert_eq!(
+            press(&mut app, &[ShiftRight, Digit4]).layout.shortcuts[3],
+            Some(Item::Wood)
+        );
+    }
+
+    #[test]
+    fn changing_pages_keeps_the_keyboard_slot_under_a_stationary_pointer() {
+        let (mut app, slot) = hovered_pack(None);
+        app.world_mut().entity_mut(slot).insert(Action::Slot(1));
+        let mut field = app.world_mut().resource_mut::<Field>();
+        assert!(field.pack.layout.move_slot(0, PAGE_SIZE));
+        assert!(field.pack.layout.move_slot(1, PAGE_SIZE + 1));
+        assert_eq!(press(&mut app, &[BracketRight]).cursor, PAGE_SIZE);
+        let p = press(&mut app, &[ShiftLeft, Digit2]);
+        assert_eq!(p.layout.shortcuts[1], Some(Item::Wood));
+        assert_eq!(p.layout.item(PAGE_SIZE + 1), Some(Item::Stone));
+    }
+
+    #[test]
+    fn hover_swaps_still_work_in_the_pack_and_storage() {
+        for kind in [None, Some(solfall_sim::StationKind::Crate)] {
+            let (mut app, _) = hovered_pack(kind);
+            assert_eq!(
+                press(&mut app, &[Digit2]).layout.shortcuts[1],
+                Some(Item::Wood)
+            );
+        }
+    }
+
+    #[test]
+    fn station_catalog_keeps_numbers_reserved_over_hotbar_slots() {
+        let (mut app, slot) = hovered_pack(Some(solfall_sim::StationKind::Hearth));
+        app.world_mut().entity_mut(slot).insert(Action::Shortcut(0));
+        let mut field = app.world_mut().resource_mut::<Field>();
+        assert!(field.pack.layout.assign(0, layout::BAR));
+        let before = field.pack.layout.clone();
+        assert!(press(&mut app, &[KeyB]).book);
+        let p = press(&mut app, &[Digit2]);
+        assert!(matches!(
+            p.request,
+            Some(StationInput::Tab(StationTab::Inventory))
+        ));
+        assert_eq!(p.layout, before);
+        let p = press(&mut app, &[Digit0]);
+        assert!(p.request.is_none());
+        assert_eq!(p.layout, before);
+    }
+
+    #[test]
+    fn carried_output_uses_the_number_even_over_its_own_tray() {
+        for chord in [&[Digit2][..], &[ShiftLeft, Digit2]] {
+            let (mut app, slot) = hovered_pack(Some(solfall_sim::StationKind::Hearth));
+            app.world_mut().entity_mut(slot).insert(Action::Output);
+            let mut field = app.world_mut().resource_mut::<Field>();
+            field.pack.machine.as_mut().unwrap().output_count = 1;
+            field.pack.pick_output(false, false);
+            let before = field.pack.layout.clone();
+            let p = press(&mut app, chord);
+            assert_eq!(p.destination, Some(layout::BAR + 1));
+            assert!(matches!(
+                p.request,
+                Some(StationInput::Execute(_, "Collected one"))
+            ));
+            assert_eq!(p.layout, before);
+        }
+    }
+
+    #[test]
+    fn dropdown_and_carried_output_keep_number_priority() {
+        let (mut app, _) = hovered_pack(Some(solfall_sim::StationKind::Hearth));
+        app.world_mut()
+            .resource_mut::<Field>()
+            .pack
+            .toggle_recipes();
+        let p = press(&mut app, &[Digit2]);
+        assert!(matches!(
+            p.request,
+            Some(StationInput::Execute(_, "Recipe changed"))
+        ));
+        assert_eq!(p.recipe_start, None);
+        let mut field = app.world_mut().resource_mut::<Field>();
+        field.pack.machine.as_mut().unwrap().output_count = 1;
+        field.pack.pick_output(false, false);
+        let p = press(&mut app, &[Digit2]);
+        assert_eq!(p.destination, Some(layout::BAR + 1));
+        assert!(matches!(
+            p.request,
+            Some(StationInput::Execute(_, "Collected one"))
+        ));
+        assert_eq!(p.layout.item(0), Some(Item::Wood));
     }
 
     #[test]

@@ -151,10 +151,14 @@ pub(super) fn describe(p: &Pack, action: Action, f: &Factory, tip: &mut Tip) {
                 "{} / {wear} uses left",
                 wear.saturating_sub(p.layout.wear(slot))
             )
-        } else if p.storage() {
-            "Shift-click to store   ·   Right-click to split".into()
-        } else if p.machine.is_some() {
-            "Shift-click to load".into()
+        } else if let Some(station) = p.machine.as_ref().and_then(|m| f.stations.get(&m.id)) {
+            match solfall_console::inventory::input_room(station, item) {
+                Err(why) => why,
+                Ok(_) if station.kind.storage() => {
+                    "Shift-click to store   ·   Right-click to split".into()
+                }
+                Ok(_) => "Shift-click to load   ·   Shift + number for hotbar".into(),
+            }
         } else {
             "Right-click to split   ·   1–0 for hotbar".into()
         };
@@ -249,4 +253,34 @@ fn tooltip_avoids_the_pointer_and_stays_on_screen_near_each_edge() {
         assert!(pos.cmpge(Vec2::ZERO).all() && (pos + SIZE).cmple(screen).all());
         assert!(!Rect::from_corners(pos, pos + SIZE).contains(corner));
     }
+}
+
+#[test]
+fn station_tooltips_only_offer_transfers_that_fit() {
+    use crate::shift::Field;
+    use solfall_sim::{BUFFER, Item, StationKind, Tile};
+    let mut field = Field::default();
+    let f = &mut field.works.factory;
+    let kind = StationKind::Hearth;
+    for &(item, count) in kind.cost() {
+        f.inventory.add(item, count);
+    }
+    let id = f.place(kind, Tile::default()).unwrap();
+    f.inventory.add(Item::Fiber, 1);
+    f.inventory.add(Item::RawCopper, BUFFER + 1);
+    let pack = &mut field.pack;
+    pack.refresh_machine(f, Some(id));
+    pack.layout.reconcile(&f.inventory);
+    let hint = |item, f: &Factory| {
+        let index = (0..layout::BAR)
+            .find(|&i| pack.layout.item(i) == Some(item))
+            .unwrap();
+        let mut tip = Tip::default();
+        describe(pack, Action::Slot(index), f, &mut tip);
+        tip.0.unwrap().1
+    };
+    assert!(hint(Item::Fiber, f).contains("doesn't use"));
+    assert!(hint(Item::RawCopper, f).contains("Shift-click to load"));
+    f.insert(id, Item::RawCopper, BUFFER).unwrap();
+    assert!(hint(Item::RawCopper, f).contains("full"));
 }

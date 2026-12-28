@@ -52,6 +52,8 @@ Run `node tools/mcp/crafting.mjs --private` after the development build above. C
 
 Run `node tools/mcp/build-menu.mjs` for card-to-hotbar drag, cancelled drops, keyboard assignment, repeating a binding, clearing by right-click or Ctrl+number, persistence, wheel selection and paid placement. A locked stack must allow a preview but prevent payment until unlocked. Both this and the crafting replay also support `$env:SOLFALL_MCP_SMALL = "1"`.
 
+Run `node tools/mcp/station-keys.mjs` to build a hearth and leave the mouse over a stack. Check that 2 opens Inventory and R changes the recipe, both without moving items. Shift + number moves a stack to the hotbar. Repeat with `--small` or `--720` to check the station hints.
+
 Run `node tools/mcp/pack.mjs` to test direct drags over occupied slots, intentional distribution, replacing and clearing build shortcuts, locks, hover swaps, matching collection, wheel transfers, the offhand, recipe search, favorites and pins. In the same session split, move and recover stored items. Check the chest layout survives a reload, including gaps. Repeat with `$env:SOLFALL_MCP_SMALL = "1"` in PowerShell to check the minimum window. A second private launch simulates an interrupted save. Cancel recovery once, verify the backup is unchanged, then restore the split chest stacks.
 
 Run `node tools/mcp/hands.mjs` at the standard test size. Inspect the pick in both hands, the forward point at impact and the sleeve on the axe and shovel. Check equipped tool requirements, middle-click selection without mining, changing slots while mining, drop recovery across reload, dragging a worn pick over a hearth shortcut, closing a panel over a seam and the saved footstep volume. This replay passes only settings to a second private launch. Hidden runs never open a sound device.
@@ -197,6 +199,16 @@ Build the development client with `cargo build --locked --profile prototype --fe
 - `node tools/mcp/plate-supply.mjs --first-plate-demo` starts from supplied materials. Interrupt the turbine mid-cycle. Finish a plate behind Build and while unfocused. Check that the notice waits for the player to return. Resume the saved cycle, collect one plate, check the four-study desk, reload and build again. Compare the two workshop summaries.
 
 Run `node tools/mcp/progress.mjs demo` for the complete route. The replay starts empty, holds C for normal gathering, checks tool wear and carries earned saves between five sessions. For quicker material collection, you can also build with `--features dev-mcp,first-plate-demo,playtest-tools`. The log records which gathering method is active. To resume after a stage, append the quoted path to `opening.sav`, `electrical.sav`, `supplies.sav` or `steel.sav`. Use the same build throughout. The [standalone package](../../README.md#first-plate-demo) excludes both development features.
+
+### Two automated production lines
+
+Run `node tools/mcp/paired-lines.mjs` with the full game and `dev-mcp`. The replay starts on Valley 1 with studies and a construction kit supplied. It clears the shore pipe route, places 15 stations and pays for one water pipe, two steam pipes, eight LV cables and nine directional belts. Both drills mine actual deposits. One boiler shares steam between two turbines, each with four separate cable connections.
+
+The copper line makes wire. The iron line produces steel plates. The assembler takes both by belt and ships coils to the research bench. Check the assembler while it has only two of the four wires it needs. The prompt should say **Needs 2 more Copper wire**. The replay tries to finish at five deliveries, reloads that save, checks the sixth coil and reads the trace. No hand feeding is needed after the initial fuel loads.
+
+To resume a long run, pass the quoted path to its `steam-pair.sav`, `lv-pair.sav`, `belt-pair.sav`, `running-pair.sav` or `five-pair.sav` as the only argument. Run `cargo test --locked --profile prototype --bin solfall dual_line` to check all six combinations of valley and steam supply. These tests start with the studies unlocked and an exact kit. They check ore conservation, regrowth and every connection, compare the restored workshop with uninterrupted production and repeat the save after reading the trace.
+
+With one boiler, the turbines take turns. With separate boilers, the tests require both turbines to run at the same time. A raised belt clears the second water pipe. Valley 2 swaps the ore lines. Valley 3 needs a second conveyor post and a wood pile cleared from the workshop site.
 
 ## Parallel checks
 
