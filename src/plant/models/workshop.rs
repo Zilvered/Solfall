@@ -164,7 +164,12 @@ pub(super) fn wiremill(a: &mut Assembly) {
         0xe48b4e,
     );
     y.slab(V::new(0., 1.247, 0.194), V::new(0.157, 0.122, 0.421), IRON);
-    gauge(a, V::new(0., 1.467, 0.161));
+    y.slab(
+        V::new(-0.44, 1.458, 0.011),
+        V::new(0.14, 0.122, 0.115),
+        IRON,
+    );
+    gauge(a, V::new(-0.44, 1.502, 0.161));
 }
 
 pub(super) fn drill(a: &mut Assembly) {
@@ -257,7 +262,7 @@ pub(super) fn intake(a: &mut Assembly) {
     let mut spindle = Shape::default();
     wheel(&mut spindle, p + V::Z * 0.277, 0.253, 0x4c9da2);
     a.moving.push((Motion::Spin(p, V::Z, 0.36), spindle));
-    gauge(a, V::new(-0.354, 1.184, 0.42));
+    gauge(a, V::new(-0.235, 1.123, 0.42));
 }
 
 pub(super) fn storage(y: &mut Shape) {

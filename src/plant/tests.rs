@@ -273,14 +273,112 @@ fn routed_cargo_follows_a_bend_and_stops_at_a_blocked_receiver() {
 }
 
 #[test]
+fn belt_mouths_meet_the_deck_at_all_rotations_and_leave_the_lane_open() {
+    use StationKind::*;
+    for &kind in StationKind::ALL {
+        if !(kind.can_receive(LinkKind::Belt) || kind.can_send(LinkKind::Belt))
+            || matches!(kind, Splitter | Merger | BeltPost)
+        {
+            continue;
+        }
+        let fixed = &models::build(kind)[0].1;
+        for normal in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
+            let mouth = belt::mount(kind, 0, normal);
+            let across = Vec3::Y.cross(normal);
+            // Both cheeks touch the two rails of the external deck. They
+            // cannot intersect the item lane on the coupling plane.
+            let mut rails = [false; 2];
+            for (triangle, _) in &fixed.triangles {
+                for &point in triangle {
+                    let delta = point - mouth;
+                    if delta.dot(normal).abs() < 0.0001 && (0.01..0.1).contains(&delta.y) {
+                        let x = delta.dot(across);
+                        assert!(x.abs() > 0.19, "{kind:?} {point:?}");
+                        if (0.216..0.302).contains(&x.abs()) {
+                            rails[usize::from(x > 0.)] = true;
+                        }
+                    }
+                }
+            }
+            assert_eq!(rails, [true; 2], "{kind:?} {normal:?}");
+            for turns in 0..4 {
+                let world_normal = (rotation(turns) * normal).round();
+                let socket = belt::mount(kind, turns, world_normal);
+                assert!(socket.distance(rotation(turns) * mouth) < 0.0001);
+                assert_eq!(socket.y, links::port_height(LinkKind::Belt));
+            }
+        }
+    }
+}
+
+#[test]
+fn side_feeders_and_front_elbows_have_fixed_backing() {
+    // A deck can line up with both rails while its other end hangs in
+    // space. Check that each pan actually crosses the bender upright.
+    let press = &models::build(StationKind::Bender)[0].1;
+    for side in [-1., 1.] {
+        let x = 0.613 + 0.236 * 0.5; // outer face of the fixed column
+        assert!(
+            press.triangles.iter().any(|(tri, _)| {
+                tri.iter()
+                    .all(|p| (0.6..0.71).contains(&p.y) && p.z.abs() < 0.30)
+                    && tri.iter().any(|p| p.x * side >= 0.91)
+                    && tri.iter().any(|p| p.x * side < x && p.z < 0.)
+            }),
+            "detached side feeder {side}"
+        );
+    }
+
+    // The front elbow seats cross the fixed annulus. The rotor is
+    // inside the 0.607 m bore and must remain free to spin.
+    let turbine = &models::build(StationKind::Turbine)[0].1;
+    let center = Vec2::new(0., 1.244);
+    for seat in [Vec2::new(-0.695, 1.39), Vec2::new(0., 1.948)] {
+        assert!(
+            turbine.triangles.iter().any(|(tri, _)| {
+                tri.iter().all(|p| {
+                    let radial = p.truncate().distance(center);
+                    (0.607..0.83).contains(&radial) && p.truncate().distance(seat) < 0.15
+                }) && tri.iter().any(|p| p.z < 0.64)
+                    && tri.iter().any(|p| p.z > 0.67)
+            }),
+            "missing turbine seat at {seat:?}"
+        );
+    }
+}
+
+#[test]
 fn fixed_utility_fittings_match_each_stations_actual_connections() {
     for &station in StationKind::ALL {
+        let parts = models::build(station);
+        let fixed = &parts
+            .iter()
+            .find(|(motion, _)| matches!(motion, models::Motion::Fixed))
+            .unwrap()
+            .1;
         for &kind in LinkKind::ALL {
             let mut normals = vec![];
             for socket in utility::mounts(station).filter(|p| p.kind == kind) {
                 assert_eq!(socket.outlet, station.can_send(kind));
                 assert_eq!(!socket.outlet, station.can_receive(kind));
                 assert!(!normals.contains(&socket.normal));
+                // The open bore has a complete annular rim on the same
+                // plane as the hose end, fixed even while the drive turns.
+                let mut rim = [false; 4];
+                for (triangle, _) in &fixed.triangles {
+                    for &point in triangle {
+                        let d = point - socket.face;
+                        if d.dot(socket.normal).abs() < 0.0001 && (0.05..0.18).contains(&d.length())
+                        {
+                            let across = d.dot(Vec3::Y.cross(socket.normal));
+                            rim[0] |= across > 0.05;
+                            rim[1] |= across < -0.05;
+                            rim[2] |= d.y > 0.05;
+                            rim[3] |= d.y < -0.05;
+                        }
+                    }
+                }
+                assert!(rim.into_iter().all(|edge| edge), "{station:?} {socket:?}");
                 normals.push(socket.normal);
                 assert_eq!(socket.face.y, links::port_height(kind));
                 assert_eq!(socket.face.with_y(0.), size(station) * socket.normal * 0.5);
@@ -301,6 +399,12 @@ fn service_fittings_stay_outside_rotated_casings_on_hills_and_tight_bays() {
     use StationKind::*;
     for (source, target, kind) in [
         (Boiler, Wiremill, LinkKind::Steam),
+        (Boiler, ForgeHammer, LinkKind::Steam),
+        (Boiler, Crusher, LinkKind::Steam),
+        (Boiler, Turbine, LinkKind::Steam),
+        (Turbine, Bender, LinkKind::Power),
+        (Turbine, ElectricFurnace, LinkKind::Power),
+        (Turbine, Drill, LinkKind::Power),
         (Intake, Boiler, LinkKind::Water),
         (Turbine, Assembler, LinkKind::Power),
     ] {

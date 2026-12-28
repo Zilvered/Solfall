@@ -38,12 +38,13 @@ impl Path<'_> {
         // the way to its center and leave from that same point. An occupied
         // table, like a machine inlet, queues parcels outside the opening.
         let table = super::size(solfall_sim::StationKind::BeltPost).x * 0.5;
-        let margin = 0.16_f32.min(length * 0.25);
-        let from = if run.from_post { -table } else { margin };
+        // A parcel starts on the dispatch roller and crosses the receiving
+        // lip. Never make it appear or vanish in the middle of an open run.
+        let from = if run.from_post { -table } else { 0. };
         let to = if run.onto_post {
             length + table
         } else {
-            length - margin
+            length
         };
         let mut stop = to;
         run.cargo.iter().filter_map(move |c| {
@@ -87,28 +88,17 @@ pub(super) fn port_height(kind: LinkKind) -> f32 {
 }
 
 fn belt_terminal(g: &mut Shape, p: V, toward: V, outlet: bool) {
-    let base = p - V::Y * port_height(LinkKind::Belt);
-    let out = (toward - p).with_y(0.).try_normalize().unwrap_or(V::Z);
-    let q = Quat::from_rotation_arc(V::Z, out);
-    g.rod(base + V::Y * 0.102, p - V::Y * 0.08, 0.054, IRON);
-    g.disc(base + V::Y * 0.139, V::Y, 0.112, 0.101, IRON);
-    g.disc(base + V::Y * 0.196, V::Y, 0.105, 0.031, STEEL);
-    // A full-width letterbox seats against the casing, even when its
-    // neighbour is in the very next bay. Leave the parcel lane open.
-    let depth = (p.distance(toward) * 0.22).min(0.075);
-    let face = p + out * (depth * 0.5);
+    // The machine already owns its mouth. Only the two rail clamps are
+    // installed with a belt, including on an exposed post or turntable.
+    let Some(frame) = Segment::new(p, toward) else {
+        return;
+    };
+    let depth = (frame.length * 0.3).min(0.135);
     let enamel = if outlet { 0xffc047 } else { 0x42d9d2 };
     for side in [-1., 1.] {
-        let post = face + q * V::new(side * 0.258, 0.17, 0.);
-        g.box_q(post, V::new(0.074, 0.43, depth), q, DEEP);
-        g.box_q(
-            post + out * (depth * 0.5),
-            V::new(0.044, 0.27, 0.005),
-            q,
-            enamel,
-        );
+        let at = frame.point(side * 0.258, 0.014, depth * 0.5);
+        g.box_q(at, V::new(0.096, 0.153, depth), frame.q, enamel);
     }
-    g.box_q(face + V::Y * 0.41, V::new(0.59, 0.06, depth), q, enamel);
 }
 
 struct Segment {

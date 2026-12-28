@@ -1,4 +1,5 @@
 //! Complete station silhouettes, in metres around a local foot point.
+mod conveyor;
 mod foundry;
 mod industry;
 mod utilities;
@@ -101,6 +102,7 @@ pub(super) fn build(kind: StationKind) -> Vec<(Motion, Shape)> {
         ElectricFurnace => industry::electric(&mut assembly),
         Splitter | Merger => workshop::junction(&mut assembly, kind),
     }
+    conveyor::add(&mut assembly.body, kind);
     utilities::add(&mut assembly.body, kind);
     let mut parts = vec![(Motion::Fixed, assembly.body)];
     parts.extend(assembly.moving);

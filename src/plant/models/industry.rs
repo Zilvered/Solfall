@@ -1,5 +1,3 @@
-//! Mechanical and electrical workshop fittings. Conveyor ports sit at the
-//! same height as the moving deck, with roll-up shutters on unused faces.
 use super::*;
 
 const BLUE: u32 = 0x30669c;
@@ -88,24 +86,6 @@ pub(super) fn post(y: &mut Shape) {
     }
 }
 
-fn ports(y: &mut Shape, kind: StationKind) {
-    let half = size(kind) * 0.5;
-    for i in 0..4 {
-        let q = Quat::from_rotation_y(i as f32 * TAU * 0.25);
-        let depth = if i % 2 == 0 { half.z } else { half.x };
-        let p = q * V::new(0., 0.74, depth - 0.045);
-        y.box_q(p + V::Y * 0.17, V::new(0.67, 0.574, 0.072), q, DEEP);
-        y.box_q(
-            p + q * V::new(0., 0.19, 0.037),
-            V::new(0.508, 0.392, 0.012),
-            q,
-            DARK,
-        );
-        y.box_q(p + V::Y * 0.417, V::new(0.565, 0.043, 0.085), q, AMBER);
-        y.box_q(p - V::Y * 0.027, V::new(0.565, 0.052, 0.085), q, STEEL);
-    }
-}
-
 pub(super) fn container(y: &mut Shape) {
     y.slab(V::Y * 0.774, V::new(1.566, 1.166, 1.508), TEAL);
     for x in [-1., 1.] {
@@ -126,7 +106,6 @@ pub(super) fn container(y: &mut Shape) {
             DEEP,
         );
     }
-    ports(y, IndustrialCrate);
 }
 
 pub(super) fn electric(a: &mut Assembly) {
@@ -141,7 +120,6 @@ pub(super) fn electric(a: &mut Assembly) {
             );
         }
     }
-    ports(y, ElectricFurnace);
     y.slab(V::Y * 1.263, V::new(1.805, 0.109, 1.758), IRON);
     y.disc(V::Y * 1.626, V::Y, 0.658, 0.612, DARK);
     for i in 0..5 {
@@ -161,20 +139,22 @@ pub(super) fn electric(a: &mut Assembly) {
     }
     y.disc(V::Y * 1.943, V::Y, 0.772, 0.106, STEEL);
     y.disc(V::Y * 2.014, V::Y, 0.607, 0.085, DEEP);
-    y.slab(V::new(0., 1.572, 0.701), V::new(0.628, 0.407, 0.168), IRON);
+    // Leave room for the LV junction box above the controls.
+    let panel = V::new(0., 1.433, 0.701);
+    y.slab(panel, V::new(0.628, 0.334, 0.168), IRON);
     y.slab(
-        V::new(0.124, 1.574, 0.789),
+        panel + V::new(0.124, 0.002, 0.088),
         V::new(0.272, 0.236, 0.021),
         DARK,
     );
     let mut heat = Shape::default();
     for i in 0..3 {
         heat.slab(
-            V::new(0.122, 1.494 + i as f32 * 0.081, 0.806),
+            panel + V::new(0.122, -0.078 + i as f32 * 0.081, 0.105),
             V::new(0.212, 0.032, 0.014),
             FIRE,
         );
     }
     a.moving.push((Motion::Embers, heat));
-    gauge(a, V::new(-0.149, 1.574, 0.821));
+    gauge(a, panel + V::new(-0.149, 0.002, 0.12));
 }

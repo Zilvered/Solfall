@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const BUILD: &str = "ports-1";
+const BUILD: &str = "ports-2";
 const STAGES: [(&str, u64); 6] = [
     ("valley", 30),
     ("workshop", 30),

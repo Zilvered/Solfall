@@ -123,7 +123,7 @@ pub(super) fn boiler(a: &mut Assembly) {
     );
     valve(y, V::new(0.413, 1.44, 0.814));
     gauge(a, V::new(0.034, 1.79, 0.836));
-    firebox(a, V::new(0., 0.576, 0.789));
+    firebox(a, V::new(0., 0.746, 0.789));
 }
 
 pub(super) fn crusher(a: &mut Assembly) {

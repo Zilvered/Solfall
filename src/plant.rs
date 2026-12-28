@@ -109,12 +109,10 @@ pub(crate) fn exhaust(kind: StationKind, base: Vec3, turns: u8) -> Option<crate:
 /// Belt sockets are also used for placing new, as yet unbuilt, posts.
 pub(crate) fn belt_endpoints(a: Preview, b: Preview) -> (Vec3, Vec3) {
     let (out, incoming) = belt::axes(a.base, b.base);
-    let port = |station: Preview, normal: Vec3| {
-        let bounds = hitbox(station.kind, station.base, station.turns);
-        let extent = (bounds.max - station.base).dot(normal.abs());
-        station.base + normal * extent + Vec3::Y * links::port_height(LinkKind::Belt)
-    };
-    (port(a, out), port(b, -incoming))
+    (
+        a.base + belt::mount(a.kind, a.turns, out),
+        b.base + belt::mount(b.kind, b.turns, -incoming),
+    )
 }
 
 // Reconstruct old clearances only for loading workshops made before
@@ -409,8 +407,7 @@ impl Plant {
         } else {
             Vec3::Z * delta.z.signum()
         };
-        let half = hitbox(p.kind, p.base, p.turns).max - p.base;
-        let port = p.base + Vec3::Y * links::port_height(kind) + normal * half.dot(normal.abs());
+        let port = p.base + belt::mount(p.kind, p.turns, normal);
         let tip = port + normal * 0.55;
         self.port_marker = Some(if reverse {
             (kind, tip, port, valid)

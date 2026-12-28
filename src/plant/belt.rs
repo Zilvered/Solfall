@@ -7,6 +7,14 @@ pub(crate) const LIFT: f32 = 2.2;
 pub(crate) const MIN_ARCH: f32 = 10.;
 const SHOULDER: f32 = 0.38;
 
+/// The receiving lip is part of the machine, flush with the end of the
+/// conveyor bed. Use the same datum on the cached model and rotated ghost.
+pub(super) fn mount(kind: super::StationKind, turns: u8, normal: Vec3) -> Vec3 {
+    let size = super::size(kind);
+    let extent = if turns % 2 == 1 { size.zyx() } else { size };
+    normal * extent * 0.5 + Vec3::Y * super::links::port_height(solfall_sim::LinkKind::Belt)
+}
+
 pub(crate) fn axes(a: Vec3, b: Vec3) -> (Vec3, Vec3) {
     let d = b - a;
     let x = Vec3::X * d.x.signum();
