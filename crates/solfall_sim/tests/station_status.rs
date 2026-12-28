@@ -23,6 +23,17 @@ fn check(f: &Factory, id: Id, state: StationState, text: &str) {
 }
 
 #[test]
+fn assembler_reports_the_shortfall_for_a_partial_wire_delivery() {
+    let mut f = Factory::default();
+    let assembler = place(&mut f, StationKind::Assembler, 0);
+    check(&f, assembler, NeedsInput, "Needs 4 Copper wire");
+    feed(&mut f, assembler, Item::CopperWire, 2);
+    check(&f, assembler, NeedsInput, "Needs 2 more Copper wire");
+    feed(&mut f, assembler, Item::CopperWire, 2);
+    check(&f, assembler, NeedsInput, "Needs 1 Steel plate");
+}
+
+#[test]
 fn disconnected_crusher_warms_runs_and_blocks_on_its_last_batch() {
     let mut f = Factory::default();
     place(&mut f, StationKind::Workbench, 0);

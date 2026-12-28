@@ -134,7 +134,8 @@ impl Station {
                             return Some((
                                 NeedsInput,
                                 if verbose {
-                                    format!("Needs {n} {}", input.name())
+                                    let more = if n < count { " more" } else { "" };
+                                    format!("Needs {n}{more} {}", input.name())
                                 } else {
                                     String::new()
                                 },

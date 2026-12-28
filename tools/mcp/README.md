@@ -186,6 +186,16 @@ Use [progress.mjs](progress.mjs) with the hidden low-graphics client. Each comma
 
 Replace each placeholder with the quoted path printed by the preceding stage. Look in that run’s `captures/mcp-*` directory for screenshots and `progress.json` with the executable hash and final state. Long stages run thousands of frames. The game handles all gathering, production and research at the normal simulation rate.
 
+### Two automated production lines
+
+Run `node tools/mcp/paired-lines.mjs` with the full game and `dev-mcp`. The replay starts on Valley 1 with studies and a construction kit supplied. It clears the shore pipe route, places 15 stations and pays for one water pipe, two steam pipes, eight LV cables and nine directional belts. Both drills mine actual deposits. One boiler shares steam between two turbines, each with four separate cable connections.
+
+The copper line makes wire. The iron line produces steel plates. The assembler takes both by belt and ships coils to the research bench. Check the assembler while it has only two of the four wires it needs. The prompt should say **Needs 2 more Copper wire**. The replay tries to finish at five deliveries, reloads that save, checks the sixth coil and reads the trace. No hand feeding is needed after the initial fuel loads.
+
+To resume a long run, pass the quoted path to its `steam-pair.sav`, `lv-pair.sav`, `belt-pair.sav`, `running-pair.sav` or `five-pair.sav` as the only argument. Run `cargo test --locked --profile prototype --bin solfall dual_line` to check all six combinations of valley and steam supply. These tests start with the studies unlocked and an exact kit. They check ore conservation, regrowth and every connection, compare the restored workshop with uninterrupted production and repeat the save after reading the trace.
+
+With one boiler, the turbines take turns. With separate boilers, the tests require both turbines to run at the same time. A raised belt clears the second water pipe. Valley 2 swaps the ore lines. Valley 3 needs a second conveyor post and a wood pile cleared from the workshop site.
+
 ## Parallel checks
 
 Hidden clients can run concurrently without a fixed instance limit. Each has its own local port, token, capture directory and game process. Choose parallelism based on available memory and GPU capacity. Run `node tools/mcp/parallel.mjs` to check four simultaneous hidden clients with independent frame counts and clean shutdown.
