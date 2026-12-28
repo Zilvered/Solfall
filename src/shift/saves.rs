@@ -1,5 +1,6 @@
 //! Checkpoint only committed simulation ticks. Keep the current world live
 //! until the entire candidate is valid and any backup has been confirmed.
+pub mod launch;
 mod legacy;
 
 use super::{Field, Gameplay, HZ, PICK_USES, Player, Session, pack::layout::Layout};
@@ -58,6 +59,10 @@ fn configure(app: &mut App, layout: u8, root: PathBuf) {
         confirmation: None,
         next_auto: PERIOD,
     })
+    .add_systems(
+        Update,
+        launch::update.run_if(resource_exists::<launch::Gateway>),
+    )
     .add_systems(
         Update,
         update
@@ -255,41 +260,21 @@ impl Live<'_> {
         player.yaw = snapshot.yaw;
         player.pitch = snapshot.pitch;
 
-        // No fallible steps after this point. Discard the previous world's
-        // placement ghosts, queued interactions, UI selection and input edges.
-        self.ghost.clear();
-        *self.site = snapshot.site;
-        self.plant.clear();
-        if let Some(view) = self.console.as_mut() {
-            view.close();
-        }
-        super::vents::refresh(&mut snapshot.works, self.site.buildings());
-        snapshot.works.sync(&mut self.plant);
-        let mut layout = snapshot.pack;
-        layout.reconcile(&snapshot.works.factory.inventory);
-        if snapshot.wear != 0
-            && let Some(i) = layout.find(Item::Pick)
-        {
-            layout.damage(i, snapshot.wear);
-        }
-        *self.field = Field {
+        let mut field = Field {
             works: snapshot.works,
             drops: snapshot.drops,
             remainder: snapshot.remainder,
             revision: self.field.revision,
             ..default()
         };
-        self.field.pack.layout = layout;
-        *self.valley = region;
-        *self.player = player;
-        self.session.position = feet;
-        self.session.grounded = snapshot.grounded;
-        self.session.speed = self.player.motion.velocity.xz().length();
-        self.session.lane_seconds = None;
-        self.session.pack = false;
-        self.session.reset = false;
-        self.session.samples = default();
-        files.next_auto = self.field.works.factory.ticks + PERIOD;
+        field.pack.layout = snapshot.pack;
+        field.pack.layout.reconcile(&field.works.factory.inventory);
+        if snapshot.wear != 0
+            && let Some(i) = field.pack.layout.find(Item::Pick)
+        {
+            field.pack.layout.damage(i, snapshot.wear);
+        }
+        self.enter(field, region, player, snapshot.site, files);
         report.layout = snapshot.layout;
         report.restores += 1;
         report.recovery = 0;
@@ -298,6 +283,37 @@ impl Live<'_> {
             label(report.slot),
             snapshot.layout + 1
         ))
+    }
+
+    // Commit only after validation and any recovery confirmation. Keep the
+    // player's app settings when replacing the world or starting a new one.
+    fn enter(
+        &mut self,
+        mut field: Field,
+        region: Valley,
+        player: Player,
+        site: Site,
+        files: &mut Files,
+    ) {
+        self.ghost.clear();
+        *self.site = site;
+        self.plant.clear();
+        if let Some(view) = self.console.as_mut() {
+            view.close();
+        }
+        super::vents::refresh(&mut field.works, self.site.buildings());
+        field.works.sync(&mut self.plant);
+        *self.field = field;
+        *self.valley = region;
+        *self.player = player;
+        self.session.position = self.player.motion.feet;
+        self.session.grounded = self.player.motion.grounded;
+        self.session.speed = self.player.motion.velocity.xz().length();
+        self.session.lane_seconds = None;
+        self.session.pack = false;
+        self.session.reset = false;
+        self.session.samples = default();
+        files.next_auto = self.field.works.factory.ticks + PERIOD;
     }
 
     fn tell(&mut self, message: Result<String, String>) {
@@ -467,6 +483,7 @@ mod tests {
 
     use super::*;
     use bevy::input::keyboard::KeyCode::{F6, F7, F9, F10};
+    use launch::{Gateway, Phase, Request};
     use solfall_sim::{StationKind, Study};
     use std::{
         fs,
@@ -518,6 +535,146 @@ mod tests {
             .resource_mut::<ButtonInput<KeyCode>>()
             .reset_all();
         settle(app);
+    }
+
+    fn title(app: &mut App) {
+        app.configure_sets(
+            Update,
+            Gameplay.run_if(|gate: Option<Res<Gateway>>| gate.is_none()),
+        )
+        .init_resource::<Gateway>();
+        app.update();
+        assert_eq!(app.world().resource::<Gateway>().phase, Phase::Ready);
+    }
+
+    fn request(app: &mut App, request: Request) -> Phase {
+        app.world_mut().resource_mut::<Gateway>().request = Some(request);
+        app.update();
+        settle(app);
+        app.world().resource::<Gateway>().phase
+    }
+
+    #[test]
+    fn new_shift_rechecks_changed_files_before_committing_to_a_slot() {
+        for name in ["manual-1.sav", "auto.sav"] {
+            let (dir, mut app) = rig();
+            title(&mut app);
+            let original = app.world().resource::<Report>().layout;
+            let path = dir.0.join(name);
+            fs::write(&path, b"another workshop").unwrap();
+            let next = Request::New(1, (original + 1) % 3);
+            assert_eq!(request(&mut app, next), Phase::Ready);
+            assert!(app.world().resource::<Gateway>().error.contains("changed"));
+            assert_eq!(app.world().resource::<Report>().layout, original);
+            assert_eq!(fs::read(path).unwrap(), b"another workshop");
+        }
+    }
+
+    #[test]
+    fn launch_new_resets_each_valley_and_defers_writing_until_f6() {
+        for layout in 0..=2 {
+            let (dir, mut app) = rig();
+            let slot = layout + 1;
+            let manual = dir.0.join(format!("manual-{slot}.sav"));
+            let auto = dir.0.join("auto.sav");
+            fs::write(&auto, b"existing auto").unwrap();
+            app.world_mut().resource_mut::<Session>().footsteps = 0.17;
+            app.world_mut().resource_mut::<Field>().works.factory.ticks = PERIOD;
+            app.world_mut().resource_mut::<Player>().yaw = 1.;
+            title(&mut app);
+            assert_eq!(
+                request(&mut app, Request::New(slot, layout)),
+                Phase::Entering
+            );
+            let world = app.world();
+            let report = world.resource::<Report>();
+            assert_eq!((report.slot, report.layout), (slot, layout));
+            assert_eq!((report.saved, report.restores), (0, 0));
+            assert_eq!(
+                world.resource::<Valley>().state(),
+                Valley::new(layout).state()
+            );
+            assert_eq!(world.resource::<Field>().works.factory.ticks, 0);
+            assert_eq!(world.resource::<Player>().yaw, Player::in_valley().yaw);
+            assert_eq!(world.resource::<Session>().footsteps, 0.17);
+            assert_eq!(world.resource::<Files>().next_auto, PERIOD);
+            assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1);
+            assert_eq!(fs::read(&auto).unwrap(), b"existing auto");
+            app.world_mut().remove_resource::<Gateway>();
+            tap(&mut app, F6);
+            assert!(manual.is_file());
+            assert_eq!(fs::read(&auto).unwrap(), b"existing auto");
+        }
+    }
+
+    #[test]
+    fn launch_preserves_live_state_on_errors_then_continues_auto_as_read_only_for_f6() {
+        let (dir, mut app) = rig();
+        app.world_mut().resource_mut::<Field>().works.factory.ticks = PERIOD;
+        app.update();
+        settle(&mut app);
+        let auto = dir.0.join("auto.sav");
+        let original = fs::read(&auto).unwrap();
+        fs::write(dir.0.join("manual-1.sav"), b"broken").unwrap();
+        fs::create_dir(dir.0.join("manual-3.sav")).unwrap();
+        app.world_mut().resource_mut::<Field>().works.factory.ticks = 7;
+        title(&mut app);
+        let slots = &app.world().resource::<Gateway>().slots;
+        assert!(matches!(slots[0], Ok(Some(_))));
+        assert!(matches!(slots[1], Ok(Some(_))));
+        assert!(matches!(slots[2], Ok(None)));
+        assert!(slots[3].is_err());
+        for invalid in [
+            Request::New(0, 0),
+            Request::New(1, 3),
+            Request::New(3, 0),
+            Request::Load(4),
+            Request::Load(1),
+        ] {
+            assert_eq!(request(&mut app, invalid), Phase::Ready);
+            assert!(!app.world().resource::<Gateway>().error.is_empty());
+            assert_eq!(app.world().resource::<Field>().works.factory.ticks, 7);
+            assert_eq!(app.world().resource::<Report>().restores, 0);
+        }
+        assert_eq!(request(&mut app, Request::Load(0)), Phase::Entering);
+        let report = app.world().resource::<Report>();
+        assert_eq!((report.slot, report.restores), (0, 1));
+        assert!(app.world().resource::<Gateway>().error.is_empty());
+        assert_eq!(app.world().resource::<Field>().works.factory.ticks, PERIOD);
+        assert_eq!(app.world().resource::<Files>().next_auto, 2 * PERIOD);
+        app.world_mut().remove_resource::<Gateway>();
+        tap(&mut app, F6);
+        assert_eq!(app.world().resource::<Report>().saved, 1);
+        assert_eq!(fs::read(auto).unwrap(), original);
+    }
+
+    #[test]
+    fn launch_requires_fresh_confirmation_for_a_backup_even_after_cancellation() {
+        let (dir, mut app) = rig();
+        for remainder in [0.125, 0.5, 0.625] {
+            app.world_mut().resource_mut::<Field>().remainder = remainder;
+            tap(&mut app, F6);
+        }
+        let path = dir.0.join("manual-1.sav");
+        fs::write(&path, b"broken").unwrap();
+        fs::write(path.with_extension("bak1"), b"also broken").unwrap();
+        app.world_mut().resource_mut::<Field>().remainder = 0.75;
+        title(&mut app);
+        app.world_mut().resource_mut::<Gateway>().request = Some(Request::Load(1));
+        app.update();
+        assert_eq!(app.world().resource::<Gateway>().phase, Phase::Loading);
+        // An early click during loading must not authorize a future prompt.
+        assert_eq!(request(&mut app, Request::Recover), Phase::Recovery(2));
+        assert_eq!(request(&mut app, Request::Cancel), Phase::Ready);
+        assert!(app.world().resource::<Files>().confirmation.is_none());
+        assert_eq!(app.world().resource::<Report>().recovery, 0);
+        assert_eq!(request(&mut app, Request::Load(1)), Phase::Recovery(2));
+        assert_eq!(app.world().resource::<Report>().restores, 0);
+        assert_eq!(app.world().resource::<Field>().remainder, 0.75);
+        assert_eq!(request(&mut app, Request::Recover), Phase::Entering);
+        assert_eq!(app.world().resource::<Field>().remainder, 0.125);
+        assert_eq!(app.world().resource::<Report>().restores, 1);
+        assert_eq!(fs::read(path).unwrap(), b"broken");
     }
 
     #[test]

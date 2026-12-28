@@ -2,7 +2,7 @@
 
 **First Shift 0.0.2a** · First-person industrial game · Rust 2024 and Bevy 0.16.1 · Windows x64
 
-The prototype starts in River Valley with an empty pack. Gather supplies, make a pick, mine ore and build a workshop. Machines keep working while you explore. The original movement test yard is still available with `--yard`.
+Choose **New shift** for an empty pack in River Valley or **Continue** to return to your most recent save. Gather supplies, make a pick, mine ore and build a workshop. Machines keep working while you explore. The original movement test yard is still available with `--yard`.
 
 [View the First Shift playtest gallery on GitHub](https://github.com/Zilvered/Solfall/releases/tag/first-shift-preview-20261226)
 
@@ -32,13 +32,15 @@ On the development PC, use the Solfall playtest shortcut. To build from a checko
 cargo run --locked --profile prototype
 ```
 
+From the title screen, click an option or use **↑ / ↓** and **Enter**. **Esc** goes back. **New shift** offers three valley layouts. **Load shift** lists the manual slots and autosave, including any available backups. **Graphics** opens [advanced graphics](#advanced-graphics). The valley waits while you choose.
+
 Use WASD to walk, Shift to sprint, Space to jump and the mouse to look around. R returns to the starting point with your equipment and Escape opens the pause menu. Press F3 for diagnostics, F4 to switch between smooth and raw mouse input, or hold F5 for a constant-speed turn independent of the mouse.
 
 **Pause on Alt-Tab** in the Escape menu starts on. Turn it off to keep the factory running while you use another window. The game releases the mouse and ignores held input in the background. Manual pause stays in effect either way. This setting is saved across worlds.
 
 Listen for the material you hit, the nearest working fire and steam, and completed studies. A swing through empty air stays silent. Effects start at 50% master volume. The separate **Footsteps** slider in the Escape menu starts at 20%. Drag to the far left to mute steps. The setting follows the local profile across worlds. Pass `--mute` to launch without opening an audio device. Automated checks and camera tours stay silent.
 
-The default is `--valley=0`. Use 1 or 2 for different ore locations on the same 1 km² terrain. Aim at a fallen branch, loose stone or tall grass. **Hold left-click** to gather. **C** also works. Press **V**, **H** for Hand tools, then **1** to make a stone pick using three stone, two wood and one fiber. A newly crafted gathering tool selects a free hotbar slot when possible. Select it before mining a seam. Sprinting and gathering require no food.
+For a direct launch, use `--valley=0`, `--valley=1` or `--valley=2`. These correspond to Valley 1, 2 and 3 in the menu. The layouts change the ore locations on the same 1 km² terrain. Aim at a fallen branch, loose stone or tall grass. **Hold left-click** to gather. **C** also works. Press **V**, **H** for Hand tools, then **1** to make a stone pick using three stone, two wood and one fiber. A newly crafted gathering tool selects a free hotbar slot when possible. Select it before mining a seam. Sprinting and gathering require no food.
 
 For a private test run, `cargo run --locked --profile prototype --features playtest-tools` adds **G** to gather up to 64 at once. Leave this feature off when sharing a playtest. Machine loading and the graphics menu keep their own G controls in all builds.
 
@@ -172,9 +174,11 @@ For a first doorway, saw two batches of planks at the workbench. Aim at level gr
 
 Save and load shortcuts close the station panel so you can see the selected slot and any recovery prompts.
 
-F6 saves to the selected manual slot. F7 cycles through the three manual slots and Auto. F9 loads the selected slot, replacing the current session. A fresh launch starts empty, so press F9 to resume slot 1. The automatic slot updates every five minutes of simulation. Saving is asynchronous. Wait for confirmation before exiting.
+**New shift** selects the first free manual slot. If all three are occupied, choose a slot. The game warns you before starting with an occupied slot or an existing shared autosave. Starting a shift does not write a save. **Continue** uses the latest file time across the four slots. For a missing or damaged primary, **Use backup** opens the proposed copy and **Back** leaves it alone.
 
-If a damaged primary has a valid backup, F10 accepts that recovery and F7 cancels. Autosaves wait for this decision. Windows saves live in `%LOCALAPPDATA%\Solfall\saves`. Automated sessions use their own working directories.
+F6 saves to the selected manual slot. F7 cycles through the three manual slots and Auto. F9 loads the selected slot, replacing the current session. The automatic slot updates every five minutes of simulation. Saving is asynchronous. Wait for confirmation before exiting.
+
+During play, if a damaged primary has a valid backup, F10 accepts that recovery and F7 cancels. Autosaves wait for this decision. Windows saves live in `%LOCALAPPDATA%\Solfall\saves`. Automated sessions use their own working directories.
 
 When opening a world from before directed conveyors, the game takes down the old belts. It returns their paid sections and cargo to your pack so you can rebuild between compatible ports. Existing pipes and cables snap to the new ports. If a line would cut through an obstacle or share an occupied socket, its sections return to your pack for rerouting. Machine contents remain in place. Older survival saves also lose berries, roots and hunger. Loading leaves the original file intact. Use **F7** to choose another manual slot before saving with **F6** to keep a separate copy.
 
@@ -182,7 +186,7 @@ For the live opening check, run `node tools/mcp/gather.mjs 0` with the [developm
 
 ### Advanced graphics
 
-Pause with Esc and choose **Advanced graphics** or press G while paused. Click the arrows or use Up and Down to select a row and Left and Right to adjust it. R resets the selected row. Backspace restores the High preset. Press Enter to preview, then Enter again within 15 seconds to keep the changes. Escape, loss of focus or a timeout restores the previous view. Escape in the editor discards edits and returns to pause.
+Pause with Esc and choose **Advanced graphics** or press G while paused. Click the arrows or use Up and Down to select a row and Left and Right to adjust it. R resets the selected row. Backspace restores the High preset. Press Enter to preview, then Enter again within 15 seconds to keep the changes. Escape, loss of focus or a timeout restores the previous view. Escape in the editor discards edits and returns to the menu you opened it from.
 
 Start with Potato, Low, Medium, High or Ultra. Changing one value creates a Custom profile. The default High uses HDR tone mapping, MSAA 4× and two 2048 px sun shadow maps. You can adjust anti-aliasing, tone mapping, VSync, dynamic shadows, map size, shadow distance, cascades and filtering individually. The memory estimate covers the sun shadow maps alone. Turning off dynamic shadows keeps the other sun settings for later. Valley detail, grass distance and ground shading under resources are separate. Distances use the centers of 100 m sections. Changing detail leaves harvestable resources in place.
 

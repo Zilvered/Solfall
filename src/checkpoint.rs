@@ -39,7 +39,7 @@ pub enum Event<T> {
 }
 
 /// Metadata for the first file in a slot. Only loading verifies its contents.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct SlotInfo {
     pub modified: Option<SystemTime>,
     pub bytes: u64,
