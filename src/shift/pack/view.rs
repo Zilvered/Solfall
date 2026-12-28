@@ -677,16 +677,26 @@ fn caption(f: &Field, label: Label) -> (String, Color) {
             "R  Recipes    U  Uses    A  Favorite    Backspace  Back".into(),
             TEAL,
         ),
-        Label::Hint if p.layout.builds.iter().any(Option::is_some) => (
-            "Right-click a build to clear   /   Drop a stack to replace".into(),
-            TEAL,
-        ),
         Label::Hint if p.storage() => (
             "Shift-click to move   /   Right-click to split".into(),
             TEAL,
         ),
-        Label::Hint if p.machine.is_some() => (
-            "Drag to input   /   Shift + click   Load stack".into(),
+        Label::Hint if p.machine.is_some() => {
+            let m = p.machine.as_ref().unwrap();
+            let help = match (p.supply(0), m.next_recipe) {
+                (Some(_), Some(_)) => {
+                    "G   Load one   /   Shift-click   Load stack   /   R   Next recipe"
+                }
+                (Some(_), None) => {
+                    "G   Load one   /   Shift-click   Load stack   /   2   Inventory"
+                }
+                (None, Some(_)) => "R   Next recipe   /   2   Inventory",
+                (None, None) => "2   Inventory   /   H   Details",
+            };
+            (help.into(), TEAL)
+        }
+        Label::Hint if p.layout.builds.iter().any(Option::is_some) => (
+            "Right-click a build to clear   /   Drop a stack to replace".into(),
             TEAL,
         ),
         Label::Hint => (
@@ -1133,6 +1143,40 @@ pub(in crate::shift) fn refresh(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bound_builds_leave_station_and_chest_hints_visible() {
+        use crate::shift::{build_menu::Blueprint, pack::machine::Snapshot};
+        use solfall_sim::{StationKind, Tile};
+        for kind in [
+            StationKind::Hearth,
+            StationKind::Crate,
+            StationKind::IndustrialCrate,
+        ] {
+            let mut f = Field::default();
+            f.pack
+                .layout
+                .bind(3, Some(Blueprint::Station(StationKind::Hearth)))
+                .unwrap();
+            assert!(caption(&f, Label::Hint).0.contains("Right-click a build"));
+            let factory = &mut f.works.factory;
+            factory.progress.studies.extend(solfall_sim::Study::ALL);
+            for &(item, count) in kind.cost() {
+                factory.inventory.add(item, count);
+            }
+            let id = factory.place(kind, Tile::default()).unwrap();
+            f.pack.machine = Snapshot::read(factory, id);
+            let hint = caption(&f, Label::Hint).0;
+            if kind.storage() {
+                assert!(hint.contains("Right-click to split"), "{hint}");
+            } else {
+                assert!(
+                    hint.contains("Load one") && hint.contains("Next recipe"),
+                    "{hint}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn catalog_heading_counts_unowned_results_and_respects_favorites() {

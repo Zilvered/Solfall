@@ -56,7 +56,7 @@ For a private test run, `cargo run --locked --profile prototype --features playt
 | Pick up first, then drag | Spread a carried stack evenly with the left button or place one per slot with the right. |
 | Double-click | Gather matching items into one stack. Shift transfers matches instead. |
 | Shift-click or Shift-drag | Move stacks between pack and hotbar, or into the open machine. Scroll down over a stack to send one, up to bring one back. |
-| Hover and press 1–0 or F | Swap with that hotbar slot or the offhand. |
+| Hover and press 1–0 or F | Swap with that hotbar slot or the offhand. In a machine panel, use Shift + number to assign a stack. |
 | Q or Ctrl+Q | Drop one or the stack under the pointer. In the world this uses the active hand. Right-click nearby, away from machines, to recover a pile. Water and pails stay together in the pack. |
 | L, S, O, N | Lock the hovered slot, sort, toggle auto-sort or toggle refill. Manual moves turn auto-sort off. Refill draws an unlocked spare from the pack when a tool breaks. |
 
@@ -137,8 +137,9 @@ To check a line, press X at the source and keep aiming at the receiver. After te
 
 Right-click a station or aim and press **I**. Click the recipe name above the progress bar to see the available jobs and their research requirements. Choose one directly between batches. On a long assembler list, scroll or use the arrows to reach more jobs. A workbench opens [Crafting](#crafting). In a storage crate or industrial container the top rows hold stored goods and the lower rows belong to your pack. Rearranging contents keeps their slot positions across saves.
 
-- Click a material or fuel row to add one. Shift-click or drag a stack from the pack to fill a compatible input. Right-click a material row to take one spare back. The active batch keeps the ingredients it needs. Water stays in the boiler. Use the Research tab for sample returns.
-- **Shift-click the output** to take a stack, **drag** it to an unlocked slot or **right-click** to take one. Release outside the pack to cancel a drag. The panel shows how much is available.
+- In a machine panel, **1–5** switch tabs even when your mouse rests over a stack. **R** selects the next recipe when available. Use **Shift + number** to put a hovered stack on the hotbar. After arrow navigation, this uses the selected stack until you move the mouse.
+- Hover over a stack to check whether the machine can use it. Click a material or fuel row to add one. Shift-click or drag a stack from the pack to fill a compatible input. Right-click a material row to take one spare back. The active batch keeps the ingredients it needs. Water stays in the boiler. Use the Research tab for sample returns.
+- **Shift-click the output** to take a stack, **drag** it to an unlocked slot or **right-click** to take one. While holding output, press a number to send it straight to that hotbar slot. Release outside the pack to cancel a drag. The panel shows how much is available.
 - Use **Return inputs** while idle or **Pause** and **Cancel batch** during a run. Open the detailed station controls with **H** for extra actions such as a retrofit.
 
 In a list, click a button or use ↑ and ↓ to pick a row, ← and → to choose an action and Enter to confirm. Page Up and Page Down move between pages. H reveals a hint when available.

@@ -86,7 +86,8 @@ impl Sweep {
     }
 }
 
-fn room(s: &Station, item: Item) -> Result<u32, String> {
+/// Use the same admission rules for pack hints and actual manual transfers.
+pub fn input_room(s: &Station, item: Item) -> Result<u32, String> {
     // Match the field's Store action. Crates cannot preserve tool wear or
     // carry the link between a pail and its water.
     if s.kind.storage() {
@@ -99,11 +100,11 @@ fn room(s: &Station, item: Item) -> Result<u32, String> {
     }
     // Factory::insert can switch an idle recipe. A pack gesture must not.
     if !s.accepts(item) {
-        return Err(format!(
-            "{} has no inlet for {}",
-            s.kind.name(),
-            item.name()
-        ));
+        return Err(if s.recipe.is_some() {
+            format!("This recipe doesn't use {}", item.name())
+        } else {
+            format!("{} doesn't use {}", s.kind.name(), item.name())
+        });
     }
     match s.space(item) {
         0 if s.kind == StationKind::Boiler && item == Item::Water => {
@@ -159,7 +160,7 @@ fn can_feed(
         }
     }
     match full {
-        Some(item) => room(s, item).map(|_| ()),
+        Some(item) => input_room(s, item).map(|_| ()),
         None if s.kind == StationKind::Boiler => Err("Pack needs water or fuel".into()),
         None => Err("Pack has no matching supplies".into()),
     }
@@ -216,7 +217,7 @@ pub fn apply_available(
                 Quantity::Max => carried,
                 Quantity::Stack(amount) => carried.min(amount),
             };
-            let n = requested.min(room(s, item)?);
+            let n = requested.min(input_room(s, item)?);
             factory.insert(port.id, item, n)
         }
         Command::DepositMatching(_) => {
@@ -231,7 +232,7 @@ pub fn apply_available(
                         .inventory
                         .get(item)
                         .min(unlocked(item))
-                        .min(room(s, item).ok()?);
+                        .min(input_room(s, item).ok()?);
                     (n > 0).then_some((item, n))
                 })
                 .collect();
@@ -356,7 +357,7 @@ pub fn panel(factory: &Factory, target: Option<Id>) -> Result<Panel, String> {
     for (item, n) in factory.inventory.iter() {
         let mut row = Row::new(item.name(), format!("Pack  {n}")).item(item);
         if let Some(s) = station.filter(|s| s.accepts(item)) {
-            let space = room(s, item);
+            let space = input_room(s, item);
             for (label, quantity) in [
                 ("One", Quantity::One),
                 ("Half", Quantity::Half),

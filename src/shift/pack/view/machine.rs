@@ -60,7 +60,7 @@ pub(super) fn instructions(kind: StationKind) -> &'static str {
             "Research   View studies or return samples    /    Order   Check deliveries and take a reading"
         }
         _ => {
-            "Click or drag output to a slot   /   Shift-click for a stack   /   Right-click for one"
+            "Drag output to a slot   /   Shift-click for a stack   /   Right-click for one   /   Space   Pause   /   2   Inventory"
         }
     }
 }
