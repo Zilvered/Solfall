@@ -26,6 +26,28 @@ Apply [decision 020](decisions.md) from the first workshop onward. For each mile
 
 ## UI and inventory overhaul
 
+### Workshop playtest changes
+
+**In progress.** [Decisions 028–030](decisions.md) apply to the whole pass. Have someone who skipped the tutorial play from an empty pack. They should be able to predict what a click will do, recover from a mistake and explain where their items went. The engineering challenge is designing the factory and keeping it supplied.
+
+| # | Change | Playtest check |
+| --- | --- | --- |
+| 1 | Machine recipes | Open the recipe name at the top, see every applicable recipe and select one directly. Explain research requirements and protect work already underway. |
+| 2 | Build shortcuts | Drag a card from B straight onto a highlighted hotbar slot. Cancel outside the bar without spending or assigning. Keep Shift plus number. |
+| 3 | Workbench | Show the bench recipes first in a scrollable grid with icons, search, craftable filter, ingredients and output. No Next button. Click Craft for one batch. Shift-click Craft for up to one stack of output, limited by unlocked supplies and complete batches. |
+| 4 | Inventory drag | Drag a stack from the first row across occupied slots to the hotbar. Only the destination changes. Preserve deliberate stack distribution, splitting and cancellation. |
+| 5 | Quiet objectives | Remove stock-ready announcements from the HUD and tutorial. Keep quantities in the machine panel and guide players toward the next production goal. |
+| 6 | Replaceable shortcuts | Drop an iron pick on a hearth shortcut. The pick takes its place with its wear intact. Make clearing visible and protect explicitly locked items. |
+| 7 | Components | Graduate from a basic bench to mechanical and engineering benches. Make casings, gears, valves, pistons and electrical parts. Inspect each missing component in B, place a whole machine, recover its parts on dismantle and automate components later. |
+| 8 | Background simulation | Save a pause-on-focus-loss option. Check both modes with a running machine and with a panel open. Restore movement and mouse control after Alt-Tab. Preserve manual pause, release held inputs and limit background rendering. |
+| 9 | Sound | Hear fire at a working furnace, distinct impacts on wood, stone, iron, coal and soil, and silence on a missed punch. Check repeated contacts and distance falloff. |
+| 10 | Construction reach | Aim farther from the nearest face for previews, placement, rotation, movement, removal and connections. Keep ordinary interaction and gathering within arm's reach. |
+| 11 | Manual collection | Open the machine and Shift-click or drag its output into the pack. Right-click takes one. Remove Z and bulk collection buttons. Test stale output, occupied slots, cancellation and a split copper pair. |
+| 12 | Logistics | Start a directed belt from B or a shortcut. Preview arrows, snap ports, chain sections through turns and slopes, leave a partial line, reconnect, save and recover it. Check cargo at the physical ports and clearance against machines, terrain and other lines. Keep utility routing separate. |
+| 13 | LV milestone | Keep primitive and steam item handling manual. Connect a ported industrial container and a powered LV furnace. Check a drill line, automated component production and the six-coil order. |
+
+Before handing off, retest the three valley layouts, an interrupted save, older workshop recovery and the 5,000-machine simulation. Record which paths used private gathering. Recheck low-end performance separately on real hardware.
+
 [Decision 027](decisions.md) separates the [field pack](../README.md#field-pack), [crafting](../README.md#crafting) and [build menu](../README.md#first-workshop). Saved building shortcuts share the hotbar with real stacks. The [station panel](../README.md#station-panel) puts the pack, live job, materials and finished products in one view for manual production machines and storage. The workbench retains its dedicated recipe controls.
 
 The [field pack](../README.md#field-pack) has counted stacks, real hotbar and offhand slots, tool wear, a searchable catalog and favorites. [Pack checks](../tools/mcp/README.md#field-pack) cover keyboard and pointer transfers within the pack. The [crusher, wiremill and LV bender](../README.md#crusher-wiremill-and-lv-bender) share that grid with their live controls. [Crusher checks](../tools/mcp/README.md#crusher-controls) cover blocked output and steam loss. [Wiremill and bender checks](../tools/mcp/README.md#wiremill-and-bender-controls) cover recipe selection, power use, transfers and pausing across tabs.
