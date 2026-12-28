@@ -96,6 +96,8 @@ struct Screen {
     updated: u64,
     page: Page,
     row: usize,
+    // Keep the selected study visible while the player operates the wells.
+    study: Option<usize>,
     column: usize,
     hint: u8,
     notice: String,
@@ -251,6 +253,7 @@ impl ConsoleView {
             updated: f.ticks,
             page,
             row: 0,
+            study: None,
             column: 0,
             hint: 0,
             notice: String::new(),
@@ -291,6 +294,10 @@ impl ConsoleView {
         let Some(screen) = self.screen.as_mut().filter(|_| self.dirty) else {
             return;
         };
+        if screen.tab == Tab::Research {
+            research::restrict(&mut screen.page, available);
+            return;
+        }
         let mut adjusted = false;
         for row in &mut screen.page.panel.rows {
             let Some(button) = row.buttons.iter_mut().find(|b| {
@@ -352,9 +359,15 @@ impl ConsoleView {
         let Some((action, label)) = s.pending.take() else {
             return;
         };
+        let filled = result.is_ok()
+            && matches!(
+                action,
+                Action::Research(solfall_console::research::Command::FillBoth(_))
+            );
         s.notice = match result {
             Err(reason) => reason,
             Ok(()) if custom => label,
+            Ok(()) if let Action::Research(cmd) = action => research::feedback(cmd),
             Ok(()) => {
                 if matches!(
                     action,
@@ -368,6 +381,12 @@ impl ConsoleView {
         self.dirty = true;
         if s.refresh(f).is_err() {
             self.close();
+        } else if filled
+            && let Some(study) = s.study
+            && research::ready(&s.rows()[study])
+        {
+            s.row = study;
+            s.column = 0;
         }
     }
 
@@ -422,6 +441,16 @@ impl ConsoleView {
                     refresh = true;
                 }
                 Control::Batches(_) => {}
+                Control::Page(next) if s.tab == Tab::Research => {
+                    s.focus(
+                        if next {
+                            s.rows().len() - 1
+                        } else {
+                            research::FIRST
+                        },
+                        0,
+                    );
+                }
                 Control::Page(next) => {
                     let page = s.row / ROWS;
                     let index = if next {
@@ -436,7 +465,7 @@ impl ConsoleView {
                 Control::Focus(r, c) => s.focus(r, c),
                 Control::Hint => {
                     s.notice.clear();
-                    if let Some(row) = s.selected().filter(|r| r.hint.is_some()) {
+                    if let Some(row) = s.hint_row().filter(|r| r.hint.is_some()) {
                         let levels = if s.tab == Tab::Order && order::diagram(row).is_some() {
                             3
                         } else {
@@ -489,6 +518,9 @@ impl Screen {
     fn selected(&self) -> Option<&Row> {
         self.rows().get(self.row)
     }
+    fn hint_row(&self) -> Option<&Row> {
+        self.rows().get(self.study.unwrap_or(self.row))
+    }
     fn workbench(&self) -> bool {
         self.tab == Tab::Station && self.kind.is_bench()
     }
@@ -503,6 +535,9 @@ impl Screen {
     }
     fn focus(&mut self, row: usize, column: usize) {
         self.row = row.min(self.rows().len().saturating_sub(1));
+        if self.tab == Tab::Research && self.row >= research::FIRST {
+            self.study = Some(self.row);
+        }
         self.column = column.min(
             self.selected()
                 .map_or(0, |r| r.buttons.len().saturating_sub(1)),
@@ -551,6 +586,15 @@ impl Screen {
         if page == self.page {
             return Ok(false);
         }
+        // Starting or reopening a live study must never leave Cancel as
+        // the default Enter action. Keep the study visible and focus Pause.
+        let follow_live = self.tab == Tab::Research
+            && self.study.is_none_or(|i| self.rows()[i].progress.is_none());
+        if self.tab == Tab::Research {
+            self.refresh_study(&page);
+        } else {
+            self.study = None;
+        }
         let next = page.panel.rows.get(self.row);
         if let Some(old) = self.selected().and_then(|r| r.buttons.get(self.column))
             && old.disabled.as_ref() == Some(&self.notice)
@@ -564,6 +608,14 @@ impl Screen {
             self.hint = 0;
         }
         self.page = page;
+        if follow_live
+            && self
+                .study
+                .is_some_and(|i| self.rows()[i].progress.is_some())
+        {
+            self.row = research::CONTROLS;
+            self.column = 1;
+        }
         self.row = self.row.min(self.rows().len().saturating_sub(1));
         Ok(true)
     }

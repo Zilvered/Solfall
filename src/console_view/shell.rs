@@ -1,4 +1,6 @@
 //! Retained Bevy nodes with a small, fixed visible window onto the active tab.
+mod desk;
+
 use super::*;
 use bevy::ui::FocusPolicy;
 use std::fmt::Write;
@@ -37,6 +39,10 @@ pub(super) fn pointer(
     };
     s.pointer = None;
     let click = mouse.just_pressed(MouseButton::Left);
+    // Crossing other studies on the way to Start must not change the choice.
+    if s.tab == Tab::Research && !click {
+        return;
+    }
     let sweep = s.tab == Tab::Inventory
         && mouse.pressed(MouseButton::Left)
         && keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
@@ -100,6 +106,7 @@ struct Cell {
     bold: bool,
     color: Color,
     control: Option<Control>,
+    layer: i32,
 }
 
 fn rect([x, y, w, h]: [f32; 4]) -> Node {
@@ -125,7 +132,14 @@ impl Cell {
             bold: false,
             color: IVORY,
             control: None,
+            layer: 2,
         }
+    }
+    // Replacing a cached cell appends a sibling. Do not rely on insertion
+    // order to keep opaque backgrounds below the controls they contain.
+    fn layer(mut self, layer: i32) -> Self {
+        self.layer = layer;
+        self
     }
     fn label(mut self, value: impl Into<String>, size: f32, color: Color, bold: bool) -> Self {
         self.text = value.into();
@@ -136,7 +150,11 @@ impl Cell {
     }
     fn hit(mut self, control: Control) -> Self {
         self.control = Some(control);
-        self
+        self.layer(if matches!(control, Control::Focus(..)) {
+            0
+        } else {
+            1
+        })
     }
     fn spawn(&self, commands: &mut Commands, parent: Entity, fonts: &[Handle<Font>; 2]) -> Entity {
         let centered = self.control.is_some();
@@ -148,16 +166,9 @@ impl Cell {
             },
             ..rect(self.rect)
         };
-        // Replacing a background appends a sibling. Keep row hit areas below
-        // labels and action buttons regardless of their insertion order.
-        let layer = match self.control {
-            Some(Control::Focus(..)) => 0,
-            Some(_) => 1,
-            None => 2,
-        };
         let mut entity = commands.spawn((
             node,
-            ZIndex(layer),
+            ZIndex(self.layer),
             BackgroundColor(self.fill),
             ChildOf(parent),
         ));
@@ -193,6 +204,7 @@ fn action_blocks_the_row_hit_area_beneath_it() {
     let id = cell.spawn(&mut world.commands(), parent, &default());
     world.flush();
     assert_eq!(world.get::<FocusPolicy>(id), Some(&FocusPolicy::Block));
+    assert_eq!(world.get::<ZIndex>(id), Some(&ZIndex(cell.layer)));
 }
 
 pub(super) fn render(
@@ -367,6 +379,10 @@ fn draw(s: &Screen, mut put: impl FnMut(Cell)) {
             false,
         ));
     }
+    if s.tab == Tab::Research {
+        desk::draw(s, &mut put);
+        return;
+    }
     for (i, stat) in s.page.stats.iter().enumerate() {
         let x = 24. + i as f32 * 374.;
         put(text(
@@ -407,18 +423,7 @@ fn draw(s: &Screen, mut put: impl FnMut(Cell)) {
                 if !costs.is_empty() {
                     costs.push_str(" · ");
                 }
-                if s.tab == Tab::Research {
-                    write!(
-                        costs,
-                        "{}   {} needed, {} loaded",
-                        cost.item.name(),
-                        cost.need,
-                        cost.have
-                    )
-                    .unwrap();
-                } else {
-                    write!(costs, "{} {}/{}", cost.item.name(), cost.have, cost.need).unwrap();
-                }
+                write!(costs, "{} {}/{}", cost.item.name(), cost.have, cost.need).unwrap();
                 enough &= cost.have >= cost.need;
             }
             put(text(

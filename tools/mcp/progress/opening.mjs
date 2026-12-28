@@ -132,6 +132,7 @@ export async function opening(game) {
   await capture();
   assert.ok((await press('H')).console.hint > 0);
   await press('H');
+  await press('Down'); // Explicitly select Cancel on the active first study.
   const refund = await press('Enter');
   assert.equal(refund.field.items['Mechanical sample'], 4);
   assert.equal(machine(refund, lab).progress, 0);

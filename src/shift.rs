@@ -481,6 +481,7 @@ fn play(
     let f = &mut *field;
     if session.paused {
         if f.target != Target::Air {
+            plant.inspect_supply(None);
             f.target = Target::Air;
             valley.highlight(None);
             f.revision += 1;
@@ -528,6 +529,13 @@ fn play(
         };
         aim(&player, &valley, &f.works, site.buildings(), range)
     };
+    let inspect = match target {
+        Target::Station(id) if !f.workshop.construction_aim() && !f.build.active() => Some(id),
+        _ => None,
+    };
+    if plant.inspected() != inspect {
+        plant.inspect_supply(inspect);
+    }
     if f.target != target {
         f.target = target;
         valley.highlight(if let Target::Resource(id) = target {

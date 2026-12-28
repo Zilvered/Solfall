@@ -80,11 +80,121 @@ fn holding_start_does_not_cancel_the_new_study() {
     assert_eq!(f.stations[&id].study, Some(Study::BasicMechanics));
     assert_eq!(f.inventory.get(Item::RedSample), 0);
 
-    // The same row now offers Cancel. Only a fresh press may return the samples.
+    // A second press may pause the study, but cannot erase its progress.
+    f.tick();
+    let pause = view.input(&f, &hit(Enter));
+    submit(&mut view, &mut f, pause);
+    assert!(f.stations[&id].paused);
+    assert!(f.stations[&id].fraction() > 0.);
+    view.close();
+    view.open(&f, id).unwrap();
+    view.input(&f, &hit(Digit4));
+    let resume = view.input(&f, &hit(Enter));
+    submit(&mut view, &mut f, resume);
+    assert!(!f.stations[&id].paused);
+    assert_eq!(f.stations[&id].study, Some(Study::BasicMechanics));
+    view.input(&f, &hit(KeyCode::ArrowDown));
     let cancel = view.input(&f, &hit(Enter));
     submit(&mut view, &mut f, cancel);
     assert_eq!(f.stations[&id].study, None);
     assert_eq!(f.inventory.get(Item::RedSample), 2);
+}
+
+#[test]
+fn research_keeps_the_selected_branch_when_loading_and_advances_only_on_completion() {
+    use super::{
+        Control,
+        research::{CONTROLS, FIRST},
+    };
+    use solfall_console::research::Command;
+    let mut f = Factory::default();
+    install(&mut f, K::Workbench);
+    let id = install(&mut f, K::ResearchBench);
+    f.progress.copper_trial = true;
+    f.progress.studies.insert(Study::BasicMechanics);
+    f.inventory.add(Item::RedSample, 10);
+    let mut view = ConsoleView::default();
+    view.open(&f, id).unwrap();
+    view.input(&f, &hit(Digit4));
+    assert_eq!(view.row(), CONTROLS);
+    let click = |view: &mut ConsoleView, f: &Factory, control| {
+        view.screen.as_mut().unwrap().pointer = Some(control);
+        view.input(f, &ButtonInput::default())
+    };
+    // Choose steel ahead of wire, then use the shared well controls.
+    let steel = FIRST + 2;
+    assert_eq!(click(&mut view, &f, Control::Focus(steel, 0)), None);
+    let load = click(&mut view, &f, Control::Press(CONTROLS, 0));
+    submit(&mut view, &mut f, load);
+    assert_eq!(view.row(), steel);
+    let start = click(&mut view, &f, Control::Press(steel, 0));
+    assert_eq!(
+        start,
+        Some(Intent::Execute(Action::Research(Command::Start(
+            id,
+            Study::PrimitiveMetallurgy
+        ))))
+    );
+    submit(&mut view, &mut f, start);
+    for _ in 0..Study::PrimitiveMetallurgy.seconds() * HZ {
+        f.tick();
+    }
+    // A click just as the timer expires is still a Cancel for the old study.
+    let stale = click(&mut view, &f, Control::Press(steel, 0));
+    let Some(Intent::Execute(stale)) = stale else {
+        panic!("Expected a stale cancellation, got {stale:?}");
+    };
+    assert_eq!(
+        stale,
+        Action::Research(Command::Cancel(id, Study::PrimitiveMetallurgy))
+    );
+    let err = apply(&mut f, stale);
+    assert!(err.is_err());
+    view.feedback(&f, err);
+    assert_eq!(f.stations[&id].input.get(Item::RedSample), 4);
+    assert_eq!(view.row(), FIRST + 1);
+    let start_wire = view.input(&f, &hit(Enter));
+    submit(&mut view, &mut f, start_wire);
+    assert_eq!(f.stations[&id].study, Some(Study::Metalworking));
+    assert_eq!(view.input(&f, &hit(KeyCode::Digit5)), None);
+    assert_eq!(view.tab(), Some(Tab::Order));
+    assert!(view.screen.as_ref().unwrap().study.is_none());
+    view.input(&f, &hit(Digit4));
+    let screen = view.screen.as_ref().unwrap();
+    assert_eq!(screen.study, Some(FIRST + 1));
+    assert_eq!((view.row(), screen.column), (CONTROLS, 1));
+}
+
+#[test]
+fn research_locks_apply_only_to_transfers_never_to_stock_in_the_wells() {
+    use super::research::{CONTROLS, FIRST};
+    let mut f = Factory::default();
+    install(&mut f, K::Workbench);
+    let id = install(&mut f, K::ResearchBench);
+    f.progress.copper_trial = true;
+    f.inventory.add(Item::RedSample, 6);
+    let mut view = ConsoleView::default();
+    view.open(&f, id).unwrap();
+    view.input(&f, &hit(Digit4));
+    view.restrict_pack_costs(|_| 0);
+    let s = view.screen.as_ref().unwrap();
+    assert_eq!(s.rows()[0].detail, "0 + 6 locked");
+    assert!(s.rows()[0].buttons[0].disabled.is_some());
+    assert!(s.rows()[CONTROLS].buttons[0].disabled.is_some());
+    assert_eq!(view.input(&f, &hit(Enter)), None);
+    assert!(view.notice().contains("Unlock"));
+    f.insert(id, Item::RedSample, 2).unwrap();
+    f.inventory.add(Item::GreenSample, 2);
+    view.input(&f, &hit(Digit1));
+    view.input(&f, &hit(Digit4));
+    view.restrict_pack_costs(|item| if item == Item::GreenSample { 1 } else { 0 });
+    let s = view.screen.as_ref().unwrap();
+    assert_eq!(s.rows()[1].detail, "1 + 1 locked");
+    assert!(s.rows()[CONTROLS].buttons[0].disabled.is_none());
+    assert_eq!(s.rows()[FIRST].costs[0].have, 2);
+    let start = view.input(&f, &hit(Enter));
+    submit(&mut view, &mut f, start);
+    assert_eq!(f.stations[&id].study, Some(Study::BasicMechanics));
 }
 
 #[test]

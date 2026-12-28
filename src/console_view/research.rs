@@ -1,64 +1,122 @@
-//! Research desk. Keep action identity and opt-in hints attached when the rows move.
-use super::{Page, Stat};
+//! Research desk. Keep the catalogue in a fixed order while the wells change.
+use super::{Page, Row, Screen, Stat};
 use solfall_console::{
     Action::Research,
-    research::{self, Command::*},
+    research::{self, Command, Command::*},
 };
-use solfall_sim::{BUFFER, Factory, Id, Item};
+use solfall_sim::{BUFFER, Factory, Id, Item, Study};
+
+// The operator panel starts with the red and green wells, then the shared
+// controls. The remaining rows follow Study::ALL, even after completion.
+pub(super) const CONTROLS: usize = 2;
+pub(super) const FIRST: usize = CONTROLS + 1;
+
+pub(super) fn ready(row: &Row) -> bool {
+    row.buttons
+        .first()
+        .is_some_and(|b| b.disabled.is_none() && matches!(b.action, Research(Start(..))))
+}
+
+pub(super) fn next(rows: &[Row]) -> Option<usize> {
+    // The study catalogue is in prerequisite order. If nothing is funded
+    // yet, the first unfinished study is the next goal.
+    rows.iter()
+        .enumerate()
+        .skip(FIRST)
+        .filter(|(_, row)| !row.buttons.is_empty())
+        .min_by_key(|(_, row)| (row.progress.is_none(), !ready(row)))
+        .map(|(i, _)| i)
+}
+
+impl Screen {
+    pub(super) fn refresh_study(&mut self, page: &Page) {
+        let rows = &page.panel.rows;
+        if let Some(previous) = self.study {
+            if self.rows()[previous].progress.is_none() || !rows[previous].buttons.is_empty() {
+                return;
+            }
+            self.notice = format!("{} complete", Study::ALL[previous - FIRST].name());
+        }
+        let study = next(rows).unwrap_or(rows.len() - 1);
+        self.study = Some(study);
+        let fill = &rows[CONTROLS].buttons[0];
+        self.row = if rows[study].progress.is_none()
+            && !rows[study].buttons.is_empty()
+            && !ready(&rows[study])
+            && fill.disabled.is_none()
+        {
+            CONTROLS
+        } else {
+            study
+        };
+        self.column = 0;
+        self.hint = 0;
+    }
+}
+
+pub(super) fn feedback(command: Command) -> String {
+    match command {
+        InsertOne(_, item) => format!("{} added", item.name()),
+        FillBoth(_) => "Available samples loaded".into(),
+        Pause(_, true) => "Research paused".into(),
+        Pause(_, false) => "Research resumed".into(),
+        Start(_, study) => format!("{} started", study.name()),
+        ReturnSamples(_) => "Samples returned to pack".into(),
+        Cancel(_, study) => format!("{} cancelled · All samples returned to pack", study.name()),
+    }
+}
+
+pub(super) fn restrict(page: &mut Page, available: impl Fn(Item) -> u32) {
+    let (wells, controls) = page.panel.rows.split_at_mut(CONTROLS);
+    let mut can_fill = false;
+    for row in wells {
+        // These costs describe single transfers from the pack. Leave the
+        // separate study bills alone, since they debit only the wells.
+        let pack = row.costs[0];
+        let free = available(pack.item);
+        if free < pack.have {
+            row.detail = format!("{free} + {} locked", pack.have - free);
+            if free == 0 && row.buttons[0].disabled.is_none() {
+                row.buttons[0].disabled =
+                    Some(format!("Unlock {} in the pack with L", pack.item.name()));
+            }
+        }
+        can_fill |= row.buttons[0].disabled.is_none();
+    }
+    let fill = &mut controls[0].buttons[0];
+    if !can_fill && fill.disabled.is_none() {
+        fill.disabled = Some("Unlock samples in the pack with L".into());
+    }
+}
 
 pub(super) fn page(f: &Factory, id: Id) -> Result<Page, String> {
     let mut panel = research::panel(f, id)?;
-    let bench = &f.stations[&id]; // panel validates both the id and station kind
-    let mut ready = 0;
-    for row in &mut panel.rows {
-        let Some(button) = row.buttons.first_mut() else {
-            continue;
-        };
-        match button.action {
-            Research(InsertOne(_, item)) => {
-                // Loaded stock stays visible in the header on every page.
-                row.detail = format!("{} in pack", f.inventory.get(item));
-            }
-            Research(Start(..)) if button.disabled.is_none() => ready += 1,
-            Research(Start(_, study))
-                if bench.study.is_none() && !bench.paused && f.progress.copper_trial =>
-            {
-                // The simulation stops at the first missing study. The footer has
-                // room for both names when a branch needs two prerequisites.
-                if let &[a, b] = study.requires()
-                    && !f.progress.researched(a)
-                    && !f.progress.researched(b)
-                {
-                    button.disabled = Some(format!("{} + {} pending", a.name(), b.name()));
-                }
-            }
-            _ => {}
-        }
+    let bench = &f.stations[&id];
+    for row in &mut panel.rows[..CONTROLS] {
+        row.detail = row.costs[0].have.to_string();
     }
-    // Rank by typed action, never by translated labels. Preserve catalog order
-    // among equal choices, including the two independent late studies.
-    panel.rows.sort_by_key(|row| {
-        let Some(button) = row.buttons.first() else {
-            return 7;
-        };
-        match button.action {
-            Research(Cancel(..)) => 0,
-            Research(Start(..)) if button.disabled.is_none() => 1,
-            Research(FillBoth(_)) => 2,
-            Research(InsertOne(_, item)) if bench.input.get(item) > 0 => 3,
-            Research(InsertOne(..)) if button.disabled.is_none() => 4,
-            Research(Start(..)) => 5,
-            _ => 6,
-        }
-    });
     let activity = if let Some(study) = bench.study {
         let seconds = study.seconds();
         let left = seconds - (bench.fraction() * seconds as f32).floor() as u32;
-        Stat::new(
-            if bench.paused { "Paused" } else { "Time left" },
-            format!("{left} s"),
-        )
+        let state = if bench.paused { "Paused" } else { "Time left" };
+        panel.subtitle.push_str(&format!(
+            "     /     {}    ·    {state}   {left} s",
+            study.name()
+        ));
+        Stat::new(state, format!("{left} s"))
     } else {
+        let ready = panel.rows.iter().filter(|row| ready(row)).count();
+        if bench.paused {
+            panel.subtitle.push_str("     /     Bench paused");
+        } else if ready > 0 {
+            panel
+                .subtitle
+                .push_str(&format!("     /     {ready} ready to start"));
+        } else if f.progress.studies.len() == Study::ALL.len() {
+            panel
+                .subtitle
+                .push_str("     /     Open Order to inspect the instrument");
+        }
         Stat::new("Ready to start", ready.to_string())
     };
     let well = |item| format!("{} / {BUFFER}", bench.input.get(item));
@@ -115,7 +173,7 @@ mod tests {
                 .detail
                 .contains(electrical.hint.as_deref().unwrap())
         );
-        let first = &view.panel.rows[0];
+        let first = &view.panel.rows[next(&view.panel.rows).unwrap()];
         assert_eq!(first.buttons[0].action, Research(Start(id, BasicMechanics)));
         assert_eq!((first.costs[0].have, first.costs[0].need), (8, 2));
         apply(&mut f, first.buttons[0].action).unwrap();
@@ -126,18 +184,18 @@ mod tests {
         assert_eq!(view.stats[0].value, "2");
         assert_eq!(view.stats[1].value, "6 / 64");
         assert_eq!(
-            view.panel.rows[0].buttons[0].action,
+            view.panel.rows[next(&view.panel.rows).unwrap()].buttons[0].action,
             Research(Start(id, Metalworking))
         );
         assert_eq!(
-            view.panel.rows[1].buttons[0].action,
+            view.panel.rows[FIRST + 2].buttons[0].action,
             Research(Start(id, PrimitiveMetallurgy))
         );
-        assert_eq!(view.panel.rows[3].item, Some(Item::RedSample));
+        assert_eq!(view.panel.rows[0].item, Some(Item::RedSample));
         assert!(
             view.panel
                 .rows
-                .last()
+                .get(FIRST)
                 .unwrap()
                 .label
                 .contains(BasicMechanics.name())
@@ -156,8 +214,8 @@ mod tests {
         assert_eq!(view.stats[0].label, "Paused");
         assert_eq!(view.stats[0].value, "1 s");
         assert_eq!(view.stats[1].value, "8 / 64");
-        assert!(view.panel.rows[0].progress.is_some());
-        let resume = view.panel.rows[1]
+        assert!(view.panel.rows[FIRST].progress.is_some());
+        let resume = view.panel.rows[CONTROLS]
             .buttons
             .iter()
             .find(|b| b.action == Research(Pause(id, false)))

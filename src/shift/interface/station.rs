@@ -1,6 +1,6 @@
 //! Targeted production equipment. The workshop retains specialist and tool prompts.
 use super::*;
-use solfall_sim::{Factory, Inventory, Station, StationKind as Kind, StationState};
+use solfall_sim::{Factory, Id, Inventory, LinkKind, Station, StationKind as Kind, StationState};
 
 #[derive(Component)]
 pub(in crate::shift) enum Part {
@@ -163,6 +163,48 @@ fn shortcuts(parent: &mut ChildSpawnerCommands, fonts: &Fonts) {
     }
 }
 
+// Follow the inlet even when an empty tray hides the fault on this machine.
+// Preserve the immediate supplier for the live meter and name the actual fault.
+pub(in crate::shift) fn supply(f: &Factory, s: &Station) -> (Option<Id>, Option<String>) {
+    let inlet = |to, kind| {
+        f.links
+            .iter()
+            .find(|l| l.to == to && l.kind == kind)
+            .map(|l| l.from)
+    };
+    let power = s.kind.can_receive(LinkKind::Power);
+    if !power && !s.kind.can_receive(LinkKind::Steam) {
+        return (None, None);
+    }
+    let mut target = s.id;
+    if power {
+        let Some(id) = inlet(target, LinkKind::Power) else {
+            return (None, Some("LV cable\nX turbine · E here".into()));
+        };
+        target = id;
+        match f.station_state(id) {
+            StationState::Paused => return (Some(id), Some(format!("Turbine paused\nP at #{id}"))),
+            StationState::NeedsService | StationState::Warming => {}
+            _ => return (Some(id), None),
+        }
+    }
+    let Some(id) = inlet(target, LinkKind::Steam) else {
+        let end = if power { "turbine" } else { "here" };
+        return (
+            power.then_some(target),
+            Some(format!("Steam pipe\nX boiler · E {end}")),
+        );
+    };
+    let warning = match f.station_state(id) {
+        StationState::Paused => Some(format!("Boiler paused\nP at #{id}")),
+        StationState::VentBlocked => Some(format!("Boiler #{id}\nClear chimney")),
+        StationState::Warming => Some(format!("Boiler #{id}\nWait for heat")),
+        StationState::NeedsService => Some(format!("{}\nI at #{id}", f.status(id))),
+        _ => None,
+    };
+    (Some(if power { target } else { id }), warning)
+}
+
 // The simulation owns fault priority, including upstream supply interruptions.
 fn status(f: &Factory, s: &Station) -> (String, Color) {
     use StationState::*;
@@ -172,6 +214,14 @@ fn status(f: &Factory, s: &Station) -> (String, Color) {
         Running => ("Running".into(), TEAL),
         Ready => ("Ready".into(), TEAL),
         WaitingTurn => ("Waiting for turn".into(), GOLD),
+        NeedsService
+            if s.kind.can_receive(LinkKind::Power) || s.kind.can_receive(LinkKind::Steam) =>
+        {
+            let action = supply(f, s)
+                .1
+                .map_or(text, |hint| hint.replace('\n', " · "));
+            (action, BAD)
+        }
         Warming => (text, GOLD),
         Paused => ("Paused   ·   P to resume".into(), GOLD),
         OutputFull => ("Output tray full".into(), BAD),
@@ -365,7 +415,7 @@ mod tests {
         f.inventory.add(Item::RawCopper, 1);
         f.auto_feed(id).unwrap();
         let crusher = &f.stations[&id];
-        assert!(status(&f, crusher).0.contains("Steam pipe"));
+        assert_eq!(status(&f, crusher).0, "Steam pipe · X boiler · E here");
         assert!(job(crusher).contains(Recipe::CrushedCopper.name()));
         assert_eq!(rated(crusher), Some(12.));
     }

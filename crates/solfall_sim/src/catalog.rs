@@ -88,7 +88,9 @@ impl Study {
             Self::BasicMechanics => "Steam hammer and shore intake",
             Self::Metalworking => "Wiremill, cables and glass cutting",
             Self::PrimitiveMetallurgy => "Firebrick furnace, steel, rods and plates",
-            Self::ElectricalTheory => "Engineering bench, circuits, LV power and electric furnace",
+            Self::ElectricalTheory => {
+                "Engineering bench, circuits, turbine, LV bender and electric furnace"
+            }
             Self::MaterialHandling => "Conveyors, junctions, industrial storage and LV ports",
             Self::PoweredExtraction => "LV drill and drill heads",
             Self::AutomatedAssembly => "LV assembler and instrument order",

@@ -82,6 +82,10 @@ Run `node tools/mcp/guide.mjs` to start with an empty pack, follow the field gui
 
 Add `--small` to assert 800×500 PNG dimensions or `--default-graphics` to check the normal rendering preset. The small-window option sets `SOLFALL_MCP_SMALL=1` for the development client only.
 
+Run `node tools/mcp/steam-guide.mjs` with the private playtest tools. Starting from supplied stock, track the river, fill a pail, add water, lock and unlock coal, then fire the boiler. Run `node tools/mcp/plate-supply.mjs` to check a missing cable, missing steam pipe and a turbine paused partway through a press cycle. Repair each fault and collect exactly one plate. Both tests use temporary worlds.
+
+Run `node tools/mcp/research-desk.mjs <opening.sav>` with the [opening checkpoint](#first-shift-progression). Verify the seven study choices, sample returns, repeated Start clicks, Enter to pause and resume, completion, missing requirements, hints and tab changes.
+
 Run `node tools/mcp/research-locks.mjs <opening.sav>` with the checkpoint from [First Shift progression](#first-shift-progression). Cancel the active study, lock its four samples and verify that Fill both leaves them in the pack. Unlock the stack and load all four.
 
 Run `node tools/mcp/industry-guide.mjs <electric.sav> --small` with the plate checkpoint from [First Shift progression](#first-shift-progression). The guide opens on Material Handling. Check the costs, the workbench pin and the return to the Workshop chapter in `industry-guide.json` and its screenshots. Omit `--small` for the standard window.

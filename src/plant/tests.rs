@@ -521,3 +521,53 @@ fn meshes_survive_ticks_without_rebuild_and_despawn_on_exit() {
     app.update();
     assert!(geometry(&mut app).is_empty());
 }
+
+#[test]
+fn inspection_traces_only_connected_suppliers_and_restores_original_materials() {
+    use LinkKind::{Power, Steam, Water};
+    use StationKind::*;
+    let mut f = factory();
+    f.place(Workbench, Tile::new(-2, 0, 0)).unwrap();
+    let boiler = f.place(Boiler, Tile::new(0, 0, 0)).unwrap();
+    let turbine = f.place(Turbine, Tile::new(3, 0, 0)).unwrap();
+    let bender = f.place(Bender, Tile::new(5, 0, 1)).unwrap();
+    let intake = f.place(Intake, Tile::new(0, 0, -3)).unwrap();
+    let crusher = f.place(Crusher, Tile::new(0, 0, 3)).unwrap();
+    f.connect(boiler, crusher, Steam).unwrap();
+    f.connect(intake, boiler, Water).unwrap();
+    f.connect(turbine, bender, Power).unwrap();
+    f.connect(boiler, turbine, Steam).unwrap();
+    f.set_paused(turbine, true).unwrap();
+
+    let mut app = App::new();
+    app.init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<StandardMaterial>>()
+        .add_plugins(PlantPlugin);
+    let mut render = |f: &Factory, target, expected: &[Id]| {
+        let mut plant = app.world_mut().resource_mut::<Plant>();
+        plant.sync(f);
+        plant.inspect_supply(target);
+        assert_eq!(plant.suppliers, expected.iter().copied().collect());
+        app.update();
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &MeshMaterial3d<StandardMaterial>)>()
+            .iter(world)
+            .map(|(e, mat)| (e, mat.0.id()))
+            .collect::<BTreeMap<_, _>>()
+    };
+    let untouched = render(&f, None, &[]);
+    let lit = render(&f, Some(bender), &[boiler, turbine, intake]);
+    assert_eq!(
+        untouched.keys().collect::<Vec<_>>(),
+        lit.keys().collect::<Vec<_>>()
+    );
+    assert!(untouched.iter().filter(|(id, m)| lit[id] != **m).count() >= 6);
+    assert_eq!(lit, render(&f, Some(bender), &[boiler, turbine, intake]));
+    assert_eq!(untouched, render(&f, None, &[]));
+    render(&f, Some(crusher), &[boiler, intake]);
+    f.disconnect(boiler, crusher, Steam).unwrap();
+    render(&f, Some(crusher), &[]);
+    f.connect(boiler, crusher, Steam).unwrap();
+    render(&f, Some(crusher), &[boiler, intake]);
+}

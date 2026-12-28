@@ -22,6 +22,7 @@ async function researchLocks(game) {
     await press('Escape');
   };
   await research();
+  await press('Down'); // Explicitly select Cancel on the active first study.
   const cancelled = await press('Enter');
   assert.equal(cancelled.field.items[sample], 4);
   assert.equal(machine(cancelled, lab).progress, 0);

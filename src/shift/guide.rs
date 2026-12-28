@@ -232,7 +232,7 @@ impl Guide {
         let old_target = self.destination();
         self.entries = match self.chapter {
             Chapter::Workshop => steps::entries(field),
-            Chapter::Industry => industry::entries(&field.works.factory),
+            Chapter::Industry => industry::entries(field),
         };
         self.goal = match self.chapter {
             Chapter::Workshop => steps::goal(field, &self.entries),

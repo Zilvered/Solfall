@@ -284,6 +284,15 @@ impl Readout {
                     }
                     (m.status.clone(), BAD)
                 }
+                StationState::Warming | StationState::WaitingTurn => (m.status.clone(), GOLD),
+                StationState::NeedsService if m.warning.is_some() => {
+                    let service = if m.kind.can_receive(LinkKind::Power) {
+                        "LV power"
+                    } else {
+                        "steam"
+                    };
+                    (format!("No {service}"), BAD)
+                }
                 StationState::NeedsService if m.kind == Hearth && f.fuel_locked() => {
                     ("Unlock fuel in your pack with L".into(), GOLD)
                 }
@@ -297,6 +306,7 @@ impl Readout {
                 _ => (m.status.clone(), BAD),
             },
             Supply => match (&m.warning, m.supply) {
+                (Some(reason), _) if m.state == StationState::Warming => (reason.clone(), GOLD),
                 (Some(reason), _) => (reason.clone(), BAD),
                 _ if m.kind == Hearth => {
                     let mut heat = s.smelts_left();
@@ -729,7 +739,7 @@ pub(super) fn setup(
         .with_children(|p| {
             p.spawn((
                 Label::Machine(Readout::Supply),
-                fonts.label("", 20., true, TEAL),
+                fonts.label("", 18., true, TEAL),
             ));
             p.spawn((
                 Label::Machine(Readout::Rate),

@@ -179,6 +179,8 @@ pub struct Plant {
     stations: BTreeMap<Id, StationView>,
     poses: BTreeMap<Id, (Vec3, u8)>,
     runs: BTreeMap<Key, Run>,
+    inspected: Option<Id>,
+    suppliers: BTreeSet<Id>,
     routes: BTreeMap<Key, Vec<Vec3>>,
     arches: BTreeSet<(Id, Id)>,
     waiting: Vec<(Id, Item)>,
@@ -238,11 +240,11 @@ impl Plant {
         }
         // Keep route and cargo allocations while a link exists, regardless
         // of its index in the simulation's mutable list.
-        if f.links.len() != self.runs.len()
+        let rewired = f.links.len() != self.runs.len()
             || f.links
                 .iter()
-                .any(|l| !self.runs.contains_key(&(l.from, l.to, l.kind)))
-        {
+                .any(|l| !self.runs.contains_key(&(l.from, l.to, l.kind)));
+        if rewired {
             let keys: std::collections::BTreeSet<_> =
                 f.links.iter().map(|l| (l.from, l.to, l.kind)).collect();
             self.runs.retain(|k, _| keys.contains(k));
@@ -259,6 +261,40 @@ impl Plant {
                     end.kind == StationKind::BeltPost && end.output.is_empty() && !end.paused;
             }
             run.last_flow = (l.transfers > 0).then_some(l.last_tick);
+        }
+        if rewired {
+            self.trace_supply();
+        }
+    }
+
+    pub(crate) fn inspected(&self) -> Option<Id> {
+        self.inspected
+    }
+
+    pub(crate) fn inspect_supply(&mut self, station: Option<Id>) {
+        if self.inspected != station {
+            self.inspected = station;
+            self.trace_supply();
+        }
+    }
+
+    // Walk this workshop's three service tiers backwards, once per change
+    // of aim or wiring. A paused line is still useful for diagnosis.
+    fn trace_supply(&mut self) {
+        self.suppliers.clear();
+        let Some(target) = self.inspected else { return };
+        let Some(station) = self.stations.get(&target) else {
+            return;
+        };
+        for utility in [LinkKind::Power, LinkKind::Steam, LinkKind::Water] {
+            if self.suppliers.is_empty() && !station.kind.can_receive(utility) {
+                continue;
+            }
+            for &(from, to, kind) in self.runs.keys() {
+                if kind == utility && (to == target || self.suppliers.contains(&to)) {
+                    self.suppliers.insert(from);
+                }
+            }
         }
     }
 

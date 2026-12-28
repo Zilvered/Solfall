@@ -239,17 +239,24 @@ mod tests {
     }
 
     #[test]
-    fn water_points_hit_from_either_bank_and_in_the_channel() {
-        let field = Field::default();
+    fn water_points_fill_the_pail_from_either_bank_and_in_the_channel() {
         let mut player = Player::in_valley();
-        let valley = Valley::new(0);
-        for x in [14., 24., 35.] {
-            player.motion.feet = Vec3::new(x, valley::height(x, 0.), 0.);
-            let fix = locate(Resource(Item::Water), &field, &valley, &player).unwrap();
-            assert_eq!(fix.target, Target::River);
-            assert_eq!(fix.position.y, valley::WATER_Y);
-            assert!(valley::water(fix.position.x, fix.position.z));
-            check_aim(&fix, &field, &valley, &player);
+        for layout in 0..=2 {
+            let mut valley = Valley::new(layout);
+            for x in [14., 24., 35.] {
+                let mut field = Field::default();
+                field.works.factory.inventory.add(Item::Pail, 1);
+                player.motion.feet = Vec3::new(x, valley::height(x, 0.), 0.);
+                let fix = locate(Resource(Item::Water), &field, &valley, &player).unwrap();
+                assert_eq!(fix.target, Target::River);
+                assert_eq!(fix.position.y, valley::WATER_Y);
+                assert!(valley::water(fix.position.x, fix.position.z));
+                check_aim(&fix, &field, &valley, &player);
+                field.target = fix.target;
+                field.take(&mut valley, false).unwrap();
+                assert_eq!(field.works.factory.inventory.get(Item::Water), 4);
+                assert!(field.take(&mut valley, false).is_err());
+            }
         }
         assert!(banks().iter().all(|p| valley::water(p.x, p.y)));
         for z in [-495., -210., 12., 180., 495.] {

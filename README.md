@@ -82,11 +82,11 @@ Press **Esc** while exploring and click **Workshop tutorial** to turn the object
 
 With the tutorial on, press **J**, then **T** for **Follow steps**. The objective shows the next unfinished task without a compass. During smelting, the counter shows collected ingots toward the current requirement. Right-click the hearth and Shift-click its output. The first collection lesson stays complete after reloading. Check future output in the machine. Use **Return inputs** while idle. To stop a batch in progress, choose **Pause**, then **Cancel batch**. Select the new recipe and **Resume**.
 
-Press **J** while exploring to open the field guide. The Workshop chapter starts with a stone pick and leads to two copper ingots from one ore. Check the live supply counts and missing ingredients before leaving the workshop. Machines keep running while you read.
+Press **J** while exploring to open the field guide. The Workshop chapter starts with a stone pick and leads to two copper ingots from one ore. Check the live supply counts and missing ingredients before leaving the workshop. Machines keep running while you read. Select **Boiler** to check the water and fuel separately. If you have fuel but the guide says it is locked, hover over its stack in the pack and press **L** to unlock it.
 
 For **Double copper**, smelt both crushed pieces from the same ore. Collecting the first ingot earns **1/2** even if you spend it. Press **J** to find the matching piece in your pack, in a machine or on the ground. To recover dropped copper, aim away from machines and right-click nearby piles. Collect the second ingot to unlock research.
 
-After you double copper, **J** opens the Industry chapter. It follows the seven studies, your first electrically pressed plate, the factory checks and the six-coil order. A plate made by hand or a coil sitting in your pack won’t count. Use **Page Up** for Workshop and **Page Down** for Industry.
+After you double copper, **J** opens the Industry chapter. It follows the seven studies, your first electrically pressed plate, the factory checks and the six-coil order. Save one steel ingot for the LV bender. Only a plate pressed there counts toward Material Handling. Only coils delivered to the bench count toward the order. Use **Page Up** for Workshop and **Page Down** for Industry.
 
 Use **↑ / ↓** to select a step and **← / →** to cycle through its destinations. **Home** returns to the suggested step in the latest chapter. To show the compass, choose a destination and press **Enter** for **Track**. This stops **Follow steps** and returns you to the valley. You can also click the rows and controls.
 
@@ -148,11 +148,15 @@ In a list, click a button or use ↑ and ↓ to pick a row, ← and → to choos
 * **3 Routes** appears on stations with ports and shows connected equipment and cargo in transit. Press R here to choose a destination, aim at it and press I to inspect a utility route. The same socket and clearance checks apply here as in the world. Use B → Conveyor to lay belts.
 * **4 Research** and **5 Order** appear at the research bench. Check the sample wells, start or cancel a study, inspect the delivery record and take the solar reading here.
 
+Right-click the research bench and open **4 Research**. Choose one of the seven studies to see its requirements, unlocks and time. Click **Insert one** beside a sample well or **Fill both** to load available unlocked samples. Choose **Start**. The bench spends samples when it finishes. **Pause** keeps progress. **Cancel & return all** resets progress and gives the samples back.
+
+Use **↑ / ↓** for rows and **← / →** for actions, then **Enter** to confirm. **H** toggles a hint. Starting a study or reopening one in progress puts keyboard focus on **Pause** or **Resume**.
+
 To watch the instrument, right-click the research bench and click **5 Order**. Move the pointer off the pack slots before using numbered tab shortcuts, as those keys swap a hovered stack with the hotbar. Select the first row and press **Enter** to start the order. When the bench shows six coils received and four line records, choose **Read trace** and keep the panel open for four seconds. Use **Read again** to replay the reading without spending more coils.
 
 #### Crusher, wiremill and LV bender
 
-At the steam crusher, steam wiremill and LV bender, the **Station** tab keeps your [field pack](#field-pack) below the machine. Select a stack to highlight a matching input. The two side slots show what the machine holds. The center shows what one batch makes. The progress bar follows the live machine. The supply line identifies the boiler for steam or the turbine for LV power. Check it for faults if the machine stops. Time remaining assumes rated speed, so a shared supply can take longer.
+At the steam crusher, steam wiremill and LV bender, the **Station** tab keeps your [field pack](#field-pack) below the machine. Select a stack to highlight a matching input. The two side slots show what the machine holds. The center shows what one batch makes. The progress bar follows the live machine. The supply line identifies the boiler for steam or the turbine for LV power. When the machine stops, look for the station number and repair instruction. Aim at the machine to highlight its connected supply route back toward the source. For example, if the turbine is paused, go to the named turbine and press **P**. Time remaining assumes rated speed, so a shared supply can take longer.
 
 - Drag a stack onto the input or Shift-click it to load as much as fits. Right-click the input or output to take one. Active ingredients stay reserved. Clicking the input or pressing **G** loads one of the required material. **Shift+G** loads as many as fit.
 - Use **Space** to pause or resume. Click the recipe name to choose a crusher or wiremill job. The bender always presses steel plates. Take finished products from the output slot.

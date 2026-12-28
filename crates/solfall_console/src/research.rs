@@ -66,6 +66,7 @@ pub fn panel(factory: &Factory, id: Id) -> Result<Panel, String> {
                 format!("{loaded}/{BUFFER} in well · {pack} in pack"),
             )
             .item(item)
+            .cost(Cost::pack(factory, item, 1))
             .button(Button::new("Insert one", InsertOne(id, item), available)),
         );
     }
@@ -158,12 +159,16 @@ fn blocked(factory: &Factory, station: &Station, study: Study, hint: String) -> 
     if !factory.progress.copper_trial {
         return ("Copper trial pending".into(), hint);
     }
-    if let Some(required) = study
+    let mut missing = study
         .requires()
         .iter()
-        .find(|&&s| !factory.progress.researched(s))
-    {
-        return (format!("{} pending", required.name()), hint);
+        .filter(|&&s| !factory.progress.researched(s));
+    if let Some(first) = missing.next() {
+        let reason = match missing.next() {
+            Some(second) => format!("{} + {} pending", first.name(), second.name()),
+            None => format!("{} pending", first.name()),
+        };
+        return (reason, hint);
     }
     if study == Study::MaterialHandling && factory.progress.electric_plates == 0 {
         return ("Electric plate trial pending".into(), hint);
@@ -175,7 +180,9 @@ fn blocked(factory: &Factory, station: &Station, study: Study, hint: String) -> 
         }
         let pack = factory.inventory.get(item);
         let advice = if pack >= need - loaded {
-            format!("{pack} in your pack. Insert one at a time or fill both wells.")
+            format!(
+                "{pack} in your pack. Fill both loads unlocked samples. Press L over a pack stack to unlock it."
+            )
         } else {
             let recipe = if item == Item::RedSample {
                 Recipe::RedSample
@@ -183,9 +190,10 @@ fn blocked(factory: &Factory, station: &Station, study: Study, hint: String) -> 
                 Recipe::GreenSample
             };
             format!(
-                "{} · {} per batch at the workbench",
+                "{} · {} per batch at the {}",
                 recipe.name(),
-                recipe.output().1
+                recipe.output().1,
+                recipe.bench().expect("Handmade sample recipe").name()
             )
         };
         return (format!("{} · {loaded}/{need} in well", item.name()), advice);
@@ -276,6 +284,32 @@ mod tests {
         assert!(row.hint.is_none());
         assert_eq!(row.costs.len(), 2);
         assert!(row.costs.iter().all(|c| c.have == 4 && c.need == 4));
+    }
+
+    #[test]
+    fn electrical_hint_names_the_required_bench_and_both_branches_are_visible() {
+        let (mut f, id) = fixture();
+        f.progress.copper_trial = true;
+        let theory = study_row(&f, &f.stations[&id], ElectricalTheory);
+        let reason = theory.buttons[0].disabled.as_deref().unwrap();
+        assert!(
+            reason.contains(Metalworking.name()) && reason.contains(PrimitiveMetallurgy.name())
+        );
+        f.progress.studies.extend([
+            BasicMechanics,
+            Metalworking,
+            PrimitiveMetallurgy,
+            ElectricalTheory,
+        ]);
+        f.progress.electric_plates = 1;
+        f.inventory.add(RedSample, 4);
+        apply(&mut f, FillBoth(id)).unwrap();
+        let row = study_row(&f, &f.stations[&id], MaterialHandling);
+        assert!(
+            row.hint
+                .unwrap()
+                .contains(StationKind::EngineeringBench.name())
+        );
     }
 
     #[test]

@@ -4,7 +4,7 @@ use solfall_console::{
     inventory::{Command as Transfer, Port, Quantity},
     station::Command as Control,
 };
-use solfall_sim::{FUELS, Factory, Id, Item, LinkKind, Recipe, Station, StationKind, StationState};
+use solfall_sim::{FUELS, Factory, Id, Item, Recipe, Station, StationKind, StationState};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Op {
@@ -80,41 +80,6 @@ fn slots(station: &Station) -> Vec<Slot> {
     rows
 }
 
-// Ask the supplier directly, since a local fault can hide the upstream
-// one. The turbine's own status includes faults back to its boiler.
-fn supply(factory: &Factory, station: &Station) -> (Option<Id>, Option<String>) {
-    let (kind, supplier, missing) = if station.kind.can_receive(LinkKind::Power) {
-        (
-            LinkKind::Power,
-            "turbine",
-            "Connect a turbine with an LV cable",
-        )
-    } else if station.kind.can_receive(LinkKind::Steam) {
-        (
-            LinkKind::Steam,
-            "boiler",
-            "Connect a boiler with a steam pipe",
-        )
-    } else {
-        return (None, None);
-    };
-    let source = factory
-        .links
-        .iter()
-        .find(|link| link.to == station.id && link.kind == kind)
-        .map(|link| link.from);
-    let warning = match source {
-        None => Some(missing.into()),
-        Some(id) => match factory.station_state(id) {
-            StationState::Paused => Some(format!("Resume the {supplier}")),
-            StationState::VentBlocked => Some(format!("Clear the {supplier} vent")),
-            StationState::NeedsService | StationState::Warming => Some(factory.status(id)),
-            _ => None,
-        },
-    };
-    (source, warning)
-}
-
 impl Snapshot {
     pub fn has_output(&self) -> bool {
         self.recipe.is_some() || self.kind.storage()
@@ -174,7 +139,7 @@ impl Snapshot {
             _ => 0,
         };
         let rated_per_min = recipe.map_or(0, |r| 60 * r.output().1 / seconds);
-        let (supply, warning) = supply(factory, station);
+        let (supply, warning) = crate::shift::interface::station::supply(factory, station);
         let product = recipe.map(|r| r.output().0);
         // A previous product can still be ready after changing recipes.
         let output = product
@@ -382,7 +347,7 @@ mod tests {
     use Item::{Coal, CoalDust, CrushedCopper, Pipe, RawCopper, Stone, Water, Wood};
     use Quantity::{Half, Max, One};
     use solfall_console::apply;
-    use solfall_sim::{BUFFER, HZ, Tile};
+    use solfall_sim::{BUFFER, HZ, LinkKind, Tile};
 
     fn rig() -> (Factory, Id, Id) {
         let mut f = Factory::default();
@@ -433,7 +398,10 @@ mod tests {
         assert!(Snapshot::read(&f, 999).is_none());
         let view = Snapshot::read(&f, id).unwrap();
         assert_eq!((view.state, view.supply), (StationState::NeedsInput, None));
-        assert!(view.warning.unwrap().contains("Connect"));
+        assert_eq!(
+            view.warning.as_deref(),
+            Some("Steam pipe\nX boiler · E here")
+        );
         let before = f.clone();
         assert!(act(&mut f, id, Op::Load(Coal, One)).is_err());
         assert_eq!(f, before);
@@ -448,18 +416,21 @@ mod tests {
         f.connect(boiler, id, LinkKind::Steam).unwrap();
         let view = Snapshot::read(&f, id).unwrap();
         assert_eq!(view.supply, Some(boiler));
-        assert_eq!(view.warning.as_deref(), Some("Boiler needs water"));
+        assert_eq!(
+            view.warning,
+            Some(format!("Boiler needs water\nI at #{boiler}"))
+        );
         f.insert(boiler, Water, 1).unwrap();
         assert_eq!(
-            Snapshot::read(&f, id).unwrap().warning.as_deref(),
-            Some("Boiler needs fuel")
+            Snapshot::read(&f, id).unwrap().warning,
+            Some(format!("Boiler needs fuel\nI at #{boiler}"))
         );
         f.insert(boiler, Coal, 1).unwrap();
         assert_eq!(Snapshot::read(&f, id).unwrap().state, StationState::Warming);
         f.set_paused(boiler, true).unwrap();
         assert_eq!(
-            Snapshot::read(&f, id).unwrap().warning.as_deref(),
-            Some("Resume the boiler")
+            Snapshot::read(&f, id).unwrap().warning,
+            Some(format!("Boiler paused\nP at #{boiler}"))
         );
     }
 
@@ -612,7 +583,17 @@ mod tests {
         let (mut f, boiler, _) = rig();
         let turbine = install(&mut f, StationKind::Turbine, 1);
         let bender = install(&mut f, StationKind::Bender, 2);
-        let view = |f: &Factory| Snapshot::read(f, bender).unwrap();
+        let view = |f: &Factory| {
+            let panel = Snapshot::read(f, bender).unwrap();
+            if let Some(hint) = &panel.warning {
+                assert!(
+                    hint.lines().count() <= 2
+                        && hint.lines().all(|line| line.chars().count() <= 20),
+                    "{hint}"
+                );
+            }
+            panel
+        };
         assert!(view(&f).warning.unwrap().contains("LV cable"));
         f.inventory.add(Item::TinCable, 1);
         f.connect(turbine, bender, LinkKind::Power).unwrap();
@@ -620,17 +601,50 @@ mod tests {
         assert!(view(&f).warning.unwrap().contains("Steam pipe"));
         f.connect(boiler, turbine, LinkKind::Steam).unwrap();
         assert_eq!(view(&f).state, StationState::NeedsInput);
-        assert_eq!(view(&f).warning.as_deref(), Some("Boiler needs water"));
+        assert_eq!(
+            view(&f).warning,
+            Some(format!("Boiler needs water\nI at #{boiler}"))
+        );
         f.set_paused(turbine, true).unwrap();
-        assert_eq!(view(&f).warning.as_deref(), Some("Resume the turbine"));
+        assert_eq!(
+            view(&f).warning,
+            Some(format!("Turbine paused\nP at #{turbine}"))
+        );
         f.set_paused(turbine, false).unwrap();
+        f.stations.get_mut(&boiler).unwrap().blocked_vent = true;
+        assert_eq!(
+            view(&f).warning,
+            Some(format!("Boiler #{boiler}\nClear chimney"))
+        );
+        f.stations.get_mut(&boiler).unwrap().blocked_vent = false;
+        f.set_paused(boiler, true).unwrap();
+        assert_eq!(
+            view(&f).warning,
+            Some(format!("Boiler paused\nP at #{boiler}"))
+        );
+        f.set_paused(boiler, false).unwrap();
         f.insert(boiler, Water, 4).unwrap();
         f.insert(boiler, Coal, 4).unwrap();
+        assert_eq!(
+            view(&f).warning,
+            Some(format!("Boiler #{boiler}\nWait for heat"))
+        );
         run(&mut f, 120);
         assert_eq!(view(&f).warning, None);
         f.inventory.add(Item::Steel, 1);
         act(&mut f, bender, Op::Load(Item::Steel, One)).unwrap();
-        run(&mut f, 10);
+        run(&mut f, 2);
+        f.set_paused(turbine, true).unwrap();
+        run(&mut f, 1);
+        let stopped = view(&f);
+        assert_eq!(stopped.state, StationState::NeedsService);
+        assert_eq!(stopped.progress, 0.2);
+        assert_eq!(
+            stopped.warning,
+            Some(format!("Turbine paused\nP at #{turbine}"))
+        );
+        f.set_paused(turbine, false).unwrap();
+        run(&mut f, 8);
         let ready = view(&f);
         assert_eq!(
             (ready.recipe.unwrap(), ready.rated_per_min),

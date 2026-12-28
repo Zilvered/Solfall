@@ -44,6 +44,7 @@ struct Library {
 struct Palette {
     body: Handle<StandardMaterial>,
     active: Handle<StandardMaterial>,
+    supply: Handle<StandardMaterial>,
     allowed: Handle<StandardMaterial>,
     warning: Handle<StandardMaterial>,
     denied: Handle<StandardMaterial>,
@@ -53,6 +54,7 @@ struct Palette {
 
 struct Placed {
     pose: Preview,
+    supply: bool,
     activity: Activity,
     parts: Vec<(Motion, Entity)>,
     shadow: Option<Entity>,
@@ -62,6 +64,7 @@ struct Connected {
     path: Vec<Vec3>,
     frame: Entity,
     active: bool,
+    supply: bool,
     treads: Vec<(Vec3, Entity)>,
     cargo: Vec<(Item, Entity)>,
 }
@@ -120,6 +123,7 @@ impl Painter<'_, '_> {
         Palette {
             body: mat(Color::WHITE, AlphaMode::Opaque),
             active: mat(Color::linear_rgb(1.28, 1.38, 1.29), AlphaMode::Opaque),
+            supply: mat(Color::linear_rgb(1.35, 2.65, 2.55), AlphaMode::Opaque),
             allowed: mat(Color::srgba(0.38, 0.99, 0.86, 0.35), AlphaMode::Blend),
             warning: mat(Color::srgba(1., 0.68, 0.15, 0.42), AlphaMode::Blend),
             denied: mat(Color::srgba(1., 0.34, 0.22, 0.4), AlphaMode::Blend),
@@ -189,6 +193,7 @@ impl Placed {
         });
         Self {
             pose: p,
+            supply: false,
             activity: state,
             parts,
             shadow,
@@ -250,6 +255,7 @@ impl Connected {
             path: path.to_owned(),
             frame,
             active: false,
+            supply: false,
             treads,
             cargo: Vec::new(),
         }
@@ -261,9 +267,13 @@ impl Connected {
             let active = run
                 .last_flow
                 .is_some_and(|t| plant.ticks.saturating_sub(t) < 3);
-            if self.active != active {
+            let supply = plant.inspected.is_some()
+                && (plant.inspected == Some(key.1) || plant.suppliers.contains(&key.1));
+            if self.active != active || self.supply != supply {
                 let palette = lib.palette.as_ref().unwrap();
-                let material = if active {
+                let material = if supply {
+                    &palette.supply
+                } else if active {
                     &palette.active
                 } else {
                     &palette.body
@@ -273,6 +283,7 @@ impl Connected {
                     .entity(self.frame)
                     .insert(MeshMaterial3d(material.clone()));
                 self.active = active;
+                self.supply = supply;
             }
             return;
         }
@@ -383,6 +394,22 @@ pub(super) fn draw(plant: Res<Plant>, mut state: Local<Scene>, mut brush: Painte
             .placed
             .entry(id)
             .or_insert_with(|| Placed::new(p, s.activity, false, lib, &mut brush));
+        let supply = plant.suppliers.contains(&id);
+        if model.supply != supply {
+            let palette = lib.palette.as_ref().unwrap();
+            let material = if supply {
+                &palette.supply
+            } else {
+                &palette.body
+            };
+            for &(_, entity) in &model.parts {
+                brush
+                    .commands
+                    .entity(entity)
+                    .insert(MeshMaterial3d(material.clone()));
+            }
+            model.supply = supply;
+        }
         model.update(p, s.activity, &mut brush);
     }
     if let Some(old) = &scene.ghost
