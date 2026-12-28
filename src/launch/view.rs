@@ -15,7 +15,7 @@ const WIDTH: f32 = 632.;
 const HEIGHT: f32 = 760.;
 const INSET: f32 = 54.;
 const CONTENT: f32 = WIDTH - INSET * 2.;
-const ROWS: usize = 5;
+const ROWS: usize = 6;
 const ROW_Y: f32 = 246.;
 const PITCH: f32 = 82.;
 const ROW_H: f32 = 74.;
@@ -103,6 +103,7 @@ fn choices(p: &mut ChildSpawnerCommands, f: &Fonts) {
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Start,
                     justify_content: JustifyContent::Center,
+                    height: Percent(100.),
                     ..at(20., 0., CONTENT - 80., ROW_H - 4.)
                 },
                 FocusPolicy::Pass,
@@ -120,7 +121,10 @@ fn choices(p: &mut ChildSpawnerCommands, f: &Fonts) {
                 ));
             });
             row.spawn((
-                centered(CONTENT - 63., 0., 49., ROW_H - 4.),
+                Node {
+                    height: Percent(100.),
+                    ..centered(CONTENT - 63., 0., 49., ROW_H - 4.)
+                },
                 FocusPolicy::Pass,
             ))
             .with_child((
@@ -221,8 +225,17 @@ pub(super) fn paint(
     if !view.visible {
         return;
     }
-    for (choice, node, mut fill, mut border) in &mut buttons {
+    // Only the friends' build has six home actions. Other pages keep
+    // the same pointer positions, including pause and overwrite prompts.
+    let (top, pitch, height) = if view.choices.len() > 5 {
+        (224., 70., 64.)
+    } else {
+        (ROW_Y, PITCH, ROW_H)
+    };
+    for (choice, mut node, mut fill, mut border) in &mut buttons {
         let row = view.choices.get(choice.0);
+        node.top = Px(top + choice.0 as f32 * pitch);
+        node.height = Px(height);
         show(node, row.is_some());
         let Some(row) = row else { continue };
         let selected = choice.0 == view.selected;
@@ -300,8 +313,8 @@ mod tests {
             ids[row.0] = id;
             assert_eq!(*policy, FocusPolicy::Block);
             assert_eq!(node.display, Display::Flex);
-            assert_eq!(node.top, Px(ROW_Y + row.0 as f32 * PITCH));
-            assert_eq!(node.height, Px(ROW_H));
+            assert_eq!(node.top, Px(224. + row.0 as f32 * 70.));
+            assert_eq!(node.height, Px(64.));
         }
         assert!(!ids.contains(&Entity::PLACEHOLDER));
         assert_eq!(w.get::<BackgroundColor>(ids[1]).unwrap().0, GOLD);
@@ -323,6 +336,11 @@ mod tests {
         assert_eq!(w.get::<BorderColor>(ids[0]).unwrap().0, GOLD);
         assert_ne!(w.get::<BackgroundColor>(ids[0]).unwrap().0, GOLD);
         assert_ne!(w.get::<BackgroundColor>(ids[1]).unwrap().0, GOLD);
+        for (i, &id) in ids[..2].iter().enumerate() {
+            let node = w.get::<Node>(id).unwrap();
+            assert_eq!(node.top, Px(ROW_Y + i as f32 * PITCH));
+            assert_eq!(node.height, Px(ROW_H));
+        }
         for &id in &ids[2..] {
             assert_eq!(w.get::<Node>(id).unwrap().display, Display::None);
         }

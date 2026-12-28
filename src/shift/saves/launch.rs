@@ -18,6 +18,7 @@ pub enum Phase {
 pub enum Request {
     /// Selected manual slot and zero-based valley layout.
     New(u8, u8),
+    TourProfile(bool),
     Load(u8),
     Recover,
     Cancel,
@@ -28,6 +29,7 @@ pub struct Gateway {
     /// Auto is index 0. A metadata error does not mean the slot is empty.
     pub slots: [Result<Option<SlotInfo>, String>; 4],
     pub request: Option<Request>,
+    pub tour: bool,
     pub phase: Phase,
     pub error: String,
 }
@@ -37,6 +39,7 @@ impl Default for Gateway {
         Self {
             slots: std::array::from_fn(|_| Ok(None)),
             request: None,
+            tour: false,
             phase: Phase::Scanning,
             error: String::new(),
         }
@@ -79,8 +82,24 @@ pub(super) fn update(
             gateway.phase = Phase::Ready;
             return;
         }
+        (Phase::Ready, Some(Request::TourProfile(tour))) => {
+            let files = &mut *files;
+            let Some(other) = &mut files.alternate else {
+                return gateway.fail("Machine tour is unavailable.");
+            };
+            if files.jobs.busy() || other.busy() {
+                return gateway.fail("Wait for the save to finish.");
+            }
+            if tour != gateway.tour {
+                std::mem::swap(&mut files.jobs, other);
+                gateway.tour = tour;
+            }
+            gateway.slots = Gateway::scan(files);
+            gateway.error.clear();
+            return;
+        }
         (Phase::Ready, Some(Request::New(slot, layout))) => {
-            if !(1..=3).contains(&slot) || layout > 2 {
+            if !(1..=3).contains(&slot) || layout > 2 || (gateway.tour && layout != 0) {
                 return gateway.fail("Choose a manual slot and a valley.");
             }
             // Another window may have saved since this menu opened. Never
@@ -95,13 +114,20 @@ pub(super) fn update(
             if gateway.slots[slot as usize].is_err() {
                 return gateway.fail("Choose a readable manual slot.");
             }
-            live.enter(
-                Field::new_shift(live.field.works.factory.is_demo()),
-                Valley::new(layout),
-                Player::in_valley(),
-                Site::default(),
-                &mut files,
-            );
+            let (field, region, player) = if cfg!(feature = "machine-tour") && gateway.tour {
+                match super::super::tour::build() {
+                    Ok(world) => world,
+                    Err(reason) => return gateway.fail(reason),
+                }
+            } else {
+                (
+                    Field::new_shift(live.field.works.factory.is_demo()),
+                    Valley::new(layout),
+                    Player::in_valley(),
+                )
+            };
+            live.enter(field, region, player, Site::default(), &mut files);
+            report.machine_tour = gateway.tour;
             report.slot = slot;
             report.layout = layout;
             gateway.error.clear();
@@ -146,6 +172,7 @@ pub(super) fn update(
     };
     match live.restore(snapshot, &mut report, &mut files) {
         Ok(message) => {
+            report.machine_tour = gateway.tour;
             live.tell(Ok(message));
             gateway.phase = Phase::Entering;
         }

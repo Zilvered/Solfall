@@ -77,6 +77,10 @@ struct Navigation {
     pointer: Option<Vec2>,
 }
 
+const TOUR: usize = 3;
+const SETTINGS: usize = if cfg!(feature = "machine-tour") { 4 } else { 3 };
+const QUIT: usize = SETTINGS + 1;
+
 const MANUAL: [u8; 3] = [1, 2, 3];
 const SLOTS: [u8; 4] = [1, 2, 3, 0];
 
@@ -201,6 +205,14 @@ impl Navigation {
         self.go(Page::Home, usize::from(newest(gate).is_none()));
     }
 
+    fn choose_slot(&mut self, gate: &mut Gateway, layout: u8) {
+        if let Some(slot) = empty_manual(gate) {
+            self.choose_world(gate, slot, layout);
+        } else {
+            self.go(Page::Manual(layout), 3);
+        }
+    }
+
     fn choose_world(&mut self, gate: &mut Gateway, slot: u8, layout: u8) {
         if matches!(gate.slots[slot as usize], Ok(None)) && matches!(gate.slots[0], Ok(None)) {
             gate.request = Some(Request::New(slot, layout));
@@ -211,22 +223,28 @@ impl Navigation {
 
     fn back(&mut self, gate: &mut Gateway) {
         match self.page {
+            Page::Home if gate.tour => {
+                gate.request = Some(Request::TourProfile(false));
+                self.go(Page::Home, TOUR);
+            }
             Page::Home => return,
             Page::Backup(_) => {
                 gate.request = Some(Request::Cancel);
                 self.go(Page::Load, 4);
             }
+            Page::Manual(_) if gate.tour => self.go(Page::Home, 1),
             Page::Manual(layout) => self.go(Page::Valley, layout as usize),
             Page::Confirm { slot, layout } if empty_manual(gate).is_none() => {
                 self.go(Page::Manual(layout), usize::from(slot - 1));
             }
+            Page::Confirm { .. } if gate.tour => self.go(Page::Home, 1),
             Page::Confirm { layout, .. } => self.go(Page::Valley, layout as usize),
             Page::Load => self.go(Page::Home, 2),
             Page::Valley => self.go(Page::Home, 1),
-            Page::Settings => self.go(Page::Home, 3),
+            Page::Settings => self.go(Page::Home, SETTINGS),
             Page::Graphics => self.go(Page::Settings, 0),
             Page::Audio => self.go(Page::Settings, 1),
-            Page::Quit => self.go(Page::Home, 4),
+            Page::Quit => self.go(Page::Home, QUIT),
         }
         gate.error.clear();
     }
@@ -236,6 +254,7 @@ impl Navigation {
         gate.error.clear();
         match (self.page, index) {
             (Page::Home, 0) => gate.request = newest(gate).map(Request::Load),
+            (Page::Home, 1) if gate.tour => self.choose_slot(gate, 0),
             (Page::Home, 1) => self.go(Page::Valley, 0),
             (Page::Home, 2) => {
                 gate.phase = Phase::Scanning;
@@ -244,18 +263,17 @@ impl Navigation {
                     .unwrap_or(SLOTS.len());
                 self.go(Page::Load, selected);
             }
-            (Page::Home, 3) => self.go(Page::Settings, 0),
-            (Page::Home, 4) => self.go(Page::Quit, 1),
+            (Page::Home, _) if gate.tour => self.back(gate),
+            (Page::Home, TOUR) if cfg!(feature = "machine-tour") => {
+                gate.request = Some(Request::TourProfile(true));
+                // After the scan, disabled Continue falls through to Start fresh.
+                self.go(Page::Home, 0);
+            }
+            (Page::Home, SETTINGS) => self.go(Page::Settings, 0),
+            (Page::Home, QUIT) => self.go(Page::Quit, 1),
             (Page::Settings, 0) => self.go(Page::Graphics, 0),
             (Page::Settings, 1) => self.go(Page::Audio, 0),
-            (Page::Valley, 0..=2) => {
-                let layout = index as u8;
-                if let Some(slot) = empty_manual(gate) {
-                    self.choose_world(gate, slot, layout);
-                } else {
-                    self.go(Page::Manual(layout), 3);
-                }
-            }
+            (Page::Valley, 0..=2) => self.choose_slot(gate, index as u8),
             (Page::Manual(layout), 0..=2) => self.choose_world(gate, MANUAL[index], layout),
             (Page::Load, 0..=3) => gate.request = Some(Request::Load(SLOTS[index])),
             (Page::Backup(_), 0) => gate.request = Some(Request::Recover),
@@ -296,37 +314,61 @@ impl Presentation {
                     .unwrap_or_else(|| {
                         if gate.slots.iter().any(Result::is_err) {
                             "Some saves cannot be read".into()
+                        } else if gate.tour {
+                            "No saved tour yet".into()
                         } else {
                             "No saved shift yet".into()
                         }
                     });
-                Self::menu(
-                    if cfg!(feature = "first-plate-demo") {
-                        "First Plate Demo"
-                    } else {
-                        "River Valley"
-                    },
-                    if cfg!(feature = "first-plate-demo") {
-                        "Turn steam into electricity and press your first steel plate. Keep building after the trial."
-                    } else {
-                        "3 manual slots  ·  Autosave every 5 minutes"
-                    },
-                    vec![
+                let can_load = recent.is_some() || gate.slots.iter().any(Result::is_err);
+                if gate.tour {
+                    Self::menu(
+                        "Machine tour",
+                        "Explore 21 station types in a working factory. Press J to find a machine.",
+                        vec![
+                            Row::new("Continue tour", summary).available(recent.is_some()),
+                            Row::new("Start fresh tour", "Explore a fully stocked workshop"),
+                            Row::new("Load tour", "Choose a saved tour").available(can_load),
+                            Row::new("Back", "Return to First Plate"),
+                        ],
+                        "Tour saves are separate. Your First Plate workshop stays untouched.",
+                    )
+                } else {
+                    let mut rows = vec![
                         Row::new("Continue", summary).available(recent.is_some()),
                         Row::new("New shift", "Set up a workshop by the river"),
                         Row::new("Load shift", "Choose a save or recover a backup")
-                            .available(recent.is_some() || gate.slots.iter().any(Result::is_err)),
+                            .available(can_load),
                         Row::new("Settings", "Graphics and audio"),
                         Row::new("Quit", "Exit to desktop"),
-                    ],
-                    if cfg!(feature = "first-plate-demo") {
-                        "Demo saves stay here and do not carry over to the full game."
-                    } else if recent.is_some() {
-                        "Continue opens the most recent save."
-                    } else {
-                        "Gather stone and wood to build your first steam workshop."
-                    },
-                )
+                    ];
+                    if cfg!(feature = "machine-tour") {
+                        rows.insert(
+                            TOUR,
+                            Row::new("Machine tour", "Try every machine in a working factory"),
+                        );
+                    }
+                    Self::menu(
+                        if cfg!(feature = "first-plate-demo") {
+                            "First Plate Demo"
+                        } else {
+                            "River Valley"
+                        },
+                        if cfg!(feature = "first-plate-demo") {
+                            "Turn steam into electricity and press your first steel plate. Keep building after the trial."
+                        } else {
+                            "3 manual slots  ·  Autosave every 5 minutes"
+                        },
+                        rows,
+                        if cfg!(feature = "first-plate-demo") {
+                            "Demo saves stay here and do not carry over to the full game."
+                        } else if recent.is_some() {
+                            "Continue opens the most recent save."
+                        } else {
+                            "Gather stone and wood to build your first steam workshop."
+                        },
+                    )
+                }
             }
             Page::Valley => Self::menu(
                 "New shift",
@@ -361,14 +403,18 @@ impl Presentation {
                     .collect();
                 if new {
                     Self::menu(
-                        "Choose a slot",
+                        if gate.tour {
+                            "Choose a tour slot"
+                        } else {
+                            "Choose a slot"
+                        },
                         "No free manual slots.",
                         rows,
                         "You can review the choice before starting.",
                     )
                 } else {
                     Self::menu(
-                        "Load shift",
+                        if gate.tour { "Load tour" } else { "Load shift" },
                         "Choose a saved workshop.",
                         rows,
                         "The game checks the save before opening it.",
@@ -379,6 +425,9 @@ impl Presentation {
                 let manual = !matches!(gate.slots[slot as usize], Ok(None));
                 let auto = !matches!(gate.slots[0], Ok(None));
                 let warning = match (manual, auto) {
+                    (true, true) if gate.tour => format!("F6 replaces tour {}. The next autosave replaces tour Auto.",label(slot)),
+                    (true, false) if gate.tour => format!("F6 replaces tour {}. First Plate saves stay separate.",label(slot)),
+                    (false, _) if gate.tour => "The next tour autosave replaces tour Auto. First Plate saves stay separate.".into(),
                     (true, true) => format!(
                         "F6 replaces {}. The next autosave replaces the shared autosave.",
                         label(slot)
@@ -390,9 +439,31 @@ impl Presentation {
                     (false, _) => "The next automatic save replaces the shared autosave.".into(),
                 };
                 Self::menu(
-                    "Start a new shift?",
-                    format!("Valley {}  ·  {}", layout + 1, label(slot)),
-                    vec![Row::new("Start anyway", "Begin with an empty pack"), back()],
+                    if gate.tour {
+                        "Start a fresh tour?"
+                    } else {
+                        "Start a new shift?"
+                    },
+                    format!(
+                        "{}  ·  {}",
+                        if gate.tour {
+                            "Machine tour".into()
+                        } else {
+                            format!("Valley {}", layout + 1)
+                        },
+                        label(slot)
+                    ),
+                    vec![
+                        Row::new(
+                            "Start anyway",
+                            if gate.tour {
+                                "Start with the original machines and stock"
+                            } else {
+                                "Begin with an empty pack"
+                            },
+                        ),
+                        back(),
+                    ],
                     warning,
                 )
             }
@@ -693,6 +764,44 @@ mod tests {
         nav.go(Page::Valley, 1);
         nav.activate(&mut gate);
         assert!(matches!(gate.request, Some(Request::New(3, 1))));
+    }
+
+    #[test]
+    fn only_the_friends_build_offers_the_tour() {
+        let mut gate = Gateway::default();
+        let mut nav = Navigation::default();
+        nav.home(&gate);
+        let home = Presentation::describe(&nav, &gate);
+        assert_eq!(home.choices.len(), QUIT + 1);
+        nav.selected = TOUR;
+        nav.activate(&mut gate);
+        if cfg!(feature = "machine-tour") {
+            assert!(matches!(gate.request, Some(Request::TourProfile(true))));
+        } else {
+            assert_eq!(nav.page, Page::Settings);
+            assert!(gate.request.is_none());
+        }
+    }
+
+    #[test]
+    fn fresh_tour_checks_its_own_autosave_and_defaults_to_cancel() {
+        let mut gate = Gateway {
+            tour: true,
+            slots: [file(14), file(13), Ok(None), Ok(None)],
+            ..default()
+        };
+        let mut nav = Navigation::default();
+        nav.go(Page::Home, 1);
+        nav.activate(&mut gate);
+        assert_eq!(nav.page, Page::Confirm { slot: 2, layout: 0 });
+        assert_eq!(nav.selected, 1);
+        assert!(gate.request.is_none());
+        nav.activate(&mut gate);
+        assert_eq!(nav.page, Page::Home);
+        assert!(gate.request.is_none());
+        nav.back(&mut gate);
+        assert!(matches!(gate.request, Some(Request::TourProfile(false))));
+        assert_eq!(nav.selected, TOUR);
     }
 
     #[test]

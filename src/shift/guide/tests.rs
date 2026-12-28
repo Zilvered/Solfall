@@ -11,6 +11,7 @@ fn opening() -> App {
         .insert_resource(Player::in_valley())
         .insert_resource(Valley::new(0))
         .insert_resource(Report {
+            machine_tour: false,
             slot: 1,
             layout: 0,
             busy: false,

@@ -581,38 +581,47 @@ fn main() -> AppExit {
     } else {
         plugins.disable::<bevy::audio::AudioPlugin>()
     };
-    app.add_plugins(plugins.set(WindowPlugin {
-        primary_window: Some(Window {
-            // The standalone packager verifies this application ID before staging.
-            #[cfg(all(
-                feature = "first-plate-demo",
-                not(any(
-                    debug_assertions,
-                    feature = "dev-mcp",
-                    feature = "playtest-tools",
-                    feature = "benchmark"
-                ))
-            ))]
-            name: Some("SOLFALL_FIRST_PLATE_PUBLIC_1".into()),
-            title: if cfg!(feature = "first-plate-demo") {
-                format!("{} First Plate Demo  |  {site}", brand::NAME)
-            } else {
-                format!("{} {VERSION}  |  {site}", brand::NAME)
-            },
-            present_mode: bevy::window::PresentMode::Fifo,
-            visible: !test && !tour,
-            focused: !test && !tour,
-            skip_taskbar: test,
-            resolution: WindowResolution::new(size.0, size.1).with_scale_factor_override(1.),
-            resize_constraints: WindowResizeConstraints {
-                min_width: 800.,
-                min_height: 500.,
+    app.add_plugins(
+        plugins.set(WindowPlugin {
+            primary_window: Some(Window {
+                // The standalone packager verifies this application ID before staging.
+                #[cfg(all(
+                    feature = "first-plate-demo",
+                    not(any(
+                        debug_assertions,
+                        feature = "dev-mcp",
+                        feature = "playtest-tools",
+                        feature = "benchmark"
+                    ))
+                ))]
+                name: Some(
+                    if cfg!(feature = "machine-tour") {
+                        "SOLFALL_FIRST_PLATE_TOUR_1"
+                    } else {
+                        "SOLFALL_FIRST_PLATE_PUBLIC_1"
+                    }
+                    .into(),
+                ),
+                title: if cfg!(feature = "first-plate-demo") {
+                    format!("{} First Plate Demo  |  {site}", brand::NAME)
+                } else {
+                    format!("{} {VERSION}  |  {site}", brand::NAME)
+                },
+                present_mode: bevy::window::PresentMode::Fifo,
+                visible: !test && !tour,
+                focused: !test && !tour,
+                skip_taskbar: test,
+                resolution: WindowResolution::new(size.0, size.1).with_scale_factor_override(1.),
+                resize_constraints: WindowResizeConstraints {
+                    min_width: 800.,
+                    min_height: 500.,
+                    ..default()
+                },
                 ..default()
-            },
+            }),
             ..default()
         }),
-        ..default()
-    }))
+    )
     .insert_resource(ClearColor(yard::SKY))
     .insert_resource(graphics::Panel::launch(
         (remote || (!test && !tour)).then(|| checkpoint::root(remote)),

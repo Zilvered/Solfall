@@ -305,6 +305,7 @@ fn movement_editor_owns_escape_and_blocks_underlying_pause_actions() {
         "The yard has no editor"
     );
     app.insert_resource(shift::saves::Report {
+        machine_tour: false,
         slot: 1,
         layout: 0,
         busy: false,

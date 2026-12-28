@@ -280,6 +280,7 @@ mod tests {
             .init_resource::<Player>()
             .init_resource::<Field>()
             .insert_resource(Report {
+                machine_tour: false,
                 slot: 1,
                 layout: 0,
                 busy: false,

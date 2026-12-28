@@ -51,8 +51,18 @@ impl Dialog {
     }
 }
 
+fn save_action(report: &Report) -> &'static str {
+    if report.machine_tour {
+        "Save tour"
+    } else {
+        "Save shift"
+    }
+}
+
 impl Page {
     fn present(self, desk: &Desk, report: &Report) -> Presentation {
+        let tour = report.machine_tour;
+        let session = if tour { "tour" } else { "shift" };
         let mut menu = match self {
             Self::Home => {
                 let can_save = report.recovery == 0 && !report.busy;
@@ -65,13 +75,17 @@ impl Page {
                 };
                 Presentation::menu(
                     "Save / quit",
-                    format!(
-                        "Valley {}    /    {} selected",
-                        report.layout + 1,
-                        label(report.slot)
-                    ),
+                    if tour {
+                        format!("Machine tour    /    {} selected", label(report.slot))
+                    } else {
+                        format!(
+                            "Valley {}    /    {} selected",
+                            report.layout + 1,
+                            label(report.slot)
+                        )
+                    },
                     vec![
-                        Row::new("Save shift", "Choose a manual slot").available(can_save),
+                        Row::new(save_action(report), "Choose a manual slot").available(can_save),
                         Row::new("Save and quit", "Close after the save succeeds")
                             .available(can_save),
                         Row::new("Quit without saving", "Leave your saves unchanged")
@@ -97,7 +111,11 @@ impl Page {
                     .collect();
                 rows.push(back());
                 Presentation::menu(
-                    if quit { "Save and quit" } else { "Save shift" },
+                    if quit {
+                        "Save and quit"
+                    } else {
+                        save_action(report)
+                    },
                     "Choose a manual slot. You can review an existing save before replacing it.",
                     rows,
                     "An empty slot saves immediately.",
@@ -106,9 +124,9 @@ impl Page {
             Self::Replace { slot, quit } => Presentation::menu(
                 format!("Replace {}?", label(slot)).as_str(),
                 if quit {
-                    "Save this shift here and quit after the save succeeds."
+                    format!("Save this {session} here and quit after the save succeeds.")
                 } else {
-                    "Save this shift in place of the existing one."
+                    format!("Save this {session} in place of the existing one.")
                 },
                 vec![
                     Row::new("Replace save", format!("Write to {}", label(slot))),
@@ -117,22 +135,26 @@ impl Page {
                 "Choose Back to pick a different slot.",
             ),
             Self::Discard => Presentation::menu(
-                "Leave this shift?",
+                &format!("Leave this {session}?"),
                 "All progress since your last save will be lost.",
                 vec![Row::new("Quit without saving", "Exit to desktop"), back()],
                 "Choose Back to keep playing or save first.",
             ),
             Self::Writing { .. } => Presentation::menu(
-                "Saving shift",
+                &format!("Saving {session}"),
                 "Please wait for the save to finish.",
                 vec![],
                 "",
             ),
             Self::Saved => Presentation::menu(
-                "Shift saved",
+                if tour { "Tour saved" } else { "Shift saved" },
                 format!("Your workshop is saved in {}.", label(report.slot)),
                 vec![Row::new("Back", "Return to the pause menu")],
-                "Continue opens the most recent save next time.",
+                if tour {
+                    "Choose Machine tour, then Continue tour to return."
+                } else {
+                    "Continue opens the most recent save next time."
+                },
             ),
             Self::Failed => Presentation::menu(
                 "Save failed",
@@ -273,7 +295,7 @@ pub(super) fn navigate(
         menu.visible = false;
     } else if redraw {
         *menu = if desk.request == Some(Request::Scan) {
-            Presentation::menu("Save shift", "Checking manual slots…", vec![], "")
+            Presentation::menu(save_action(&report), "Checking manual slots…", vec![], "")
         } else {
             dialog.page.present(&desk, &report)
         };
@@ -314,6 +336,7 @@ mod tests {
             ..default()
         })
         .insert_resource(Report {
+            machine_tour: false,
             slot: 1,
             layout: 0,
             busy: false,

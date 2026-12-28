@@ -6,6 +6,7 @@ mod order;
 mod panel;
 pub(super) mod receipt;
 mod steps;
+mod tour;
 pub(super) use steps::batch_target;
 #[cfg(test)]
 mod tests;
@@ -107,6 +108,8 @@ struct WorkshopRecord {
 #[derive(Resource, Default)]
 pub(crate) struct Guide {
     record: Option<WorkshopRecord>,
+    tour: bool,
+    live: Option<tour::Card>,
     pub(crate) open: bool,
     chapter: Chapter,
     industry_unlocked: bool,
@@ -174,6 +177,10 @@ impl Guide {
         if chapter == Chapter::Industry && !self.industry_unlocked {
             return;
         }
+        if self.tour {
+            self.selected = 0;
+            self.focus = 0;
+        }
         self.chapter = chapter;
         self.opening = true;
         self.preview = None;
@@ -183,6 +190,7 @@ impl Guide {
         match choice {
             Choice::Select(index) => self.select(index),
             Choice::Chapter(chapter) => self.open_chapter(chapter),
+            Choice::Goal if self.tour => self.open_chapter(Chapter::Workshop),
             Choice::Goal => self.open_chapter(self.current_chapter()),
             Choice::Prev | Choice::Next => {
                 let Some(entry) = self.entries.get(self.selected) else {
@@ -191,6 +199,16 @@ impl Guide {
                 let n = entry.targets.len().max(1);
                 let step = if choice == Choice::Next { 1 } else { n - 1 };
                 self.focus = (self.focus + step) % n;
+            }
+            Choice::Follow if self.tour => {
+                if self.selected + 1 < self.entries.len() {
+                    self.select(self.selected + 1);
+                } else {
+                    self.open_chapter(match self.chapter {
+                        Chapter::Workshop => Chapter::Industry,
+                        Chapter::Industry => Chapter::Workshop,
+                    });
+                }
             }
             Choice::Follow => {
                 if !self.industry_unlocked && !self.tutorial_off {
@@ -267,21 +285,27 @@ impl Guide {
                     stations: f.stations.len(),
                     connections: f.links.len(),
                 });
-        self.entries = match self.chapter {
-            Chapter::Workshop => steps::entries(field),
-            Chapter::Industry => industry::entries(field),
-        };
-        self.goal = match self.chapter {
-            Chapter::Workshop => steps::goal(field, &self.entries),
-            Chapter::Industry => self
-                .entries
-                .iter()
-                .position(|step| !step.done)
-                .unwrap_or(self.entries.len() - 1),
-        };
-        if self.opening || self.selected >= self.entries.len() {
+        if self.tour {
+            self.entries = tour::entries(field, self.chapter);
+            self.goal = 0;
+        } else {
+            self.entries = match self.chapter {
+                Chapter::Workshop => steps::entries(field),
+                Chapter::Industry => industry::entries(field),
+            };
+            self.goal = match self.chapter {
+                Chapter::Workshop => steps::goal(field, &self.entries),
+                Chapter::Industry => self
+                    .entries
+                    .iter()
+                    .position(|step| !step.done)
+                    .unwrap_or(self.entries.len() - 1),
+            };
+        }
+        let reset = self.opening && !self.tour;
+        self.opening = false;
+        if reset || self.selected >= self.entries.len() {
             self.select(self.goal);
-            self.opening = false;
         } else if let Some(entry) = self.entries.get(self.selected) {
             self.focus = entry
                 .targets
@@ -322,9 +346,15 @@ pub(crate) fn input(
         return false;
     }
     guide.open = true;
-    guide.industry_unlocked = field.works.factory.progress.copper_trial;
-    let chapter = guide.current_chapter();
-    guide.open_chapter(chapter);
+    guide.tour = cfg!(feature = "machine-tour") && field.machine_tour;
+    guide.industry_unlocked = guide.tour || field.works.factory.progress.copper_trial;
+    if guide.tour {
+        // Keep the last machine and example while the player walks over.
+        guide.opening = true;
+    } else {
+        let chapter = guide.current_chapter();
+        guide.open_chapter(chapter);
+    }
     guide.click = None;
     true
 }
@@ -391,7 +421,10 @@ pub(super) fn update(
         last.book_tick = tick;
         last.revision = field.revision;
     }
-    if guide.pin == Some(Destination::DroppedCopper) && receipt::pile(&field).is_none() {
+    let removed = guide.tour
+        && matches!(guide.pin, Some(Destination::Unit(id)) if !field.works.factory.stations.contains_key(&id));
+    if removed || (guide.pin == Some(Destination::DroppedCopper) && receipt::pile(&field).is_none())
+    {
         guide.choose(Choice::Clear);
     }
     if guide.pin.is_none() {
@@ -414,6 +447,7 @@ pub(super) fn update(
         let next = guide.destination();
         if rebuild || next != last.preview {
             guide.preview = next.and_then(|d| navigation::locate(d, &field, &valley, &player));
+            guide.live = guide.tour.then(|| tour::card(&field, next));
             last.preview = next;
         }
     }
@@ -462,6 +496,7 @@ impl Guide {
             .map(|c| json!({"item":c.item.name(), "have":c.have, "need":c.need}))
             .collect::<Vec<_>>();
         json!({
+            "tour": self.tour, "live": self.live.as_ref().map(|c|json!({"title":c.title,"status":c.status,"flow":c.flow})),
             "open": self.open, "selected": self.selected, "goal": self.goal,
             "chapter": match self.chapter { Chapter::Workshop => "Workshop", Chapter::Industry => "Industry" },
             "focus": self.focus, "title": entry.map(|e| e.title),

@@ -76,6 +76,26 @@ cargo build --locked --release --no-default-features --features first-plate-demo
 
 The [packager](tools/demo/package.ps1) uses Cargo’s local dependency cache for notices. It writes a folder, a ZIP and its SHA-256 checksum. Extract the ZIP before opening `Solfall/solfall.exe`. The included [tester guide](tools/demo/Tester%20Guide.txt) covers the first steps and saving. Keep private test builds out of Git.
 
+### Machine tour for friends
+
+In the friends build choose **Machine tour → Start fresh tour** at the title. **New shift** still starts First Plate from scratch. The tour opens in a stocked Valley 1 with all studies unlocked. You can walk around, open machines, take outputs, change recipes, move equipment and rebuild lines. The machines consume real supplies. Start another fresh tour to reset the layout and stock.
+
+Press **J** to find a machine. Choose **Workshop** or **Industry**, then click a name to see its job and live status. **T** advances to the next type. **Left / Right** compare examples of the same type. **Enter** tracks the selected machine, **Backspace** clears the marker and **Home** returns the guide to the first stop. Right-click a machine in the world to inspect it.
+
+- Start between the three benches and two furnaces. The wooden crate at the end of the row has spare materials.
+- Follow the river pumps and boilers to the steam crusher, hammer and wiremill. Take crushed ore back to the Hearth by hand.
+- Follow steel from industrial storage through the splitter, both belt lanes and the merger to a powered LV bender. Check for plates in the second store.
+- In the north, follow copper and iron from the drills to the assemblers. Open the research bench after the sixth coil arrives to read the trace.
+
+Use **Machine tour → Continue tour** or **Load tour** after restarting. Tour manual saves, backups and autosave live in `machine-tour` inside the [demo save folder](#saving-a-shift). Tour saves stay separate from ordinary shifts. Graphics, audio and control settings are shared with First Plate.
+
+To package the friends build, keep the path remapping from the [demo instructions](#first-plate-demo) and run both commands below. The packager checks which edition the executable contains. The ordinary demo command omits the tour.
+
+```powershell
+cargo build --locked --release --no-default-features --features machine-tour --bin solfall
+./tools/demo/package.ps1 -MachineTour -ReleaseDir ./target/release -OutputDir './build/Solfall Friends Playtest'
+```
+
 ### Field pack
 
 **E** or **Tab** opens and closes the pack. **1–0** or the wheel in the world selects the active hand. **F** swaps hands. Select a pick for seams and outcrops, an axe for standing trees and resin, or a shovel for clay and sand. If you run out of loose stone, select an empty slot and chip an outcrop one stone at a time. Stone gathering tools last 384 units. Iron tools last 1,152 and swing faster. Existing saves retain the same percentage of wear. The wooden hammer remains reusable.

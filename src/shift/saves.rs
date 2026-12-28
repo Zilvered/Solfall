@@ -27,6 +27,7 @@ const PERIOD: u64 = 5 * 60 * HZ as u64;
 pub struct Report {
     /// Zero selects the automatic slot. Manual slots are 1 through 3.
     pub slot: u8,
+    pub machine_tour: bool,
     pub layout: u8,
     pub busy: bool,
     pub saved: u64,
@@ -38,6 +39,8 @@ pub struct Report {
 #[derive(Resource)]
 struct Files {
     jobs: Checkpoints<Snapshot>,
+    // The title swaps these only while both workers are idle.
+    alternate: Option<Checkpoints<Snapshot>>,
     confirmation: Option<Snapshot>,
     next_auto: u64,
 }
@@ -54,8 +57,15 @@ fn configure(app: &mut App, layout: u8, root: PathBuf) {
         } else {
             |s| s.validate_for(false)
         };
+    let alternate = (cfg!(feature = "machine-tour")
+        && app.world().resource::<Field>().works.factory.is_demo())
+    .then(|| {
+        Checkpoints::new(root.join("machine-tour"), VERSION, Snapshot::validate_tour)
+            .with_decoder(Snapshot::decode)
+    });
     app.insert_resource(Report {
         slot: 1,
+        machine_tour: false,
         layout,
         busy: false,
         saved: 0,
@@ -64,6 +74,7 @@ fn configure(app: &mut App, layout: u8, root: PathBuf) {
     })
     .init_resource::<paused::Desk>()
     .insert_resource(Files {
+        alternate,
         jobs: Checkpoints::new(root, VERSION, validate).with_decoder(Snapshot::decode),
         confirmation: None,
         next_auto: PERIOD,
@@ -85,6 +96,8 @@ fn configure(app: &mut App, layout: u8, root: PathBuf) {
 
 #[derive(Serialize, Deserialize)]
 struct Snapshot {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    machine_tour: bool,
     layout: u8,
     harvest: HarvestState,
     works: Installations,
@@ -133,6 +146,7 @@ impl Snapshot {
     fn capture(layout: u8, field: &Field, valley: &Valley, player: &Player, site: &Site) -> Self {
         Self {
             layout,
+            machine_tour: field.machine_tour,
             harvest: valley.state().clone(),
             works: field.works.clone(),
             pack: field.pack.layout.clone(),
@@ -153,7 +167,17 @@ impl Snapshot {
         }
     }
 
+    fn validate_tour(&self) -> Result<(), String> {
+        if !self.machine_tour || self.works.factory.is_demo() || self.layout != 0 {
+            return Err("Choose a Machine tour save".into());
+        }
+        self.validate()
+    }
+
     fn validate_for(&self, demo: bool) -> Result<(), String> {
+        if self.machine_tour {
+            return Err("Open this save from Machine tour".into());
+        }
         let f = &self.works.factory;
         if demo != f.is_demo() {
             return Err("The demo and full game use separate saves".into());
@@ -288,6 +312,7 @@ impl Live<'_> {
         player.pitch = snapshot.pitch;
 
         let mut field = Field {
+            machine_tour: snapshot.machine_tour,
             works: snapshot.works,
             drops: snapshot.drops,
             remainder: snapshot.remainder,
@@ -627,6 +652,32 @@ mod tests {
         assert!(demo.validate_for(true).is_err());
         demo.pack.builds[0] = Some(Blueprint::Station(StationKind::Bender));
         demo.validate_for(true).unwrap();
+    }
+
+    #[test]
+    fn tour_saves_are_exclusive_to_the_tour_and_its_terrain() {
+        let (field, valley, player) = super::super::tour::build().unwrap();
+        let mut save = Snapshot::capture(0, &field, &valley, &player, &Site::default());
+        assert!(save.validate_for(true).is_err());
+        assert!(save.validate_for(false).is_err());
+        save.validate_tour().unwrap();
+        save.layout = 1;
+        assert!(save.validate_tour().is_err());
+        for demo in [true, false] {
+            let mut ordinary = Snapshot::capture(
+                0,
+                &Field::new_shift(demo),
+                &Valley::new(0),
+                &Player::in_valley(),
+                &Site::default(),
+            );
+            assert!(ordinary.validate_tour().is_err());
+            ordinary.validate_for(demo).unwrap();
+            if demo {
+                ordinary.machine_tour = true;
+                assert!(ordinary.validate_tour().is_err());
+            }
+        }
     }
 
     #[test]

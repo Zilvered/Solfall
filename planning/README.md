@@ -4,6 +4,8 @@
 
 **Private First Plate demo.** The [Windows package](../README.md#first-plate-demo) uses a separate profile and stops progression at the electric plate. Players can keep building after the trial. The [replays](../tools/mcp/README.md#first-plate-demo) cover the four studies, a stalled press, recovery and continued play. A clean install on another PC, fresh player sessions and distribution through Steam still need verification against the [weekly release plan](early-access.md#weekly-release-plan).
 
+**Friends playtest.** The optional [Machine tour](../README.md#machine-tour-for-friends) has 43 stations covering all 21 types, including working steam machines, split conveyors and two drill lines. [Test the tour](../tools/mcp/README.md#machine-tour) independently from a new First Plate shift. Keep cold-start feedback distinct from feedback after seeing the examples.
+
 ## Powered Lines tester pilot
 
 The [offline Windows benchmark](../README.md#powered-lines-benchmark-pilot) and First Shift share the reviewed NanoLize factory simulation. Build `ports-2` uses the integrated Low graphics profile with VSync off. Route `powered-v2` keeps seed 0 and the original section counts, with straight utility lanes clear of neighboring machines on a level deck above the terrain. Keep these results separate from `ports-1`, `clearance-1` and `powered-v1` reports. Each line has five processors, three warmed boilers, two turbines, one crate, five belts, three steam links and two power cables. Testing uses preloaded materials, direct placement and a 110-tick head start. Expected measured production for 50, 250, 1,000 and 5,000 processors is 30, 250, 1,000 and 3,000 coils respectively.

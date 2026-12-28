@@ -105,6 +105,7 @@ pub(super) fn icons(
 
 #[derive(Component)]
 pub(super) enum FieldText {
+    GuideKey,
     Heading,
     Step,
     Activity,
@@ -202,9 +203,12 @@ fn dock(parent: &mut ChildSpawnerCommands, fonts: &Fonts) {
                             BackgroundColor(INK),
                         ))
                         .with_child(fonts.label(key, 18., true, GOLD));
-                    panel
-                        .spawn(at(59., y, 100., 29.))
-                        .with_child(fonts.label(action, 19., true, CREAM));
+                    panel.spawn(at(59., y, 100., 29.)).with_children(|cell| {
+                        let mut label = cell.spawn(fonts.label(action, 19., true, CREAM));
+                        if key == "J" {
+                            label.insert(FieldText::GuideKey);
+                        }
+                    });
                 }
             });
     }
@@ -383,6 +387,9 @@ pub(super) fn objective(field: &Field) -> String {
     use solfall_sim::StationKind::{self, *};
     if let Some(hint) = field.workshop.objective() {
         return hint.into();
+    }
+    if field.machine_tour {
+        return "J    Find a machine\nRight-click to inspect".into();
     }
     let f = &field.works.factory;
     let bag = &f.inventory;
@@ -633,6 +640,13 @@ pub(super) fn refresh(
     }
     for (field, mut text) in &mut fields {
         let value = match field {
+            FieldText::GuideKey => if f.machine_tour {
+                "Tour guide"
+            } else {
+                "Field guide"
+            }
+            .into(),
+            FieldText::Heading if f.machine_tour => "MACHINE TOUR".into(),
             FieldText::Heading => state
                 .instruction
                 .as_ref()

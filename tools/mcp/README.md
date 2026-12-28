@@ -216,6 +216,15 @@ Build the development client with `cargo build --locked --profile prototype --fe
 
 Run `node tools/mcp/progress.mjs demo` for the complete route. The replay starts empty, holds C for normal gathering, checks tool wear and carries earned saves between five sessions. For quicker material collection, you can also build with `--features dev-mcp,first-plate-demo,playtest-tools`. The log records which gathering method is active. To resume after a stage, append the quoted path to `opening.sav`, `electrical.sav`, `supplies.sav` or `steel.sav`. Use the same build throughout. The [standalone package](../../README.md#first-plate-demo) excludes both development features.
 
+### Machine tour
+
+Use `cargo build --locked --profile prototype --features dev-mcp,machine-tour --bin solfall` and set `SOLFALL_EXE` to this build. Leave `playtest-tools` off to check the controls friends will get.
+
+- Run `node tools/mcp/machine-tour.mjs --small` or `--720`. The replay starts First Plate and the tour from the title. It checks the tools, every live guide target, transfers on all 39 routes, tracking and a Workbench interaction. It saves and reloads the tour, continues it after restart, then damages only a temporary copy of the tour save and backs out of recovery to continue the original shift.
+- Run `node tools/mcp/start-shift.mjs --machine-tour --small` to check normal title navigation, graphics, full slots and backup recovery with the extra option. Use `demo-scope.mjs --small` for the ordinary shift’s limits.
+
+For a hands-on check follow the [four stops](../../README.md#machine-tour-for-friends), pause a boiler and check the downstream status. Resume it and compare both LV assemblers with **J**. Save and reopen the tour, then start a fresh tour and check the original supply crate.
+
 ### Two automated production lines
 
 Run `node tools/mcp/paired-lines.mjs` with the full game and `dev-mcp`. The replay starts on Valley 1 with studies and a construction kit supplied. It clears the shore pipe route, places 15 stations and pays for one water pipe, two steam pipes, eight LV cables and nine directional belts. Both drills mine actual deposits. One boiler shares steam between two turbines, each with four separate cable connections.

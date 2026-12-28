@@ -18,6 +18,7 @@ resolver = "3"
 [features]
 benchmark = ["solfall_sim/reference-lines"]
 first-plate-demo = []
+machine-tour = ["first-plate-demo"]
 playtest-tools = []
 dev-mcp = ["bevy/bevy_remote"]
 

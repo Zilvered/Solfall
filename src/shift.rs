@@ -13,6 +13,7 @@ mod markers;
 mod pack;
 pub mod saves;
 pub mod showcase;
+mod tour;
 mod vents;
 mod workshop;
 use crate::{
@@ -120,6 +121,7 @@ enum Method {
 
 #[derive(Resource)]
 pub struct Field {
+    machine_tour: bool,
     pub works: Installations,
     build_menu: build_menu::Menu,
     build: construction::Construction,
@@ -143,6 +145,7 @@ pub struct Field {
 impl Default for Field {
     fn default() -> Self {
         Self {
+            machine_tour: false,
             works: default(),
             build_menu: default(),
             build: default(),
@@ -413,7 +416,7 @@ impl Field {
             .map(|(k, v)| (k.name(), v))
             .collect();
         serde_json::json!({"items":items, "sound":self.cue.map(|cue|format!("{cue:?}")), "crafting": self.crafting.report(), "quick_gather": QUICK_GATHER, "pack":self.pack.report(), "hud":interface::hotbar::report(self, layers),"wear":self.pack.layout.wear(self.pack.layout.hand()),"drops":self.drops,"swing":self.swing,"ticks":self.works.factory.ticks,
-            "demo":self.works.factory.is_demo(), "objective":interface::objective(self), "workshop":self.workshop.report(self), "message":self.message,"target":match self.target {Target::Resource(id)=>Some(id),_=>None}})
+            "demo":self.works.factory.is_demo(), "machineTour":self.machine_tour, "objective":interface::objective(self), "workshop":self.workshop.report(self), "message":self.message,"target":match self.target {Target::Resource(id)=>Some(id),_=>None}})
     }
 }
 

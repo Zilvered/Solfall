@@ -3,7 +3,9 @@
 # $env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$HOME=/build" + [char]31 + "--remap-path-prefix=" + $HOME.Replace('\','/') + "=/build"
 # cargo build --locked --release --no-default-features --features first-plate-demo --bin solfall
 # ./tools/demo/package.ps1 -ReleaseDir ./target/release -OutputDir './build/Solfall First Plate'
+# For the friends build use --features machine-tour and pass -MachineTour here.
 param(
+    [switch]$MachineTour,
     [Parameter(Mandatory)][string]$ReleaseDir,
     [Parameter(Mandatory)][string]$OutputDir,
     [ValidateNotNullOrEmpty()][string]$DisplayName = 'Solfall'
@@ -29,16 +31,23 @@ if ($pe -lt 64 -or $pe -gt $binary.Length - 26 -or
     [BitConverter]::ToUInt16($binary, $pe + 24) -ne 0x20b) {
     throw 'Expected the Windows x64 build.'
 }
-$marker = 'SOLFALL_FIRST_PLATE_PUBLIC_1'
-if (![Text.Encoding]::Latin1.GetString($binary).Contains($marker)) {
-    throw 'Missing demo-only marker. Rebuild with the release command at the top of this script.'
+$feature = $MachineTour ? 'machine-tour' : 'first-plate-demo'
+$markers = @{
+    'machine-tour' = 'SOLFALL_FIRST_PLATE_TOUR_1'
+    'first-plate-demo' = 'SOLFALL_FIRST_PLATE_PUBLIC_1'
 }
+$bytesAsText = [Text.Encoding]::Latin1.GetString($binary)
+$found = @($markers.Keys | Where-Object { $bytesAsText.Contains($markers[$_]) })
+if ($found.Count -ne 1 -or $found[0] -ne $feature) {
+    throw "Wrong edition. Expected the release built with --no-default-features --features $feature."
+}
+$bytesAsText = $null
 
 # Use the Windows graph from the local build cache, including embedded fonts.
 $cargo = (Get-Command cargo.exe -CommandType Application -ErrorAction SilentlyContinue).Source
 if (!$cargo) { $cargo = "$HOME/.cargo/bin/cargo.exe" }
 $target = 'x86_64-pc-windows-msvc'
-$meta = & $cargo metadata --manifest-path "$repo/Cargo.toml" --format-version 1 --filter-platform $target --locked --offline --no-default-features --features first-plate-demo
+$meta = & $cargo metadata --manifest-path "$repo/Cargo.toml" --format-version 1 --filter-platform $target --locked --offline --no-default-features --features $feature
 if ($LASTEXITCODE) { throw 'Offline Cargo metadata failed. Use the checkout and cache from the release build.' }
 $packages = ($meta | ConvertFrom-Json -Depth 100).packages
 $notices = @(
@@ -77,16 +86,42 @@ function Get-TextBytes([string]$Text) {
 
 $metadata = [ordered]@{
     display_name = $DisplayName
-    edition = 'First Plate private demo'
+    edition = $MachineTour ? 'First Plate with Machine tour' : 'First Plate private demo'
     target = $target
-    build_command = 'cargo build --locked --release --no-default-features --features first-plate-demo --bin solfall'
+    build_command = "cargo build --locked --release --no-default-features --features $feature --bin solfall"
     lock_sha256 = (Get-FileHash -LiteralPath "$repo/Cargo.lock" -Algorithm SHA256).Hash
     exe_sha256 = (Get-FileHash -InputStream ([IO.MemoryStream]::new($binary)) -Algorithm SHA256).Hash
 } | ConvertTo-Json
+$guide = Get-Content -LiteralPath "$PSScriptRoot/Tester Guide.txt" -Raw
+if ($MachineTour) {
+    $intro = @'
+SOLFALL   /   MACHINE TOUR                                        Friends only
+
+Extract the entire ZIP and open solfall.exe. Choose Machine tour and then
+Start fresh tour to explore a running factory. For the regular First Plate
+challenge, choose New shift instead. Both modes work offline.
+
+J opens two lists of machines. Click a name to see its job and live status.
+Left and Right switch examples of the same type. Enter tracks a machine.
+Right-click it in the world to open it. Backspace in the guide clears a pin.
+Press T in the guide for the next type, or Home to return to the Workbench.
+
+Try the benches ahead, the steam row by the river, then follow the split
+steel belts into the LV bender. In the north, follow both drills to the
+research bench. Supplies are finite. You can change or dismantle everything.
+
+Exit the game and reopen it to switch modes. Tour saves including Auto are
+separate in the machine-tour subfolder. In the tour, use Save tour in
+the Save / quit menu. Choose Machine tour and Continue tour to return.
+Start fresh tour rebuilds the original workshop.
+
+'@
+    $guide = $intro + "`n" + $guide
+}
 # Only these four entries are ever written. Do not enumerate the build tree.
 $payload = [ordered]@{
     'solfall.exe' = $binary
-    'Tester Guide.txt' = Get-TextBytes (Get-Content -LiteralPath "$PSScriptRoot/Tester Guide.txt" -Raw)
+    'Tester Guide.txt' = Get-TextBytes $guide
     'Notices.txt' = Get-TextBytes $notices
     'build.json' = Get-TextBytes $metadata
 }

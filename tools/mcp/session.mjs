@@ -116,19 +116,22 @@ export async function withGame(run, {
     if (dirname(previous) !== realpathSync(captures) || !/^mcp-[a-z0-9]+$/i.test(basename(previous))) {
       throw new Error('Pass an isolated MCP game directory');
     }
-    const source = join(previous, 'saves');
-    if (realpathSync(source) !== source) throw new Error('Unexpected save directory');
-    const saves = join(cwd, 'saves');
-    mkdirSync(saves);
-    for (const name of ['manual-1', 'manual-2', 'manual-3', 'auto']) {
-      for (const ext of ['sav', 'bak1', 'bak2']) {
-        const file = join(source, name + '.' + ext);
-        if (!existsSync(file)) continue;
-        if (realpathSync(file) !== file) throw new Error('Unexpected save path');
-        const destination = join(saves, basename(file));
-        const { mtime } = statSync(file);
-        copyFileSync(file, destination, constants.COPYFILE_EXCL);
-        utimesSync(destination, mtime, mtime);
+    for (const profile of ['', 'machine-tour']) {
+      const source = join(previous, 'saves', profile);
+      if (profile && !existsSync(source)) continue;
+      if (realpathSync(source) !== source) throw new Error('Unexpected save directory');
+      const saves = join(cwd, 'saves', profile);
+      mkdirSync(saves);
+      for (const name of ['manual-1', 'manual-2', 'manual-3', 'auto']) {
+        for (const ext of ['sav', 'bak1', 'bak2']) {
+          const file = join(source, name + '.' + ext);
+          if (!existsSync(file)) continue;
+          if (realpathSync(file) !== file) throw new Error('Unexpected save path');
+          const destination = join(saves, basename(file));
+          const { mtime } = statSync(file);
+          copyFileSync(file, destination, constants.COPYFILE_EXCL);
+          utimesSync(destination, mtime, mtime);
+        }
       }
     }
   }

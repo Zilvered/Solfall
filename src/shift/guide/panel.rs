@@ -36,6 +36,7 @@ enum Section {
     Guide,
     Step(usize),
     Record,
+    Live,
     Bill,
     Empty,
     Row(usize),
@@ -46,6 +47,11 @@ struct Icon(usize);
 
 #[derive(Component)]
 enum Label {
+    Heading,
+    ListHeading,
+    LiveTitle,
+    LiveStatus,
+    LiveFlow,
     Step(usize),
     Progress(usize),
     Title,
@@ -140,7 +146,7 @@ fn setup(mut commands: Commands, fonts: Res<Fonts>) {
                 cell(
                     panel,
                     [26., 9., 220., 69.],
-                    fonts.label("Field guide", 38., true, IVORY),
+                    (Label::Heading, fonts.label("", 38., true, IVORY)),
                 );
                 button(
                     panel,
@@ -208,7 +214,7 @@ fn stages(panel: &mut ChildSpawnerCommands, fonts: &Fonts) {
     cell(
         panel,
         [30., 86., 155., 46.],
-        fonts.label("STEPS", 20., true, GOLD),
+        (Label::ListHeading, fonts.label("", 20., true, GOLD)),
     );
     cell(
         panel,
@@ -329,6 +335,29 @@ fn page(panel: &mut ChildSpawnerCommands, fonts: &Fonts) {
         });
     panel
         .spawn((
+            Section::Live,
+            rect([462., 302., 748., 200.]),
+            BackgroundColor(STEEL),
+        ))
+        .with_children(|row| {
+            cell(
+                row,
+                [18., 8., 710., 44.],
+                line(Label::LiveTitle, 20., true, GOLD),
+            );
+            cell(
+                row,
+                [18., 52., 710., 76.],
+                line(Label::LiveStatus, 24., true, IVORY),
+            );
+            cell(
+                row,
+                [18., 128., 710., 64.],
+                line(Label::LiveFlow, 22., false, MINT),
+            );
+        });
+    panel
+        .spawn((
             Section::Empty,
             rect([462., 310., 748., 62.]),
             BackgroundColor(STEEL),
@@ -375,7 +404,7 @@ fn enabled(guide: &Guide, choice: Choice) -> bool {
             .get(guide.selected)
             .is_some_and(|e| e.targets.len() > 1),
         Choice::Track => guide.preview.is_some() && guide.destination().is_some(),
-        Choice::Follow => !guide.industry_unlocked && !guide.tutorial_off,
+        Choice::Follow => guide.tour || (!guide.industry_unlocked && !guide.tutorial_off),
         Choice::Clear => guide.pin.is_some() || guide.following.is_some(),
         Choice::Chapter(Chapter::Workshop) => true,
         Choice::Chapter(Chapter::Industry) => guide.industry_unlocked,
@@ -430,6 +459,34 @@ fn destination_name(target: Destination) -> String {
 impl Label {
     fn value(&self, g: &Guide, page: &Entry) -> (String, Color) {
         match *self {
+            Self::Heading => (
+                if g.tour { "Tour guide" } else { "Field guide" }.into(),
+                IVORY,
+            ),
+            Self::ListHeading => (if g.tour { "MACHINES" } else { "STEPS" }.into(), GOLD),
+            Self::LiveTitle => (
+                g.live.as_ref().map(|c| c.title.clone()).unwrap_or_default(),
+                GOLD,
+            ),
+            Self::LiveStatus => (
+                g.live
+                    .as_ref()
+                    .map(|c| c.status.clone())
+                    .unwrap_or_default(),
+                IVORY,
+            ),
+            Self::LiveFlow => (
+                g.live.as_ref().map(|c| c.flow.clone()).unwrap_or_default(),
+                MINT,
+            ),
+            Self::Progress(i) if g.tour => {
+                let n = g.entries.get(i).map_or(0, |e| e.targets.len());
+                match n {
+                    0 => ("—".into(), SHORT),
+                    1 => (String::new(), PALE),
+                    _ => (format!("× {n}"), MINT),
+                }
+            }
             Self::Step(i) => (g.entries.get(i).map_or("", |e| e.title).into(), IVORY),
             Self::Progress(i) => {
                 if g.entries.get(i).is_some_and(|e| e.done) {
@@ -471,10 +528,11 @@ impl Label {
             }
             Self::Target => {
                 let total = page.targets.len();
+                let label = if g.tour { "EXAMPLE" } else { "NEAREST" };
                 if total > 1 {
-                    (format!("NEAREST    {} / {total}", g.focus + 1), GOLD)
+                    (format!("{label}    {} / {total}", g.focus + 1), GOLD)
                 } else {
-                    ("NEAREST".into(), GOLD)
+                    (label.into(), GOLD)
                 }
             }
             Self::Location => match (&g.preview, g.destination()) {
@@ -503,7 +561,11 @@ impl Label {
                 None => ("Track a destination to show the compass.".into(), PALE),
             },
             Self::Button(choice, name) => {
-                let name = if choice == Choice::Chapter(Chapter::Industry) && !g.industry_unlocked {
+                let name = if choice == Choice::Follow && g.tour {
+                    "T    Next machine"
+                } else if choice == Choice::Goal && g.tour {
+                    "Home    First stop"
+                } else if choice == Choice::Chapter(Chapter::Industry) && !g.industry_unlocked {
                     "After double copper"
                 } else if choice == Choice::Follow && g.tutorial_off {
                     "Tutorial off"
@@ -528,6 +590,7 @@ impl Label {
 #[derive(Default)]
 struct Cache {
     record: Option<WorkshopRecord>,
+    live: Option<tour::Card>,
     selection: Option<(usize, usize, usize, Option<Destination>)>,
     entries: Vec<Entry>,
     preview: Option<Fix>,
@@ -543,6 +606,7 @@ impl Cache {
         let state = Some((g.selected, g.goal, g.focus, g.pin));
         if state == self.selection
             && g.record == self.record
+            && g.live == self.live
             && g.entries == self.entries
             && g.preview == self.preview
             && g.route == self.route
@@ -551,6 +615,7 @@ impl Cache {
         }
         self.selection = state;
         self.record = g.record;
+        self.live.clone_from(&g.live);
         self.entries.clone_from(&g.entries);
         self.preview.clone_from(&g.preview);
         self.route.clone_from(&g.route);
@@ -598,7 +663,8 @@ fn refresh(
             Section::Bill => count != 0,
             Section::Step(i) => *i < guide.entries.len(),
             Section::Record => record,
-            Section::Empty => count == 0 && !record,
+            Section::Live => guide.live.is_some(),
+            Section::Empty => count == 0 && !record && guide.live.is_none(),
             Section::Row(i) => *i < count,
         };
         let display = if visible {

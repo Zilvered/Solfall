@@ -12,12 +12,14 @@ const small = process.env.SOLFALL_MCP_SMALL === '1';
 assert.ok(!(hd && small), 'Choose one title size');
 const [width, height, scale] = hd ? [1280, 720, 0.8] : small ? [800, 500, 0.6] : [960, 540, 0.6];
 const opts = { layout: 0, title: true, lowGraphics: true };
-const demo = process.argv.includes('--first-plate-demo');
+const tour = process.argv.includes('--machine-tour');
+const demo = tour || process.argv.includes('--first-plate-demo');
+const homeRows = ['continue', 'new shift', 'load shift', 'settings', 'quit'];
+if (tour) homeRows.splice(3, 0, 'machine tour');
 
 function home(s, canContinue) {
   assert.ok(s.hidden && s.low && !s.graphics.open && s.title, JSON.stringify(s.title));
-  assert.deepEqual(s.title.rows.map(r => r.name.toLowerCase()),
-    ['continue', 'new shift', 'load shift', 'settings', 'quit']);
+  assert.deepEqual(s.title.rows.map(r => r.name.toLowerCase()), homeRows);
   assert.equal(s.title.heading, demo ? 'First Plate Demo' : 'River Valley');
   assert.equal(s.field.demo, demo);
   if (demo) assert.match(s.title.detail, /first steel plate/);
@@ -26,7 +28,9 @@ function home(s, canContinue) {
 }
 
 async function click(game, index) {
-  const pointer = [scale * 316 / width, 0.5 + scale * (-97 + 82 * index) / height];
+  const compact = tour && (await game.state()).title?.rows.length === 6;
+  const y = compact ? -124 + 70 * index : -97 + 82 * index;
+  const pointer = [scale * 316 / width, 0.5 + scale * y / height];
   await game.perform({ op: 'step', frames: 2, pointer });
   await game.perform({ op: 'step', frames: 2, pointer, left: true });
   return game.step(3);
@@ -66,7 +70,7 @@ await withGame(async game => {
   console.log('Empty profile', await game.capture());
   home(await click(game, 0), false);
   // Skip unavailable options, then return from a quit confirmation.
-  assert.equal((await press('Up')).title.selected, 4);
+  assert.equal((await press('Up')).title.selected, homeRows.indexOf('quit'));
   const quit = await press('Enter');
   assert.equal(quit.title.selected, 1);
   assert.equal(quit.title.rows[1].name, 'Back');
@@ -85,7 +89,7 @@ await withGame(async game => {
   const path = join(game.cwd, 'saves', 'manual-1.sav');
   assert.ok(!existsSync(path));
 
-  const settings = await click(game, 3);
+  const settings = await click(game, homeRows.indexOf('settings'));
   assert.deepEqual(settings.title.rows.map(r => r.name), ['Graphics', 'Audio', 'Back']);
   const graphics = await click(game, 0);
   assert.ok(graphics.graphics.open && graphics.paused && graphics.title === null);
@@ -180,7 +184,7 @@ await withGame(async game => {
   assert.equal(confirm.title.selected, 1, 'Back must be the safe default');
   console.log('Full profile confirmation', await game.capture());
   let back = await press('Escape');
-  for (let n = 0; n < 3 && back.title.rows.length !== 5; n++) back = await press('Escape');
+  for (let n = 0; n < 3 && back.title.rows.length !== homeRows.length; n++) back = await press('Escape');
   home(back, true);
   intact();
 
