@@ -20,17 +20,25 @@ const CREAM: Color = rgb(0xfff2da);
 const MUTED: Color = rgb(0xb6cbd0);
 const TEAL: Color = rgb(0x6ed9c7);
 const BAD: Color = rgb(0xff9a77);
-const COLUMNS: usize = 4;
+const COLUMNS: usize = 3;
 pub(super) const MATERIALS: usize = 6;
 
 pub(in crate::shift) fn install(app: &mut App) {
     app.add_systems(PostStartup, setup)
         .add_systems(Update, pointer.before(crate::controls).in_set(Gameplay))
-        .add_systems(PostUpdate, refresh.before(bevy::ui::UiSystem::Prepare));
+        .add_systems(
+            Update,
+            (refresh, follow_cursor)
+                .after(crate::controls)
+                .before(pack::tooltip::show)
+                .in_set(Gameplay),
+        );
 }
 
 #[derive(Component)]
 struct Root;
+#[derive(Component)]
+struct Ghost;
 #[derive(Component, Clone, Copy)]
 enum Art {
     Card(usize),
@@ -95,6 +103,16 @@ fn picture(p: &mut ChildSpawnerCommands, art: Art, x: f32, y: f32, size: f32) {
 }
 
 fn setup(mut commands: Commands, fonts: Res<Fonts>) {
+    commands.spawn((
+        Ghost,
+        Node {
+            display: Display::None,
+            ..rect([0., 0., 60., 60.])
+        },
+        ImageNode::default(),
+        GlobalZIndex(108),
+        FocusPolicy::Pass,
+    ));
     commands
         .spawn((
             Root,
@@ -167,20 +185,20 @@ fn header(p: &mut ChildSpawnerCommands, fonts: &Fonts) {
 fn cards(p: &mut ChildSpawnerCommands, fonts: &Fonts) {
     let label = |key: Label, size: f32| (key, fonts.label("", size, true, CREAM));
     for i in 0..StationKind::ALL.len() {
-        let x = 24. + (i % COLUMNS) as f32 * 198.;
-        let y = 88. + (i / COLUMNS) as f32 * 107.;
-        p.spawn(button([x, y, 189., 99.], Action::Card(i)))
+        let x = 24. + (i % COLUMNS) as f32 * 264.;
+        let y = 88. + (i / COLUMNS) as f32 * 60.5;
+        p.spawn(button([x, y, 256., 56.], Action::Card(i)))
             .with_children(|card| {
-                picture(card, Art::Card(i), 1., 0., 64.);
+                picture(card, Art::Card(i), 2., 1., 50.);
+                cell(card, [57., 0., 193., 28.], label(Label::Name(i), 18.));
+                cell(card, [57., 26., 147., 23.], label(Label::Status(i), 16.));
                 if i < 10 {
                     cell(
                         card,
-                        [76., 1., 81., 30.],
-                        fonts.label(&((i + 1) % 10).to_string(), 20., true, GOLD),
+                        [218., 25., 28., 25.],
+                        fonts.label(&((i + 1) % 10).to_string(), 17., true, GOLD),
                     );
                 }
-                cell(card, [75., 30., 107., 31.], label(Label::Status(i), 18.));
-                cell(card, [9., 62., 171., 30.], label(Label::Name(i), 18.));
             });
     }
 }
@@ -196,7 +214,7 @@ fn details(p: &mut ChildSpawnerCommands, fonts: &Fonts) {
         cell(
             d,
             [18., 52., 226., 28.],
-            fonts.label("NEW BUILD", 17., true, MUTED),
+            fonts.label("CLICK FOR RECIPE", 17., true, MUTED),
         );
         cell(
             d,
@@ -205,6 +223,13 @@ fn details(p: &mut ChildSpawnerCommands, fonts: &Fonts) {
         );
         for i in 0..MATERIALS {
             let y = 83. + i as f32 * 34.;
+            d.spawn((
+                Action::Ingredient(i),
+                Interaction::None,
+                RelativeCursorPosition::default(),
+                rect([10., y, 365., 33.]),
+                FocusPolicy::Pass,
+            ));
             picture(d, Art::Material(i), 15., y, 33.);
             cell(d, [54., y, 178., 33.], label(Label::Material(i), 19.));
             cell(d, [235., y, 149., 33.], label(Label::Amount(i), 19.));
@@ -251,16 +276,41 @@ fn pointer(
     mouse: Res<ButtonInput<MouseButton>>,
     buttons: Query<(&Action, &RelativeCursorPosition)>,
     mut previous: Local<Option<Action>>,
+    mut tip: ResMut<pack::tooltip::Tip>,
 ) {
     if !field.build_menu.open {
         *previous = None;
         return;
     }
-    let m = &mut field.build_menu;
     let over = buttons
         .iter()
-        .find_map(|(&action, pos)| pos.mouse_over().then_some(action));
-    if over != *previous
+        .find_map(|(&a, p)| p.mouse_over().then_some(a));
+    let f = &mut *field;
+    let m = &mut f.build_menu;
+    if let Some(origin) = m.drag {
+        if mouse.just_pressed(MouseButton::Right) {
+            m.drag = None;
+            m.notice = "Shortcut cancelled".into();
+        } else if mouse.just_released(MouseButton::Left) || !mouse.pressed(MouseButton::Left) {
+            m.drag = None;
+            m.click = match over {
+                Some(Action::Card(i)) if i == origin => Some(Action::Card(origin)),
+                Some(Action::Slot(slot)) => {
+                    Blueprint::at(m.page, origin).map(|b| Action::Bind(slot, b))
+                }
+                _ => {
+                    m.notice = "Shortcut cancelled".into();
+                    None
+                }
+            };
+        }
+        *previous = over;
+        return;
+    }
+    // Crossing other cards on the way to an ingredient must not replace
+    // a bill the player deliberately held in place.
+    if !m.hold_bill
+        && over != *previous
         && let Some(Action::Card(i)) = over
         && Blueprint::at(m.page, i).is_some()
     {
@@ -268,11 +318,95 @@ fn pointer(
     }
     *previous = over;
     if mouse.just_pressed(MouseButton::Left) {
-        m.click = over;
-    } else if mouse.just_pressed(MouseButton::Right)
-        && let Some(Action::Slot(i)) = over
+        if let Some(Action::Card(i)) = over
+            && Blueprint::at(m.page, i).is_some()
+        {
+            m.selected = i;
+            m.hold_bill = false;
+            m.notice.clear();
+            m.drag = Some(i);
+        } else {
+            m.click = over;
+        }
+    } else if mouse.just_pressed(MouseButton::Right) {
+        match over {
+            Some(Action::Card(i)) if Blueprint::at(m.page, i).is_some() => {
+                m.hold_bill = !(m.hold_bill && m.selected == i);
+                m.selected = i;
+                m.notice.clear();
+            }
+            Some(Action::Slot(i)) => m.click = Some(Action::Clear(i)),
+            _ => {}
+        }
+    } else {
+        match over {
+            Some(Action::Card(i)) => {
+                if let Some(b) = Blueprint::at(m.page, i) {
+                    tip.set(
+                        b.name(),
+                        if m.hold_bill && m.selected == i {
+                            "Right-click to release the materials list"
+                        } else {
+                            "Click to preview   ·   Right-click to keep materials in view"
+                        },
+                    );
+                }
+            }
+            Some(Action::Ingredient(i)) => {
+                if let Some(&(item, qty)) = m.selected().cost().get(i) {
+                    tip.set(
+                        item.name(),
+                        format!("{qty} needed   ·   Click for production recipes"),
+                    );
+                }
+            }
+            Some(Action::Slot(i)) => {
+                if let Some(b) = f.pack.layout.blueprint(i) {
+                    tip.set(
+                        b.name(),
+                        "Right-click to clear   ·   Drop a card to replace",
+                    );
+                } else if let Some(item) = f.pack.layout.shortcuts[i] {
+                    tip.set(
+                        item.name(),
+                        if locked_stack(&f.pack.layout, i) {
+                            "Locked   ·   Unlock in your pack with L"
+                        } else {
+                            "Drop a card to move this item into your pack"
+                        },
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn follow_cursor(
+    field: Res<Field>,
+    windows: Query<&Window>,
+    scale: Option<Res<UiScale>>,
+    mut ghost: Query<(&mut Node, &mut ImageNode), With<Ghost>>,
+    mut icons: ResMut<HudIcons>,
+    mut images: Option<ResMut<Assets<Image>>>,
+) {
+    let Ok((mut node, mut image)) = ghost.single_mut() else {
+        return;
+    };
+    let m = &field.build_menu;
+    if m.open
+        && let Some(i) = m.drag
+        && let Some(blueprint) = Blueprint::at(m.page, i)
+        && let Some(cursor) = windows.single().ok().and_then(Window::cursor_position)
+        && let Some(images) = images.as_deref_mut()
     {
-        m.click = Some(Action::Clear(i));
+        let at = cursor / scale.map_or(1., |s| s.0);
+        node.display = Display::Flex;
+        node.left = Px(at.x + 8.);
+        node.top = Px(at.y - 46.);
+        image.image = icons.load_build(images, blueprint).clone();
+    } else if node.display != Display::None {
+        node.display = Display::None;
     }
 }
 
@@ -316,7 +450,7 @@ impl Blueprint {
     }
 }
 
-const BIND_HELP: &str = "Click a slot, then a card    /    Shift + 1–0   Bind highlighted    /    Right-click or Ctrl + 1–0   Clear";
+const BIND_HELP: &str = "Drag a card onto a slot    /    Shift + 1–0   Assign    /    Right-click or Ctrl + 1–0   Clear";
 const SLOT_HELP: &str = "An item in this slot moves back to the pack. Locked items stay put.";
 const WORLD_HELP: &str =
     "In the world, use a numbered shortcut to build again. Materials are spent when you place it.";
@@ -356,26 +490,15 @@ fn caption(label: Label, field: &Field, bill: &[(Item, u32)]) -> (String, Color)
                 )
             }
         }
-        Label::Confirm => (
-            m.binding.map_or_else(
-                || "Enter    Preview placement".into(),
-                |i| format!("Enter    Assign to {}", (i + 1) % 10),
-            ),
-            INK,
+        Label::Confirm => ("Enter    Preview placement".into(), INK),
+        Label::Tip if m.drag.is_some() => (
+            "Release on a slot to assign    /    Right-click to cancel".into(),
+            GOLD,
         ),
-        Label::Tip => match m.binding {
-            Some(i) => (
-                format!(
-                    "Choose a card for slot {}    /    Click the slot again to cancel",
-                    (i + 1) % 10
-                ),
-                GOLD,
-            ),
-            None => (BIND_HELP.into(), MUTED),
-        },
+        Label::Tip => (BIND_HELP.into(), MUTED),
         Label::Slot(i) => {
-            let text = if m.binding == Some(i) {
-                "Choose"
+            let text = if m.drag.is_some() && !locked_stack(layout, i) {
+                "Drop here"
             } else if layout.blueprint(i).is_some() {
                 "Build"
             } else if locked_stack(layout, i) {
@@ -389,12 +512,20 @@ fn caption(label: Label, field: &Field, bill: &[(Item, u32)]) -> (String, Color)
                 }
                 return (format!("× {}", layout.count(slot)), CREAM);
             } else {
-                "+  Bind"
+                "Empty"
             };
-            (text.into(), if m.binding == Some(i) { GOLD } else { TEAL })
+            (
+                text.into(),
+                if m.drag.is_some() && !locked_stack(layout, i) {
+                    GOLD
+                } else {
+                    TEAL
+                },
+            )
         }
         Label::Notice if !m.notice.is_empty() => (m.notice.clone(), GOLD),
-        Label::Notice if m.binding.is_some() => (SLOT_HELP.into(), MUTED),
+        Label::Notice if m.drag.is_some() => (SLOT_HELP.into(), MUTED),
+        Label::Notice if m.hold_bill => ("Materials held in view   ·   Click an ingredient for its recipe or right-click the card again to release.".into(), GOLD),
         Label::Notice => (WORLD_HELP.into(), MUTED),
     }
 }
@@ -451,7 +582,7 @@ fn refresh(
                 i == m.selected
             }
             Action::Page(p) => p == m.page,
-            Action::Slot(i) => m.binding == Some(i),
+            Action::Slot(i) => m.drag.is_some() && !locked_stack(&field.pack.layout, i),
             _ => false,
         };
         line.0 = if active {

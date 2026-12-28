@@ -26,12 +26,12 @@ export async function trace(game) {
     const assembler = machine(s, belt.from);
     assert.equal(assembler.produced, count);
     if (count === 6) {
-      assert.deepEqual(assembler.input, { 'Steel plate': 2 });
+      assert.deepEqual(assembler.input, { 'Steel plate': 1, 'Copper wire': 1 });
       assert.deepEqual(assembler.output, {});
-      const wire = s.field.workshop.routes.find(r => r.kind === 'Belt' &&
-        r.to === assembler.id && machine(s, r.from).kind === 'Steam wiremill');
-      assert.equal(wire?.transfers, 24, 'Expected 24 wire from the steam wiremill');
-      assert.deepEqual(wire.cargo, []);
+      const supply = s.field.workshop.routes.find(r => r.kind === 'Belt' &&
+        r.to === assembler.id && machine(s, r.from).kind === 'Industrial storage');
+      assert.equal(supply?.transfers, 32, 'Expected seven plates and 25 wires by belt');
+      assert.deepEqual(supply.cargo, []);
     }
     assert.deepEqual(s.field.items, start.field.items);
     assert.deepEqual(bench.input, lab.input);

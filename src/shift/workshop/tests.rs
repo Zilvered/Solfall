@@ -147,7 +147,12 @@ fn a_boiler_copy_never_retrofits_the_target_hearth() {
         ground: &ground,
         blocked: &blocks_spawn,
     };
-    for (item, count) in [(Item::Wood, 4), (Item::Stone, 24), (Item::Bronze, 12)] {
+    for (item, count) in [
+        (Item::Wood, 4),
+        (Item::Stone, 24),
+        (Item::Casing, 2),
+        (Item::Valve, 2),
+    ] {
         field.works.factory.inventory.add(item, count);
     }
     let mut place = |kind, x, z| {
@@ -174,11 +179,11 @@ fn a_boiler_copy_never_retrofits_the_target_hearth() {
     assert!(field.cancel_tool());
     assert!(field.workshop.copied.is_none());
 
-    // A deliberate retrofit costs bronze only, even if the stone is reserved.
+    // A deliberate retrofit reuses the original stone and pays for fittings.
     let layout = &mut field.pack.layout;
     layout.reconcile(&field.works.factory.inventory);
-    let bronze = layout.find(Item::Bronze).unwrap();
-    layout.toggle_lock(bronze);
+    let casing = layout.find(Item::Casing).unwrap();
+    layout.toggle_lock(casing);
     layout.toggle_lock(layout.find(Item::Stone).unwrap());
     field.workshop.choose(Kind::Boiler);
     let confirm = input(KeyCode::KeyE);
@@ -188,8 +193,12 @@ fn a_boiler_copy_never_retrofits_the_target_hearth() {
     assert_eq!(plant.candidate().unwrap().kind, Kind::Hearth);
     assert_eq!(field.works, before);
     let hint = field.workshop.instructions(&field).unwrap();
-    assert!(hint.contains("6 Bronze") && !hint.contains("Stone"));
-    field.pack.layout.toggle_lock(bronze);
+    assert!(
+        hint.contains("1 Bronze casing")
+            && hint.contains("1 Steam valve")
+            && !hint.contains("Stone")
+    );
+    field.pack.layout.toggle_lock(casing);
     let obstructed = Area {
         blocked: &|_| true,
         ..area
@@ -216,7 +225,8 @@ fn a_boiler_copy_never_retrofits_the_target_hearth() {
     field.build_station(&confirm, Vec3::X * 4., &mut valley, area, &mut plant);
     let f = &field.works.factory;
     assert_eq!(f.stations[&hearth].kind, Kind::Boiler);
-    assert_eq!(f.inventory.get(Item::Bronze), 0);
+    assert_eq!(f.inventory.get(Item::Casing), 0);
+    assert_eq!(f.inventory.get(Item::Valve), 0);
     assert_eq!(f.inventory.get(Item::Stone), 8);
 }
 
@@ -282,7 +292,8 @@ fn retrofit_confirmation_rechecks_a_hearth_that_just_started_smelting() {
     let mut view = ConsoleView::default();
     for (item, n) in [
         (Item::Stone, 8),
-        (Item::Bronze, 6),
+        (Item::Casing, 1),
+        (Item::Valve, 1),
         (Item::Coal, 1),
         (Item::RawCopper, 1),
     ] {
@@ -481,6 +492,55 @@ fn world_load_skips_reserved_stacks_and_does_not_switch_to_locked_ore() {
 }
 
 #[test]
+fn world_collection_keys_do_not_bypass_the_machine_panel() {
+    let (mut field, _, hearth, _) = opening_batch(&[(Item::Stone, 2), (Item::Plank, 4)]);
+    let f = &mut field.works.factory;
+    let store = f.place(Kind::Crate, Tile::new(2, 0, 0)).unwrap();
+    f.insert(store, Item::Stone, 2).unwrap();
+    f.stations
+        .get_mut(&hearth)
+        .unwrap()
+        .output
+        .add(Item::Copper, 1);
+    let before = f.clone();
+    for id in [hearth, store] {
+        field.operate(id, &input(KeyCode::KeyZ)).unwrap();
+        assert_eq!(field.works.factory, before);
+    }
+}
+
+#[test]
+fn prompt_and_craft_use_the_aimed_bench_even_when_a_remote_higher_tier_exists() {
+    let (mut field, bench, ..) =
+        opening_batch(&[(Item::Bronze, 4), (Item::Plank, 4), (Item::Stone, 2)]);
+    let f = &mut field.works.factory;
+    let advanced = f.place(Kind::MechanicalBench, Tile::new(20, 0, 0)).unwrap();
+    field.workshop.bench = Kind::Workbench
+        .recipes()
+        .iter()
+        .position(|&r| r == Recipe::Casing)
+        .unwrap();
+    let before = f.clone();
+    field.target = Target::Station(bench);
+    let prompt = field.workshop.instructions(&field).unwrap();
+    let reason = field.operate(bench, &input(KeyCode::KeyC)).unwrap_err();
+    assert!(reason.contains(Kind::MechanicalBench.name()));
+    assert!(
+        prompt.contains(&reason) && !prompt.contains("Ready"),
+        "{prompt}"
+    );
+    assert_eq!(field.works.factory, before);
+    field.target = Target::Station(advanced);
+    assert!(
+        field
+            .workshop
+            .instructions(&field)
+            .unwrap()
+            .contains("Ready")
+    );
+}
+
+#[test]
 fn world_storage_reports_only_the_unlocked_quantity_it_took() {
     let (mut field, _, _, _) = opening_batch(&[(Item::Stone, 67), (Item::Plank, 4)]);
     let id = field
@@ -592,7 +652,7 @@ fn mixing_and_casting_stop_at_four_batches_with_extra_stock() {
 #[test]
 fn blocked_crusher_refuses_a_batch_without_spending_the_last_ore() {
     use Item::*;
-    let (mut field, ..) = opening_batch(&[(Bronze, 6), (Stone, 2), (RawCopper, 1)]);
+    let (mut field, ..) = opening_batch(&[(Casing, 1), (Gear, 2), (Stone, 2), (RawCopper, 1)]);
     let f = &mut field.works.factory;
     let id = f.place(Kind::Crusher, Tile::new(0, 0, 1)).unwrap();
     f.stations.get_mut(&id).unwrap().blocked_vent = true;
@@ -609,7 +669,7 @@ fn blocked_crusher_refuses_a_batch_without_spending_the_last_ore() {
 #[test]
 fn a_supplied_line_still_reports_the_local_fault_instead_of_suggesting_bulk_load() {
     use Item::*;
-    let (mut field, ..) = opening_batch(&[(Bronze, 6), (Stone, 2), (RawCopper, 2)]);
+    let (mut field, ..) = opening_batch(&[(Casing, 1), (Gear, 2), (Stone, 2), (RawCopper, 2)]);
     let f = &mut field.works.factory;
     let id = f.place(Kind::Crusher, Tile::new(0, 0, 1)).unwrap();
     f.insert(id, RawCopper, 1).unwrap();

@@ -139,10 +139,10 @@ fn matches_station(action: Action, station: &solfall_sim::Station) -> bool {
     match action {
         Action::Inventory(
             Transfer::Insert { port, .. }
-            | Transfer::Withdraw { port, .. }
+            | Transfer::TakeInput { port, .. }
             | Transfer::ReturnInputs { port, .. }
             | Transfer::DepositMatching(port)
-            | Transfer::CollectAll(port),
+            | Transfer::TakeOutput { port, .. },
         ) => port == Port::from(station),
         Action::Station(Command::Pause { id, kind, .. }) => {
             id == station.id && kind == station.kind
@@ -490,13 +490,15 @@ impl Screen {
         self.rows().get(self.row)
     }
     fn workbench(&self) -> bool {
-        self.tab == Tab::Station && self.kind == StationKind::Workbench
+        self.tab == Tab::Station && self.kind.is_bench()
     }
     fn tabs(&self) -> &'static [Tab] {
         if self.kind == StationKind::ResearchBench {
             &TABS
-        } else {
+        } else if self.kind.has_ports() {
             &TABS[..3]
+        } else {
+            &TABS[..2]
         }
     }
     fn focus(&mut self, row: usize, column: usize) {

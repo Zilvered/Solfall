@@ -1,7 +1,7 @@
 // Start with nothing. No debug grants, teleport, real desktop input or personal worlds.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { controls } from './field-kit.mjs';
+import { controls, packSlot, small } from './field-kit.mjs';
 import { withGame } from './session.mjs';
 
 let settingsFrom;
@@ -93,24 +93,39 @@ await withGame(async game => {
   const again = await mouse({right:true});
   const [slot] = again.field.pack.slots.find(([,name])=>name==='Stone pick');
   await step(2);
+  // Put a hearth in the empty hand, then drag the recovered worn tool
+  // straight over its shortcut. The intervening slots must stay empty.
+  await press('B');
+  const hearth = [0.5 - 210 * 0.6 / (small ? 800 : 960), 0.5 - 258 * 0.6 / (small ? 500 : 540)];
+  await mouse({keys:['Shift','1']}, hearth, 1);
+  const bound = await step(2);
+  assert.equal(bound.field.hud.slots[0].build, 'Hearth');
+  await press('Escape');
   await press('E');
-  await mouse({keys:['1']},[0.085+slot*0.066,0.235]);
-  await step(2);
+  for (const pos of [packSlot(slot), packSlot(14), packSlot(32), [0.145, 0.862]]) {
+    await mouse({left:true}, pos);
+  }
+  const reassigned = await step(2);
+  assert.equal(reassigned.field.pack.shortcuts[0], 'Stone pick');
+  assert.equal(reassigned.field.wear, 2);
+  assert.ok(!reassigned.field.pack.slots.some(([i]) => i === 14 || i === 32));
+  await capture();
   const closed = await mouse({left:true},[0.91,0.089]);
   assert.equal(closed.pack,false);
   assert.equal(closed.field.wear,2);
   await step(2);
   assert.ok((await press('Escape')).paused);
-  // Standard pause layout in 1600 x 900 design units. Aim inside the left
-  // end of the track so rounding the pointer to a pixel still reaches mute.
-  const volume = x => mouse({left:true},[(40 + 189 + x) / 1600, 0.85]);
+  // The pause panel is 784 design units high and vertically centered.
+  const [width, height] = small ? [800 / 0.6, 500 / 0.6] : [1600, 900];
+  const pausePoint = (x, y) => [(40 + x) / width, 0.5 + (y - 392) / height];
+  const volume = x => mouse({left:true}, pausePoint(189 + x, 707));
   await volume(269 / 2);
   assert.ok(Math.abs((await step(3)).footsteps - 0.5) < 0.011);
   await volume(4);
   assert.equal((await step(3)).footsteps,0);
   settingsFrom=join(game.cwd,'saves','settings.sav');
   await capture();
-  const resumed = await mouse({left:true},[0.20,0.30]);
+  const resumed = await mouse({left:true}, pausePoint(292, 206));
   assert.ok(!resumed.paused && !resumed.pack);
   assert.equal(resumed.field.wear,2);
   assert.equal(resumed.field.items['Copper ore'],2);
@@ -121,14 +136,14 @@ await withGame(async game => {
   assert.equal((await press('G')).field.items.Resin,undefined);
   await press('2');
   await capture();
-  await take('Resin',12);
+  assert.equal((await take('Resin', 12)).field.sound, 'Chop');
   await press('R');
   await step(75,['Shift','D']);
   await aim(12.72,0.12,-4.5);
   assert.equal((await press('G')).field.items.Clay,undefined);
   await press('3');
   await capture();
-  await take('Clay',64);
+  assert.equal((await take('Clay', 64)).field.sound, 'Earth');
   console.log('Held mining, switch cancellation, offhand, drop/reload, clicks, axe and shovel passed.');
 }, {layout:0});
 await withGame(async ({step})=>{

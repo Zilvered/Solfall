@@ -109,10 +109,10 @@ fn invalid_requests_are_atomic() {
     assert!(f.collect(999).is_err());
     assert_eq!(f, initial);
     let mut f = lab();
-    let a = put(&mut f, K::Crate, 0, 0);
-    let b = put(&mut f, K::Crate, 1, 0);
-    let c = put(&mut f, K::Crate, -1, 0);
-    let steep = f.place(K::Crate, Tile::new(2, 9, 0)).unwrap();
+    let a = put(&mut f, K::IndustrialCrate, 0, 0);
+    let b = put(&mut f, K::IndustrialCrate, 1, 0);
+    let c = put(&mut f, K::IndustrialCrate, -1, 0);
+    let steep = f.place(K::IndustrialCrate, Tile::new(2, 9, 0)).unwrap();
     wire(&mut f, a, b);
     let before = f.clone();
     assert!(f.connect(a, c, LinkKind::Belt).is_err());
@@ -122,7 +122,7 @@ fn invalid_requests_are_atomic() {
     assert!(f.connect(a, a, LinkKind::Belt).is_err());
     assert!(f.insert(a, Steel, 0).is_err());
     assert!(f.insert(a, Steel, 257).is_err());
-    assert!(f.place(K::Crate, Tile::default()).is_err());
+    assert!(f.place(K::IndustrialCrate, Tile::default()).is_err());
     assert!(f.disconnect(c, b, Steam).is_err());
     assert_eq!(f, before);
 }
@@ -183,8 +183,8 @@ fn in_flight_stock_has_one_owner_even_across_disconnect_or_dismantle() {
     for disconnect in [false, true] {
         let mut f = lab();
         let before = f.inventory.clone();
-        let a = put(&mut f, K::Crate, 0, 0);
-        let b = put(&mut f, K::Crate, 17, 0);
+        let a = put(&mut f, K::IndustrialCrate, 0, 0);
+        let b = put(&mut f, K::IndustrialCrate, 17, 0);
         wire(&mut f, a, b);
         f.insert(a, Iron, 20).unwrap();
         run(&mut f, 8);
@@ -209,17 +209,21 @@ fn reloading_a_steam_cut_preserves_overdue_and_in_flight_cargo() {
     let start = live.ticks;
     let a = put(&mut live, K::Crusher, 1, 0);
     let b = put(&mut live, K::Crusher, -1, 0);
-    let bin = put(&mut live, K::Crate, 6, 0);
+    let bin = put(&mut live, K::IndustrialCrate, 6, 1);
     for mill in [a, b] {
         wire(&mut live, boiler, mill);
         live.insert(mill, RawCopper, 2).unwrap();
     }
-    wire(&mut live, a, bin);
+    let staging = put(&mut live, K::IndustrialCrate, 1, 1);
+    wire(&mut live, staging, bin);
     let pack = live.inventory.clone();
 
     // Shared steam finishes the first batch at step 240. Fill the crate
     // after both items leave, then cut the first mill's pipe mid-batch.
-    run(&mut live, 16);
+    run(&mut live, 12);
+    live.take_output(a, CrushedCopper, 2).unwrap();
+    live.insert(staging, CrushedCopper, 2).unwrap();
+    run(&mut live, 4);
     live.insert(bin, CrushedCopper, CRATE_CAPACITY).unwrap();
     live.disconnect(boiler, a, Steam).unwrap();
     run(&mut live, 1);
@@ -278,10 +282,10 @@ fn reloading_a_steam_cut_preserves_overdue_and_in_flight_cargo() {
 #[test]
 fn fair_split_and_merge_skip_stalled_branches_and_limit_throughput() {
     let mut f = lab();
-    let src = put(&mut f, K::Crate, 0, 0);
+    let src = put(&mut f, K::IndustrialCrate, 0, 0);
     let split = put(&mut f, K::Splitter, 1, 0);
-    let a = put(&mut f, K::Crate, 2, 0);
-    let b = put(&mut f, K::Crate, 2, 1);
+    let a = put(&mut f, K::IndustrialCrate, 2, 0);
+    let b = put(&mut f, K::IndustrialCrate, 2, 1);
     for (x, y) in [(src, split), (split, a), (split, b)] {
         wire(&mut f, x, y);
     }
@@ -296,7 +300,7 @@ fn fair_split_and_merge_skip_stalled_branches_and_limit_throughput() {
     assert!(f.stations[&b].output.get(RawTin) >= 18);
     f.set_paused(a, false).unwrap();
     let merge = put(&mut f, K::Merger, 3, 0);
-    let sink = put(&mut f, K::Crate, 4, 0);
+    let sink = put(&mut f, K::IndustrialCrate, 4, 0);
     for (x, y) in [(a, merge), (b, merge), (merge, sink)] {
         wire(&mut f, x, y);
     }
@@ -382,15 +386,15 @@ fn hand_transfers_cannot_forge_mining_evidence_or_delivered_coils() {
     let boiler = hot(&mut f);
     let turbine = put(&mut f, K::Turbine, 1, 0);
     let drill = put(&mut f, K::Drill, 2, 0);
-    let storage = put(&mut f, K::Crate, 3, 0);
-    let crusher = put(&mut f, K::Crusher, 4, 0);
+    let storage = put(&mut f, K::IndustrialCrate, 3, 0);
+    let furnace = put(&mut f, K::ElectricFurnace, 4, 0);
     let machine = put(&mut f, K::Assembler, 1, 1);
     let bench = put(&mut f, K::ResearchBench, 1, 2);
     for (a, b) in [
         (boiler, turbine),
         (turbine, drill),
         (turbine, machine),
-        (storage, crusher),
+        (storage, furnace),
         (machine, bench),
     ] {
         wire(&mut f, a, b);
@@ -404,7 +408,7 @@ fn hand_transfers_cannot_forge_mining_evidence_or_delivered_coils() {
     f.insert(machine, CopperWire, 4).unwrap();
     f.insert(machine, SteelPlate, 1).unwrap();
     run(&mut f, 15);
-    assert_eq!(f.stations[&crusher].input.get(RawCopper), 1);
+    assert_eq!(f.stations[&furnace].input.get(RawCopper), 1);
     assert!(!f.progress.automatic_copper);
     assert_eq!(f.stations[&machine].output.get(Coil), 1);
     assert_eq!(f.progress.coils, 0);
@@ -412,8 +416,8 @@ fn hand_transfers_cannot_forge_mining_evidence_or_delivered_coils() {
     f.collect(machine).unwrap();
 
     // This time use two automatic ingredients but hand-carry the output.
-    let wires = put(&mut f, K::Crate, 0, 1);
-    let plates = put(&mut f, K::Crate, 2, 1);
+    let wires = put(&mut f, K::IndustrialCrate, 0, 1);
+    let plates = put(&mut f, K::IndustrialCrate, 2, 1);
     for c in [wires, plates] {
         wire(&mut f, c, machine);
     }
@@ -422,7 +426,7 @@ fn hand_transfers_cannot_forge_mining_evidence_or_delivered_coils() {
     f.insert(plates, SteelPlate, 1).unwrap();
     run(&mut f, 22);
     f.collect(machine).unwrap();
-    let spare = put(&mut f, K::Crate, 1, 3);
+    let spare = put(&mut f, K::IndustrialCrate, 1, 3);
     f.insert(spare, Coil, 1).unwrap();
     wire(&mut f, spare, bench);
     f = reload(&f);
@@ -458,8 +462,8 @@ fn reject_impossible_saves_before_spending_or_resuming() {
     let mut f = lab();
     let drill = put(&mut f, K::Drill, 0, 0);
     f.set_deposit(drill, RawCopper, 10).unwrap();
-    let a = put(&mut f, K::Crate, 1, 0);
-    let b = put(&mut f, K::Crate, 10, 0);
+    let a = put(&mut f, K::IndustrialCrate, 1, 0);
+    let b = put(&mut f, K::IndustrialCrate, 10, 0);
     f.insert(a, Coil, 4).unwrap();
     wire(&mut f, a, b);
     run(&mut f, 4);

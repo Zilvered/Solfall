@@ -377,7 +377,11 @@ pub(super) fn objective(field: &Field) -> String {
     let f = &field.works.factory;
     let bag = &f.inventory;
     let has = |item| bag.get(item) > 0;
-    let station = |kind| f.stations.values().any(|s| s.kind == kind);
+    let station = |kind| {
+        f.stations
+            .values()
+            .any(|s| s.kind == kind || s.kind.supports_bench(kind))
+    };
     let missing = |bill: solfall_sim::Bill| {
         bill.iter().find_map(|&(item, need)| {
             let n = need.saturating_sub(bag.get(item));
@@ -411,26 +415,33 @@ pub(super) fn objective(field: &Field) -> String {
     if f.progress.paired_ingots() == 1 {
         return "1/2 collected   ·   J to find the other piece".into();
     }
-    if let Some((station, (item, count))) = f
-        .stations
-        .values()
-        .filter(|s| !s.kind.staging())
-        .find_map(|s| s.output.iter().next().map(|stack| (s, stack)))
+    if !f.progress.collected_output
+        && f.stations
+            .values()
+            .any(|s| !s.kind.staging() && !s.output.is_empty())
     {
-        if !f.progress.collected_output {
-            return "Right-click the machine and take its output".into();
-        }
-        return format!(
-            "{count} {} ready at the {}",
-            item.name(),
-            station.kind.name().to_lowercase()
-        );
+        return "Right-click a machine   ·   Shift-click its output".into();
     }
     if station(Crusher) {
         return "Crush ore, then smelt both halves".into();
     }
     if f.progress.bronze > 0 || has(Item::Bronze) {
-        return "Steam needs a boiler and a crusher".into();
+        if !station(Boiler) || !station(Crusher) {
+            if !f
+                .stations
+                .values()
+                .any(|s| s.kind.supports_bench(MechanicalBench))
+            {
+                return if bag.get(Item::Plank) < 4 {
+                    "Make 4 planks for a mechanical bench"
+                } else {
+                    "B   ·   Build a mechanical bench"
+                }
+                .into();
+            }
+            return "Craft steam parts at the mechanical bench   ·   J for costs".into();
+        }
+        return "Connect the boiler to the crusher".into();
     }
     let running = hearths().filter(|s| s.running).count();
     if running > 0 {
@@ -688,7 +699,7 @@ mod objective_tests {
         for _ in 0..Recipe::Copper.seconds() * HZ {
             f.tick();
         }
-        assert!(objective(&field).contains("take its output"));
+        assert!(objective(&field).contains("Shift-click its output"));
         let f = &mut field.works.factory;
         f.collect(id).unwrap();
         f.inventory.add(Item::RawCopper, 1);
@@ -713,7 +724,7 @@ mod objective_tests {
         for _ in 0..Recipe::Copper.seconds() * HZ {
             field.works.factory.tick();
         }
-        assert!(objective(&field).contains("take its output"));
+        assert!(objective(&field).contains("Shift-click its output"));
         field.works.factory.progress.copper_trial = true;
         assert!(objective(&field).contains("research bench"));
     }

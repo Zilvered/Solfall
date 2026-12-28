@@ -7,6 +7,26 @@ use std::collections::BTreeSet;
 
 impl Snapshot {
     pub(super) fn decode(bytes: &[u8]) -> Result<Self> {
+        let mut snapshot = Self::decode_goods(bytes)?;
+        if !snapshot.directed_belts {
+            if snapshot
+                .works
+                .factory
+                .links
+                .iter()
+                .any(|e| e.kind == solfall_sim::LinkKind::Belt)
+            {
+                snapshot.returned_belts = snapshot
+                    .works
+                    .factory
+                    .retire_direct_belts(snapshot.drops.iter().map(|d| &d.stock))
+                    .map_err(serde::de::Error::custom)?;
+            }
+            snapshot.directed_belts = true;
+        }
+        Ok(snapshot)
+    }
+    fn decode_goods(bytes: &[u8]) -> Result<Self> {
         // Current saves and old saves with only a hunger value take the direct
         // path. Serde ignores the old top-level food field, including zero.
         let error = match serde_json::from_slice(bytes) {

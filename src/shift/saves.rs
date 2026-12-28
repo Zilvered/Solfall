@@ -6,7 +6,7 @@ use super::{Field, Gameplay, HZ, PICK_USES, Player, Session, pack::layout::Layou
 use crate::{
     building::{hits_player, overlaps},
     checkpoint::{self, Checkpoints, Event, Slot},
-    install::{Area, Installations, LegacyRuns},
+    install::{Area, Installations, RecoveredLines},
     motion::{Motion, RADIUS},
     plant::Plant,
     site::{Ghost, Site},
@@ -83,6 +83,10 @@ struct Snapshot {
     #[serde(skip)]
     retired_goods: bool,
     #[serde(default)]
+    directed_belts: bool,
+    #[serde(skip)]
+    returned_belts: usize,
+    #[serde(default)]
     drops: Vec<super::hands::Drop>,
     wear: u32,
     remainder: f64,
@@ -94,7 +98,7 @@ struct Snapshot {
     // The worker validates and reconstructs all claims. Transfer that exact
     // terrain to the game thread instead of rebuilding it during a frame.
     #[serde(skip)]
-    checked: OnceLock<(Valley, LegacyRuns)>,
+    checked: OnceLock<(Valley, RecoveredLines)>,
 }
 
 // An invalid display preference must not prevent loading a valid factory.
@@ -118,6 +122,8 @@ impl Snapshot {
             pack: field.pack.layout.clone(),
             site: site.clone(),
             retired_goods: false,
+            directed_belts: true,
+            returned_belts: 0,
             wear: 0,
             drops: field.drops.clone(),
             remainder: field.remainder,
@@ -164,7 +170,7 @@ impl Snapshot {
         if pieces.occupies_player(feet) {
             return Err("Player intersects a building".into());
         }
-        let legacy = self.works.validate(
+        let recover = self.works.validate(
             &mut region,
             Area {
                 feet,
@@ -194,7 +200,7 @@ impl Snapshot {
                 nearby.iter().any(|&other| overlaps(b, other))
             })
             .map_err(|err| err.to_string())?;
-        let _ = self.checked.set((region, legacy));
+        let _ = self.checked.set((region, recover));
         Ok(())
     }
 }
@@ -218,13 +224,24 @@ impl Live<'_> {
         report: &mut Report,
         files: &mut Files,
     ) -> Result<String, String> {
-        let (region, legacy) = snapshot
+        let (region, recover) = snapshot
             .checked
             .into_inner()
             .ok_or("Save validation incomplete")?;
-        snapshot.works.legacy_runs = legacy;
+        // A past route may now hit the side of a building or share a
+        // socket. Return only those sections on the validated, in-memory
+        // copy, before reconciling the pack or replacing the live world.
+        for &(from, to, kind) in &recover {
+            snapshot.works.factory.disconnect(from, to, kind)?;
+        }
         // Valley restoration also discards changes to retired food nodes.
-        let notice = if snapshot.retired_goods || region.state() != &snapshot.harvest {
+        let notice = if !recover.is_empty() && snapshot.returned_belts != 0 {
+            "   ·   Old belts, cargo and blocked lines returned to pack"
+        } else if !recover.is_empty() {
+            "   ·   Blocked pipe or cable sections returned to pack"
+        } else if snapshot.returned_belts != 0 {
+            "   ·   Old conveyors and cargo returned to pack"
+        } else if snapshot.retired_goods || region.state() != &snapshot.harvest {
             "   ·   Food removed"
         } else {
             ""

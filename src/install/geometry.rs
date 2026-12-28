@@ -16,9 +16,9 @@ pub(super) fn player_in(feet: Vec3, b: Block) -> bool {
             < (RADIUS - EPS).powi(2)
 }
 
-pub(super) fn in_reach(feet: Vec3, b: Block) -> bool {
+pub(super) fn in_reach(feet: Vec3, b: Block, reach: f32) -> bool {
     let eyes = feet + Vec3::Y * EYE_HEIGHT;
-    eyes.is_finite() && eyes.distance_squared(eyes.clamp(b.min, b.max)) <= REACH * REACH
+    eyes.is_finite() && eyes.distance_squared(eyes.clamp(b.min, b.max)) <= reach * reach
 }
 
 pub(super) fn ray_box(origin: Vec3, dir: Vec3, b: Block) -> Option<f32> {

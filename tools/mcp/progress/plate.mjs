@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { controls } from '../field-kit.mjs';
 import { checkpoint, collect, connect, craft, face, feed, machine, place } from './kit.mjs';
+import { installMachine } from './industrial.mjs';
 import { water } from './water.mjs';
 
 export async function plate(game) {
@@ -24,6 +25,12 @@ export async function plate(game) {
   }
 
   await water(game);
+  // Reserve one iron and two drawn wires for the new engineering bench.
+  const hearth = workshop.stations.find(m => m.kind === 'Hearth').id;
+  await feed(game, hearth, 'Smelt iron');
+  await collect(game, hearth, 'Iron', 1);
+  await feed(game, hearth, 'Smelt copper ore');
+  await collect(game, hearth, 'Copper', 1);
   await face(game, bench);
   await craft(game, 'Plank', 1, 4);
   await craft(game, 'Paper', 1, 2);
@@ -44,7 +51,7 @@ export async function plate(game) {
   const active = await feed(game, mill, 'Draw copper');
   assert.ok(machine(active, mill).running && machine(active, hammer).running);
   await game.capture();
-  await collect(game, mill, 'Copper wire', 26);
+  await collect(game, mill, 'Copper wire', 28);
   await feed(game, mill, 'Draw tin');
   await north();
   await collect(game, hammer, 'Steel plate', 20);
@@ -55,7 +62,9 @@ export async function plate(game) {
   await collect(game, hammer, 'Steel rod', 14);
 
   await press('R');
-  await face(game, bench);
+  const engineer = await installMachine(game, 'Engineering bench', -4, -2);
+  const available = await face(game, engineer);
+  assert.equal(available.field.items['Copper wire'], 26);
   await craft(game, 'Tin cable', 20);
   await craft(game, 'Graphite', 5, 4);
   await craft(game, 'Magnetic rod', 4);

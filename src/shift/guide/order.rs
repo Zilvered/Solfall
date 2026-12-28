@@ -123,10 +123,7 @@ fn checks(f: &Factory) -> Entry {
 }
 
 fn ore_route(f: &Factory, ore: Item) -> (String, Vec<Destination>) {
-    let mut targets = stations(f, &[Turbine, Crusher, Hearth]);
-    if ore == Item::RawIron {
-        targets.retain(|t| *t != Station(Crusher));
-    }
+    let mut targets = stations(f, &[Turbine, ElectricFurnace]);
     let name = ore.name();
     // The last load can still be on the belt after the seam runs out.
     if let Some(link) = f
@@ -159,22 +156,19 @@ fn ore_route(f: &Factory, ore: Item) -> (String, Vec<Destination>) {
         {
             if s.output.get(ore) > 0 {
                 return (
-                    format!("{name} ready · Check the receiving inlet for a pause or full buffer."),
+                    format!("{name} · Check the inlet for a pause or full buffer."),
                     vec![Unit(link.to), Unit(s.id)],
                 );
             }
             format!("{name} · {}. Output belt connected.", f.status(s.id))
         } else if s.output.get(ore) > 0 {
-            format!("{name} ready · X at the drill, then E at a hearth to belt it in.")
+            format!("{name} · B → Conveyor. Connect the drill to an LV electric furnace.")
         } else {
-            format!(
-                "{name} · {}. Belt the drill output to a hearth.",
-                f.status(s.id)
-            )
+            format!("{name} · {}. Belt it to an LV furnace.", f.status(s.id))
         }
     } else {
         targets.insert(0, Resource(ore));
-        format!("{name} · Power a drill on the seam and belt its output to a hearth.")
+        format!("{name} · Power a drill on the seam and belt it to an LV furnace.")
     };
     (action, targets)
 }

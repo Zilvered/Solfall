@@ -83,9 +83,25 @@ fn advance(f: &mut Factory, seconds: u32) {
 }
 
 fn collect(f: &mut Factory, id: Id) {
-    let panel = inventory::panel(f, Some(id)).unwrap();
     let port = Port::from(&f.stations[&id]);
-    press(f, find(panel, Move::CollectAll(port)));
+    let products: Vec<_> = f.stations[&id].output.iter().collect();
+    assert!(!products.is_empty());
+    for (item, n) in products {
+        for _ in 0..n {
+            let panel = inventory::panel(f, Some(id)).unwrap();
+            press(
+                f,
+                find(
+                    panel,
+                    Move::TakeOutput {
+                        port,
+                        item,
+                        count: 1,
+                    },
+                ),
+            );
+        }
+    }
 }
 
 fn produce(f: &mut Factory, id: Id, recipe: Recipe, batches: u32) {
@@ -146,6 +162,12 @@ fn empty_pack_to_first_study_with_a_cancel_and_restart() {
     craft(&mut f, R::BronzeBlend, 4);
     produce(&mut f, kiln, R::Bronze, 16);
 
+    supply(&mut f, &[(Wood, 1), (Stone, 2)]);
+    craft(&mut f, R::Plank, 1);
+    f.place(K::MechanicalBench, Tile::new(-2, 0, 0)).unwrap();
+    craft(&mut f, R::Casing, 2);
+    craft(&mut f, R::Valve, 1);
+    craft(&mut f, R::Gear, 2);
     let upgrade = find(
         station::panel(&f, heat).unwrap(),
         Job::Retrofit {

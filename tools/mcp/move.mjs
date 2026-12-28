@@ -1,7 +1,7 @@
 // Relocate a live workshop with player controls, including a failed placement.
 import assert from 'node:assert/strict';
 import { controls, stockWorkshop } from './field-kit.mjs';
-import { face, machine, place } from './progress/kit.mjs';
+import { face, machine, place, takeOutput } from './progress/kit.mjs';
 import { withGame } from './session.mjs';
 
 const layout = 1;
@@ -85,7 +85,7 @@ await withGame(async game => {
   await press('P');
   const finished = await step(Math.ceil(300 * (1 - before.progress)) + 6);
   assert.equal(machine(finished, hearth).output.Copper, 2);
-  const collected = await press('Z');
+  const collected = await takeOutput(game, hearth);
   assert.equal(collected.field.items.Copper, 2);
   assert.equal(machine(collected, hearth).produced, 2);
   console.log('Live rotation, occupied tile, cancellation, paused relocation, reload and exact output passed.');

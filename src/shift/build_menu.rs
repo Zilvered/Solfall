@@ -11,8 +11,7 @@ use serde::{Deserialize, Serialize};
 use solfall_sim::{Item, StationKind};
 pub(super) use view::install;
 
-// Blueprints also reserve their slots against inventory transfers, but they
-// can always be reassigned in this menu. Only a locked item prevents binding.
+// Only an explicitly locked stack prevents assigning a new shortcut.
 fn locked_stack(layout: &pack::layout::Layout, i: usize) -> bool {
     layout.shortcuts[i].is_some() && layout.locked(pack::layout::BAR + i)
 }
@@ -60,6 +59,8 @@ enum Action {
     Page(Option<Finish>),
     Card(usize),
     Slot(usize),
+    Bind(usize, Blueprint),
+    Ingredient(usize),
     Clear(usize),
     Confirm,
     Close,
@@ -73,7 +74,9 @@ pub(super) struct Menu {
     pub(super) from_bar: bool,
     page: Option<Finish>,
     selected: usize,
-    binding: Option<usize>,
+    hold_bill: bool,
+    drag: Option<usize>,
+    inspect: Option<Item>,
     notice: String,
     click: Option<Action>,
 }
@@ -94,8 +97,7 @@ impl Menu {
         }
         if let Some(n) = pack::number(keys) {
             if keys.any_pressed([ShiftLeft, ShiftRight]) {
-                self.binding = Some(n);
-                return Some(Action::Confirm);
+                return Some(Action::Bind(n, self.selected()));
             }
             if keys.any_pressed([ControlLeft, ControlRight]) {
                 return Some(Action::Clear(n));
@@ -113,14 +115,15 @@ impl Menu {
         if let Some((_, delta)) = [
             (ArrowLeft, -1),
             (ArrowRight, 1),
-            (ArrowUp, -4),
-            (ArrowDown, 4),
+            (ArrowUp, -3),
+            (ArrowDown, 3),
             (BracketLeft, -1),
             (BracketRight, 1),
         ]
         .iter()
         .find(|(key, _)| keys.just_pressed(*key))
         {
+            self.hold_bill = false;
             self.selected = (self.selected as i32 + delta).rem_euclid(count as i32) as usize;
         }
         None
@@ -130,6 +133,17 @@ impl Menu {
 impl Field {
     pub(crate) fn build_menu_open(&self) -> bool {
         self.build_menu.open
+    }
+
+    pub(crate) fn inspect_build_cost(&mut self) -> bool {
+        let Some(item) = self.build_menu.inspect.take() else {
+            return false;
+        };
+        self.build_menu.open = false;
+        self.set_crafting(false);
+        self.pack.inspect_production(item);
+        self.revision += 1;
+        true
     }
 
     pub(crate) fn build_input(&mut self, keys: &ButtonInput<KeyCode>, allowed: bool) -> bool {
@@ -143,6 +157,8 @@ impl Field {
         }
         if interrupted || keys.just_pressed(Escape) || (active && toggle) {
             self.build_menu.open = false;
+            self.build_menu.drag = None;
+            self.build_menu.click = None;
             return true;
         }
         if !active {
@@ -156,29 +172,35 @@ impl Field {
         }
         let m = &mut self.build_menu;
         let click = m.click.take();
-        let action = m.keyboard(keys).or(click);
+        let action = if m.drag.is_some() {
+            click
+        } else {
+            m.keyboard(keys).or(click)
+        };
         match action {
             Some(Action::Page(page)) => {
                 m.page = page;
+                m.hold_bill = false;
                 m.selected = 0;
                 m.notice.clear();
             }
             Some(Action::Close) => m.open = false,
-            Some(Action::Slot(i)) if locked_stack(&self.pack.layout, i) => {
-                m.binding = None;
-                m.notice =
-                    "Locked slot   ·   Hover over this stack in the pack and press L to unlock"
-                        .into();
-            }
+            Some(Action::Bind(slot, choice)) => self.bind_build(slot, Some(choice)),
             Some(Action::Slot(i)) => {
-                m.notice.clear();
-                m.binding = (m.binding != Some(i)).then_some(i);
+                m.notice = if locked_stack(&self.pack.layout, i) {
+                    "Locked slot   ·   Hover over this stack in the pack and press L to unlock"
+                        .into()
+                } else {
+                    "Drag a build card here   ·   Right-click to clear a shortcut".into()
+                };
+            }
+            Some(Action::Ingredient(i)) => {
+                m.inspect = m.selected().cost().get(i).map(|&(item, _)| item)
             }
             Some(Action::Clear(i)) => {
                 if self.pack.layout.blueprint(i).is_some() {
                     self.bind_build(i, None);
                 } else {
-                    m.binding = None;
                     m.notice = "Only construction shortcuts can be cleared here".into();
                 }
             }
@@ -188,12 +210,8 @@ impl Field {
                     m.selected = i;
                 }
                 let blueprint = m.selected();
-                if let Some(i) = m.binding {
-                    self.bind_build(i, Some(blueprint));
-                } else {
-                    m.open = false;
-                    self.start_build(blueprint, false);
-                }
+                m.open = false;
+                self.start_build(blueprint, false);
             }
             None => {}
         }
@@ -203,7 +221,6 @@ impl Field {
     fn bind_build(&mut self, i: usize, choice: Option<Blueprint>) {
         let layout = &mut self.pack.layout;
         let m = &mut self.build_menu;
-        m.binding = None;
         let slot = (i + 1) % 10;
         let displaced = layout.shortcuts[i];
         m.notice = match layout.bind(i, choice) {

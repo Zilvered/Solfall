@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { constants, copyFileSync, mkdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { controls } from './field-kit.mjs';
+import { controls, small } from './field-kit.mjs';
 import { face, machine } from './progress/kit.mjs';
 import { withGame } from './session.mjs';
 
@@ -30,32 +30,65 @@ await withGame(async game => {
     const id = ready.field.workshop.stations.find(m => m.kind === kind).id;
     await face(game, id);
     const opened = await click([0.5, 0.5], 'right');
-    assert.ok(opened.console.open && opened.console.tab === 'Station');
+    if (kind === 'Workbench') {
+      assert.ok(opened.pack && opened.field.crafting?.bench && !opened.console.open);
+    } else {
+      assert.ok(opened.console.open && opened.console.tab === 'Station');
+    }
     return id;
   }
   async function close() {
     const s = await press('Escape');
-    assert.ok(!s.console.open && !s.paused);
+    assert.ok(!s.console.open && !s.pack && !s.paused);
   }
 
   const crusher = await open('Steam crusher');
   const output = [0.75, 0.13];
+  const recipe = [0.52, 0.078];
+  const entry = i => [0.52, small ? 0.154 + i * 0.071 : 0.144 + i * 0.066];
+  const row = i => small ? [0.085 + i * 0.063, 0.418] : [0.085 + i * 0.066, 0.399];
   assert.equal(machine(ready, crusher).output['Crushed copper'], 2);
+  assert.equal(machine(await press('Z'), crusher).output['Crushed copper'], 2);
+  assert.equal((await click(recipe)).field.pack.recipeStart, 0);
+  await perform({op:'step', frames:3, pointer:entry(1)});
+  await capture();
+  const busy = await click(entry(1));
+  assert.equal(busy.field.pack.recipeStart, null);
+  assert.equal(machine(busy, crusher).job, 'Crush copper');
+  assert.match(busy.console.notice, /batch/i);
+  const held = await click(output);
+  assert.equal(held.field.pack.outputHeld, 'Crushed copper');
+  assert.equal(held.field.pack.carried, 2);
+  assert.deepEqual(held.field.items, ready.field.items);
+  const canceled = await press('Escape');
+  assert.ok(canceled.console.open && !canceled.field.pack.moving);
+  assert.equal(machine(canceled, crusher).output['Crushed copper'], 2);
   await capture();
   const first = await click(output, 'right');
   assert.equal(machine(first, crusher).output['Crushed copper'], 1);
   assert.equal(first.field.items['Crushed copper'], 1);
-  const collected = await click(output);
+  const target = first.field.pack.slots.find(([, item]) => item === 'Crushed copper');
+  assert.ok(target && target[0] < 10);
+  await perform({op:'step', frames:2, pointer:output, left:true});
+  await perform({op:'step', frames:2, pointer:row(9), left:true});
+  await perform({op:'step', frames:2, pointer:row(target[0]), left:true});
+  const collected = await step(2);
   assert.deepEqual(machine(collected, crusher).output, {});
   assert.equal(collected.field.items['Crushed copper'], 2);
+  assert.equal(collected.field.pack.counts[target[0]], 2);
   assert.deepEqual((await click(output)).field.items, collected.field.items);
   await close();
 
   const hearth = await open('Hearth');
+  await click(recipe);
+  assert.equal(machine(await click(entry(0)), hearth).job, 'Smelt copper ore');
+  await click(recipe);
+  await capture();
+  assert.equal(machine(await click(entry(4)), hearth).job, 'Smelt crushed copper');
   const coal = [0.84, 0.50];
   const oreSlot = collected.field.pack.slots.find(([, item]) => item === 'Crushed copper');
   assert.ok(oreSlot && oreSlot[0] < 10, 'expected crushed ore in the first pack row');
-  const hoverOre = () => perform({op:'step',frames:3,pointer:[0.085 + oreSlot[0] * 0.066, 0.399]});
+  const hoverOre = () => perform({op:'step',frames:3,pointer:row(oreSlot[0])});
   await hoverOre();
   const locked = await press('L');
   assert.ok(locked.field.pack.slots.find(([i]) => i === oreSlot[0])[2]);
@@ -77,12 +110,14 @@ await withGame(async game => {
   const topUp = await click([0.84, 0.70]);
   assert.equal(machine(topUp, hearth).input['Crushed copper'], 2);
   assert.equal(topUp.field.items['Crushed copper'] ?? 0, 0);
-  const blocked = await click([0.78, 0.75]);
+  const blocked = await click([0.78, 0.76]);
   assert.match(blocked.console.notice, /pause/i);
   assert.deepEqual(machine(blocked, hearth).input, machine(topUp, hearth).input);
-  await click([0.88, 0.75]); // Recipes and retrofits
-  await click([0.19, 0.23]); // Back to slots
-  assert.ok((await game.state()).field.hud.packVisible);
+  const details = await click([0.88, 0.76]); // Recipes and retrofits
+  assert.ok(details.console.open && !details.field.hud.packVisible);
+  // The classic details panel is centered at a fixed logical size.
+  const back = await click(small ? [0.142, 0.19] : [0.202, 0.213]);
+  assert.ok(back.field.hud.packVisible);
   await close();
 
   const boiler = await open('Boiler');
@@ -93,9 +128,10 @@ await withGame(async game => {
   await close();
 
   await open('Workbench');
-  const pick = await click([0.83, 0.36]);
+  await press('H');
+  const pick = await press('1');
   assert.equal(pick.field.items['Stone pick'], (ready.field.items['Stone pick'] ?? 0) + 1);
   assert.equal(pick.field.items.Wood ?? 0, ready.field.items.Wood - 2);
   await close();
-  console.log('Station slots passed: collected once, loaded ore and fuel, returned fuel, bounded top-up, protected live batch, crafted pick.');
+  console.log('Recipe dropdown, output cancellation and drag, protected locks, fuel, bounded top-up, active job and pick crafting passed.');
 }, { layout: 1 });

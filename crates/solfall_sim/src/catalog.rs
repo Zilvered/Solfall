@@ -33,7 +33,8 @@ choices! { Item,
     Hull => "LV hull", Rotor => "Rotor", GreenSample => "Electrical sample",
     Belt => "Belt section", DrillHead => "Drill head", Coil => "Instrument coil",
     Axe => "Stone axe", Shovel => "Stone shovel", IronPick => "Iron pick",
-    IronAxe => "Iron axe", IronShovel => "Iron shovel"
+    IronAxe => "Iron axe", IronShovel => "Iron shovel",
+    Casing => "Bronze casing", Gear => "Bronze gear", Valve => "Steam valve"
 }
 
 impl Item {
@@ -87,8 +88,8 @@ impl Study {
             Self::BasicMechanics => "Steam hammer and shore intake",
             Self::Metalworking => "Wiremill, cables and glass cutting",
             Self::PrimitiveMetallurgy => "Firebrick furnace, steel, rods and plates",
-            Self::ElectricalTheory => "Circuits, turbine, bender and electrical samples",
-            Self::MaterialHandling => "Conveyors, junctions and automatic ports",
+            Self::ElectricalTheory => "Engineering bench, circuits, LV power and electric furnace",
+            Self::MaterialHandling => "Conveyors, junctions, industrial storage and LV ports",
             Self::PoweredExtraction => "LV drill and drill heads",
             Self::AutomatedAssembly => "LV assembler and instrument order",
         }
@@ -102,7 +103,10 @@ choices! { StationKind,
     FirebrickFurnace => "Firebrick furnace", Turbine => "LV turbine",
     Bender => "LV bender", Drill => "LV drill", Assembler => "LV assembler",
     Intake => "Shore intake", Crate => "Storage crate",
-    Splitter => "Belt splitter", Merger => "Belt merger"
+    Splitter => "Belt splitter", Merger => "Belt merger",
+    BeltPost => "Conveyor", MechanicalBench => "Mechanical bench",
+    EngineeringBench => "Engineering bench", IndustrialCrate => "Industrial storage",
+    ElectricFurnace => "LV electric furnace"
 }
 
 choices! { LinkKind, Belt => "Belt", Water => "Water pipe", Steam => "Steam pipe", Power => "LV cable" }
@@ -170,6 +174,9 @@ recipes! {
     GreenSample "Electrical samples" [Circuit 1, CopperCable 1, SteelPlate 1, GlassPane 1] -> GreenSample 4, 0, Some(ElectricalTheory);
     Belt "Belt kit" [SteelPlate 1, Plank 2, Resin 1] -> Belt 8, 0, Some(MaterialHandling);
     DrillHead "Drill head" [SteelPlate 2, SteelRod 2] -> DrillHead 1, 0, Some(PoweredExtraction);
+    Casing "Form bronze casing" [Bronze 4] -> Casing 1, 0, None;
+    Gear "Cut bronze gear" [Bronze 1] -> Gear 1, 0, None;
+    Valve "Fit steam valve" [Bronze 2] -> Valve 1, 0, None;
     Copper "Smelt copper ore" [RawCopper 1] -> Copper 1, 5, None;
     Tin "Smelt tin" [RawTin 1] -> Tin 1, 5, None;
     Iron "Smelt iron" [RawIron 1] -> Iron 1, 5, None;
@@ -202,22 +209,71 @@ impl Recipe {
                 | Self::IronShovel
         )
     }
+    pub const fn bench(self) -> Option<StationKind> {
+        if self.by_hand() || !self.craftable() {
+            return None;
+        }
+        Some(match self {
+            Self::Casing
+            | Self::Valve
+            | Self::Gear
+            | Self::CopperCable
+            | Self::TinCable
+            | Self::GlassPane => StationKind::MechanicalBench,
+            Self::Circuit
+            | Self::Motor
+            | Self::Graphite
+            | Self::Resistor
+            | Self::Board
+            | Self::MagneticRod
+            | Self::Hull
+            | Self::Rotor
+            | Self::Piston
+            | Self::GreenSample
+            | Self::Belt
+            | Self::DrillHead => StationKind::EngineeringBench,
+            _ => StationKind::Workbench,
+        })
+    }
+
     pub const fn craftable(self) -> bool {
         self.seconds() == 0
     }
 }
 
 impl StationKind {
+    pub const fn is_bench(self) -> bool {
+        matches!(
+            self,
+            Self::Workbench | Self::MechanicalBench | Self::EngineeringBench
+        )
+    }
+    pub const fn storage(self) -> bool {
+        matches!(self, Self::Crate | Self::IndustrialCrate)
+    }
+    pub const fn supports_bench(self, tier: Self) -> bool {
+        use StationKind::*;
+        match tier {
+            Workbench => self.is_bench(),
+            MechanicalBench => matches!(self, MechanicalBench | EngineeringBench),
+            EngineeringBench => matches!(self, EngineeringBench),
+            _ => false,
+        }
+    }
+
     pub const fn recipes(self) -> &'static [Recipe] {
         use Recipe::*;
         match self {
-            Self::Workbench => &[
+            Self::Workbench | Self::MechanicalBench | Self::EngineeringBench => &[
                 Plank,
                 Paper,
                 Pail,
                 BronzeBlend,
                 Pipe,
                 RedSample,
+                Casing,
+                Gear,
+                Valve,
                 CopperCable,
                 TinCable,
                 GlassPane,
@@ -233,6 +289,17 @@ impl StationKind {
                 GreenSample,
                 Belt,
                 DrillHead,
+            ],
+            Self::ElectricFurnace => &[
+                Copper,
+                Tin,
+                Iron,
+                Bronze,
+                SmeltCrushed,
+                Glass,
+                Firebrick,
+                Charcoal,
+                Steel,
             ],
             Self::Hearth => &[
                 Copper,
@@ -259,6 +326,19 @@ impl StationKind {
                 CopperCable,
                 Motor,
                 DrillHead,
+                Casing,
+                Gear,
+                Valve,
+                Piston,
+                Hull,
+                Rotor,
+                Resistor,
+                Board,
+                MagneticRod,
+                Graphite,
+                Pipe,
+                CopperWire,
+                TinWire,
             ],
             _ => &[],
         }
@@ -268,8 +348,12 @@ impl StationKind {
             Self::ForgeHammer | Self::Intake => Some(BasicMechanics),
             Self::Wiremill => Some(Metalworking),
             Self::FirebrickFurnace => Some(PrimitiveMetallurgy),
-            Self::Turbine | Self::Bender => Some(ElectricalTheory),
-            Self::Splitter | Self::Merger => Some(MaterialHandling),
+            Self::Turbine | Self::Bender | Self::ElectricFurnace | Self::EngineeringBench => {
+                Some(ElectricalTheory)
+            }
+            Self::Splitter | Self::Merger | Self::BeltPost | Self::IndustrialCrate => {
+                Some(MaterialHandling)
+            }
             Self::Drill => Some(PoweredExtraction),
             Self::Assembler => Some(AutomatedAssembly),
             _ => None,
@@ -280,8 +364,13 @@ impl StationKind {
         match self {
             Self::Workbench => &[(Wood, 4)],
             Self::Hearth => &[(Stone, 8)],
-            Self::Boiler => &[(Stone, 8), (Bronze, 6)],
-            Self::Crusher => &[(Bronze, 6), (Stone, 2)],
+            Self::Boiler => &[(Stone, 8), (Casing, 1), (Valve, 1)],
+            Self::Crusher => &[(Casing, 1), (Gear, 2), (Stone, 2)],
+            Self::MechanicalBench => &[(Plank, 4), (Stone, 2)],
+            Self::EngineeringBench => &[(Plank, 4), (CopperWire, 2), (Iron, 1)],
+            Self::IndustrialCrate => &[(Plank, 4), (Belt, 2), (SteelPlate, 1)],
+            Self::ElectricFurnace => &[(Hull, 1), (Circuit, 1), (TinCable, 2), (Firebrick, 8)],
+            Self::BeltPost => &[(Belt, 1)],
             Self::ResearchBench => &[(Bronze, 2), (Plank, 4), (Paper, 1), (Charcoal, 1)],
             Self::ForgeHammer => &[(Bronze, 4), (Iron, 2), (Plank, 2), (Pipe, 1)],
             Self::Wiremill => &[(Bronze, 6), (Copper, 2), (Iron, 1)],
@@ -312,7 +401,7 @@ impl StationKind {
     pub const fn upgrade_cost(self) -> Bill {
         use Item::*;
         match self {
-            Self::Boiler => &[(Bronze, 6)],
+            Self::Boiler => &[(Casing, 1), (Valve, 1)],
             Self::FirebrickFurnace => &[(Firebrick, 27), (Bronze, 4)],
             _ => &[],
         }

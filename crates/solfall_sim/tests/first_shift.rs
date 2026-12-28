@@ -119,6 +119,14 @@ fn walkthrough() -> Factory {
     make(&mut f, R::BronzeBlend, 4);
     run(&mut f, cu, R::Bronze, 16);
     assert_eq!(f.progress.bronze, 16);
+    assert!(f.upgrade(boiler, K::Boiler).is_err());
+    assert!(f.can_craft(R::Casing, 1).is_err());
+    gather(&mut f, &[(Wood, 1), (Stone, 2)]);
+    make(&mut f, R::Plank, 1);
+    install(&mut f, K::MechanicalBench, -4, 3);
+    make(&mut f, R::Casing, 2);
+    make(&mut f, R::Gear, 2);
+    make(&mut f, R::Valve, 1);
     f.upgrade(boiler, K::Boiler).unwrap();
     let crusher = install(&mut f, K::Crusher, 1, 0);
     make(&mut f, R::Pail, 1);
@@ -148,31 +156,31 @@ fn walkthrough() -> Factory {
     gather(
         &mut f,
         &[
-            (Wood, 104),
-            (RawCopper, 74),
-            (RawIron, 74),
-            (RawTin, 27),
-            (Clay, 27),
+            (Wood, 124),
+            (RawCopper, 97),
+            (RawIron, 103),
+            (RawTin, 43),
+            (Clay, 51),
             (Sand, 2),
             (Stone, 16),
-            (Coal, 79),
-            (Resin, 55),
+            (Coal, 104),
+            (Resin, 86),
         ],
     );
-    make(&mut f, R::Paper, 8);
-    make(&mut f, R::Plank, 7);
+    make(&mut f, R::Paper, 9);
+    make(&mut f, R::Plank, 11);
     run(&mut f, cu, R::Charcoal, 1);
     let lab = install(&mut f, K::ResearchBench, 1, 4);
     assert!(f.can_study(lab, MaterialHandling).is_err());
-    f.insert(boiler, Coal, 8).unwrap();
-    f.insert(cu, Coal, 39).unwrap();
-    run(&mut f, cu, R::Copper, 74);
-    run(&mut f, cu, R::Tin, 27);
-    run(&mut f, cu, R::Iron, 74);
-    make(&mut f, R::BronzeBlend, 8);
-    run(&mut f, cu, R::Bronze, 32);
+    f.insert(boiler, Coal, 12).unwrap();
+    f.insert(cu, Coal, 55).unwrap();
+    run(&mut f, cu, R::Copper, 97);
+    run(&mut f, cu, R::Tin, 43);
+    run(&mut f, cu, R::Iron, 103);
+    make(&mut f, R::BronzeBlend, 10);
+    run(&mut f, cu, R::Bronze, 40);
     make(&mut f, R::Pipe, 1);
-    run(&mut f, crusher, R::CoalDust, 14);
+    run(&mut f, crusher, R::CoalDust, 16);
     make(&mut f, R::RedSample, 8);
     research(&mut f, lab, BasicMechanics);
     let intake = install(&mut f, K::Intake, 0, -1);
@@ -182,27 +190,29 @@ fn walkthrough() -> Factory {
     for study in [PrimitiveMetallurgy, Metalworking, ElectricalTheory] {
         research(&mut f, lab, study);
     }
-    run(&mut f, cu, R::Charcoal, 75);
+    run(&mut f, cu, R::Charcoal, 102);
     run(&mut f, cu, R::Glass, 2);
-    run(&mut f, cu, R::Firebrick, 27);
+    run(&mut f, cu, R::Firebrick, 51);
     let furnace = install(&mut f, K::FirebrickFurnace, -1, 1);
     let mill = install(&mut f, K::Wiremill, 2, 2);
     f.connect(boiler, mill, Steam).unwrap();
-    run(&mut f, furnace, R::Steel, 69);
-    run(&mut f, hammer, R::SteelPlate, 50);
-    run(&mut f, hammer, R::SteelRod, 18);
-    run(&mut f, mill, R::CopperWire, 50);
-    run(&mut f, mill, R::TinWire, 19);
+    run(&mut f, furnace, R::Steel, 96);
+    run(&mut f, hammer, R::SteelPlate, 74);
+    run(&mut f, hammer, R::SteelRod, 21);
+    run(&mut f, mill, R::CopperWire, 67);
+    run(&mut f, mill, R::TinWire, 33);
+    assert!(f.can_craft(R::Graphite, 1).is_err());
+    install(&mut f, K::EngineeringBench, -4, 4);
     for (r, n) in [
-        (R::TinCable, 37),
-        (R::Graphite, 16),
-        (R::MagneticRod, 10),
-        (R::Motor, 10),
-        (R::Resistor, 6),
-        (R::Board, 11),
-        (R::Circuit, 11),
-        (R::Piston, 2),
-        (R::Hull, 3),
+        (R::TinCable, 65),
+        (R::Graphite, 21),
+        (R::MagneticRod, 12),
+        (R::Motor, 12),
+        (R::Resistor, 8),
+        (R::Board, 16),
+        (R::Circuit, 16),
+        (R::Piston, 3),
+        (R::Hull, 7),
         (R::Rotor, 1),
     ] {
         make(&mut f, r, n);
@@ -244,25 +254,31 @@ fn walkthrough() -> Factory {
     make(&mut f, R::DrillHead, 2);
     let drill_cu = install(&mut f, K::Drill, 2, 0);
     let drill_fe = install(&mut f, K::Drill, -2, 0);
-    let iron = install(&mut f, K::Hearth, -2, 1);
+    // Neither the old hearth nor the steam mill can receive mined ore.
+    // Use two electric smelting lanes and a second assembler for wire.
+    let copper = install(&mut f, K::ElectricFurnace, 3, 0);
+    let wires = install(&mut f, K::Assembler, 3, 3);
+    let iron = install(&mut f, K::ElectricFurnace, -2, 1);
+    let steel = install(&mut f, K::ElectricFurnace, -2, 2);
     let assembler = install(&mut f, K::Assembler, 1, 3);
-    f.insert(iron, Coal, 1).unwrap();
-    f.insert(cu, Coal, 1).unwrap();
-    f.insert(cu, Wood, 1).unwrap();
-    f.insert(furnace, Charcoal, 6).unwrap();
-    f.set_deposit(drill_cu, RawCopper, 6).unwrap();
+    f.select(iron, R::Iron).unwrap();
+    f.select(steel, R::Steel).unwrap();
+    f.select(wires, R::CopperWire).unwrap();
+    f.insert(steel, Charcoal, 6).unwrap();
+    f.set_deposit(drill_cu, RawCopper, 12).unwrap();
     f.set_deposit(drill_fe, RawIron, 6).unwrap();
-    for id in [drill_cu, drill_fe, assembler] {
+    for id in [drill_cu, drill_fe, assembler, copper, iron, steel, wires] {
         f.connect(turbine, id, Power).unwrap();
     }
+    assert!(f.connect(drill_cu, cu, LinkKind::Belt).is_err());
+    assert!(f.connect(mill, assembler, LinkKind::Belt).is_err());
     for (a, b) in [
-        (drill_cu, crusher),
-        (crusher, cu),
-        (cu, mill),
-        (mill, assembler),
+        (drill_cu, copper),
+        (copper, wires),
+        (wires, assembler),
         (drill_fe, iron),
-        (iron, furnace),
-        (furnace, press),
+        (iron, steel),
+        (steel, press),
         (press, assembler),
         (assembler, lab),
     ] {
@@ -290,7 +306,7 @@ fn empty_hands_to_solar_reading_on_one_shared_boiler() {
     advance(&mut f, 180);
     advance(&mut restored, 180);
     assert_eq!(f, restored);
-    assert_eq!(f.stations[&boiler].steam_units() - start, 528.0);
+    assert_eq!(f.stations[&boiler].steam_units() - start, 948.0);
     assert!(f.progress.ready_to_read());
     let lab = f.station_at(Tile::new(1, 0, 4)).unwrap();
     f.read_trace(lab).unwrap();
@@ -317,7 +333,7 @@ fn fifty_live_stations_with_two_lines_and_a_dedicated_turbine_boiler() {
     let turbine = f.station_at(Tile::new(0, 0, 1)).unwrap();
     // A second independent source. Produce its bill from hand-mined ore.
     let variants = (1..=50).map(|x| Tile::new(x, 0, 20));
-    let need = 50 - f.stations.len() - 1;
+    let need = 50 - f.stations.len() - 2;
     gather(
         &mut f,
         &[
@@ -325,7 +341,7 @@ fn fifty_live_stations_with_two_lines_and_a_dedicated_turbine_boiler() {
             (RawCopper, 6),
             (RawTin, 2),
             (Water, 4),
-            (Coal, need as u32 + 4),
+            (Coal, need as u32 + 7),
             (Clay, need as u32 * 8),
         ],
     );
@@ -339,13 +355,17 @@ fn fifty_live_stations_with_two_lines_and_a_dedicated_turbine_boiler() {
     run(&mut f, h, R::Tin, 2);
     make(&mut f, R::BronzeBlend, 2);
     run(&mut f, h, R::Bronze, 8);
+    make(&mut f, R::Casing, 1);
+    make(&mut f, R::Valve, 1);
     let second = install(&mut f, K::Boiler, 0, 2);
+    let pump = install(&mut f, K::Intake, 0, 3);
+    f.connect(pump, second, LinkKind::Water).unwrap();
     assert_eq!(f.stations.len(), 50);
     assert!(f.connect(second, turbine, Steam).is_err());
     f.disconnect(boiler, turbine, Steam).unwrap();
     f.connect(second, turbine, Steam).unwrap();
     f.insert(second, Water, 4).unwrap();
-    f.insert(second, Coal, 2).unwrap();
+    f.insert(second, Coal, 5).unwrap();
     for h in hearths {
         f.select(h, R::Firebrick).unwrap();
         f.insert(h, Coal, 1).unwrap();
@@ -353,8 +373,8 @@ fn fifty_live_stations_with_two_lines_and_a_dedicated_turbine_boiler() {
     }
     advance(&mut f, 3);
     let mut loaded = restore(&f);
-    advance(&mut f, 600);
-    advance(&mut loaded, 600);
+    advance(&mut f, 720);
+    advance(&mut loaded, 720);
     assert_eq!(f, loaded);
     assert!(f.progress.ready_to_read());
     assert_eq!(f.stations.len(), 50);

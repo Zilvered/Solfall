@@ -41,6 +41,8 @@ const STEP: f32 = 1. / 60.;
 #[derive(Resource)]
 pub struct Session {
     pub paused: bool,
+    pub pause_on_focus_loss: bool,
+    pub background: bool,
     pub pack: bool,
     pub debug: bool,
     pub reset: bool,
@@ -61,6 +63,8 @@ impl Default for Session {
     fn default() -> Self {
         Self {
             paused: false,
+            pause_on_focus_loss: solfall::preferences::Settings::default().pause_on_focus_loss,
+            background: false,
             pack: false,
             debug: false,
             reset: false,
@@ -90,7 +94,9 @@ struct Player {
     lane: Option<f32>,
     last_time: Option<f32>,
     ignore_mouse: u8,
-    waiting_for_release: bool,
+    // Only the keys held during recapture wait for a release. A missing
+    // key-up for one modifier must not suppress a new movement key.
+    held_on_close: Vec<KeyCode>,
     mouse_filter: look::MouseFilter,
 }
 
@@ -106,7 +112,7 @@ impl Default for Player {
             lane: None,
             last_time: None,
             ignore_mouse: 2,
-            waiting_for_release: true,
+            held_on_close: Vec::new(),
             mouse_filter: default(),
         }
     }
@@ -169,9 +175,12 @@ struct PlayerInput<'w, 's> {
     console: Option<ResMut<'w, solfall::console_view::ConsoleView>>,
     guide: Option<ResMut<'w, shift::guide::Guide>>,
     saves: Option<Res<'w, shift::saves::Report>>,
-    keys: Res<'w, ButtonInput<KeyCode>>,
+    keys: ResMut<'w, ButtonInput<KeyCode>>,
+    buttons: Option<ResMut<'w, ButtonInput<MouseButton>>>,
     mouse: Res<'w, AccumulatedMouseMotion>,
     focus: EventReader<'w, 's, bevy::window::WindowFocused>,
+    #[cfg(feature = "dev-mcp")]
+    driver: Option<Res<'w, mcp::Driver>>,
     virtual_grab: Local<'s, CursorGrabMode>,
     valley: Option<Res<'w, valley::Valley>>,
     site: Option<Res<'w, site::Site>>,
@@ -188,7 +197,6 @@ fn controls(
     time: Res<Time<Real>>,
 ) {
     use KeyCode::*;
-    let keys = &input.keys;
     let p = &mut *player;
     let s = &mut *session;
     let dt = time.delta_secs();
@@ -198,6 +206,26 @@ fn controls(
     let lost_focus = input.focus.read().any(|e| !e.focused);
     let in_console = input.console.as_ref().is_some_and(|view| view.is_open());
     let unfocused = window.visible && (!window.focused || lost_focus);
+    #[cfg(feature = "dev-mcp")]
+    let unfocused =
+        unfocused || (!window.visible && input.driver.as_ref().is_some_and(|d| d.background));
+    // Windows can swallow a release when Alt-Tab moves keyboard focus. A
+    // stale Shift or W must never keep the entire movement gate closed.
+    if unfocused {
+        input.keys.reset_all();
+        if let Some(buttons) = input.buttons.as_mut() {
+            buttons.reset_all();
+        }
+    }
+    if s.background != unfocused {
+        s.background = unfocused;
+        p.jump = false;
+        p.ignore_mouse = 2;
+        p.mouse_filter = default();
+        s.samples = default();
+        p.held_on_close.clear();
+    }
+    let keys = &input.keys;
     let can_open = !unfocused
         && !s.paused
         && !s.pack
@@ -209,6 +237,14 @@ fn controls(
             can_open && input.guide.as_ref().is_none_or(|g| !g.open),
         )
     });
+    if build_input
+        && input
+            .field
+            .as_deref_mut()
+            .is_some_and(shift::Field::inspect_build_cost)
+    {
+        s.pack = true;
+    }
     let guide_input = input.guide.as_mut().is_some_and(|guide| {
         shift::guide::input(
             guide,
@@ -218,11 +254,13 @@ fn controls(
         )
     });
     if unfocused {
-        if let Some(view) = input.console.as_mut() {
-            view.close();
+        if s.pause_on_focus_loss {
+            if let Some(view) = input.console.as_mut() {
+                view.close();
+            }
+            s.pack = false;
+            s.paused = true;
         }
-        s.pack = false;
-        s.paused = true;
     } else if !in_console
         && !guide_input
         && !build_input
@@ -235,7 +273,15 @@ fn controls(
                 .field
                 .as_deref_mut()
                 .is_some_and(shift::Field::cancel_tool);
-        if s.pack && keys.just_pressed(Escape) {
+        if s.pack
+            && input
+                .field
+                .as_deref()
+                .is_some_and(shift::Field::editing_recipe_search)
+            && !keys.just_pressed(Tab)
+        {
+            // Let the recipe search consume printable shortcuts and Escape.
+        } else if s.pack && keys.just_pressed(Escape) {
             s.pack = input
                 .field
                 .as_deref_mut()
@@ -283,7 +329,8 @@ fn controls(
         };
         s.reset = false;
     }
-    let menu = s.paused
+    let menu = unfocused
+        || s.paused
         || s.pack
         || in_console
         || input.guide.as_ref().is_some_and(|g| g.open)
@@ -312,17 +359,25 @@ fn controls(
         p.ignore_mouse = 2;
         p.mouse_filter = default();
         s.samples = default();
-        p.waiting_for_release = true;
+        p.held_on_close.clear();
+        if !menu {
+            p.held_on_close.extend(
+                [KeyW, KeyS, KeyA, KeyD, Space, ShiftLeft, F5]
+                    .into_iter()
+                    .filter(|&key| keys.pressed(key)),
+            );
+        }
         p.jump = false;
     }
-    if s.paused {
+    if s.paused || unfocused {
         return;
     }
+    p.held_on_close.retain(|&key| keys.pressed(key));
     if p.ignore_mouse > 0 {
         p.ignore_mouse -= 1;
     } else if !menu {
         s.samples.record(dt, input.mouse.delta.x);
-        if keys.pressed(F5) && !p.waiting_for_release {
+        if keys.pressed(F5) && !p.held_on_close.contains(&F5) {
             // A constant pan bypasses both mouse sampling and the filter.
             p.mouse_filter = default();
             p.yaw = (p.yaw + 45_f32.to_radians() * dt.min(0.1)).rem_euclid(std::f32::consts::TAU);
@@ -330,14 +385,12 @@ fn controls(
             p.turn(input.mouse.delta, dt, s);
         }
     }
-    let movement = [KeyW, KeyS, KeyA, KeyD, Space, ShiftLeft, F5];
-    p.waiting_for_release &= keys.any_pressed(movement);
-    let ready = !p.waiting_for_release && !menu;
-    let down = |k| f32::from((ready && keys.pressed(k)) as u8);
+    let active = |key| !menu && keys.pressed(key) && !p.held_on_close.contains(&key);
+    let down = |k| f32::from(active(k) as u8);
     let dir = Quat::from_rotation_y(p.yaw)
         * Vec3::new(down(KeyD) - down(KeyA), 0., down(KeyS) - down(KeyW));
-    let sprint = ready && keys.pressed(ShiftLeft);
-    let jump = ready && keys.just_pressed(Space);
+    let sprint = active(ShiftLeft);
+    let jump = active(Space) && keys.just_pressed(Space);
     if let Some(region) = input.valley.as_deref() {
         input.nearby.clear();
         region.blocks(p.motion.feet, 2., &mut input.nearby);
@@ -504,6 +557,14 @@ fn main() -> AppExit {
                 Update,
                 (graphics::render::apply, graphics::menu::paint).after(graphics::interact),
             );
+    }
+    if !test && !tour {
+        // A background factory still needs a regular clock. Avoid drawing at
+        // full speed while the owner uses another window.
+        app.insert_resource(WinitSettings {
+            focused_mode: UpdateMode::Continuous,
+            unfocused_mode: UpdateMode::reactive_low_power(std::time::Duration::from_millis(100)),
+        });
     }
     if test || tour {
         app.insert_resource(WinitSettings {

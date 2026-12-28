@@ -45,7 +45,7 @@ pub(super) fn update_entry(field: &Field, mut e: Entry) -> Entry {
         .find(|s| p.other_half(&s.output, Copper))
     {
         (
-            format!("Matching ingot ready at {} #{}.", s.kind.name(), s.id),
+            format!("Check {} #{} for the matching ingot.", s.kind.name(), s.id),
             Destination::Unit(s.id),
         )
     } else if let Some(s) = f
@@ -67,7 +67,7 @@ pub(super) fn update_entry(field: &Field, mut e: Entry) -> Entry {
         .find(|s| p.other_half(&s.output, CrushedCopper))
     {
         (
-            format!("The other piece is ready at {} #{}.", s.kind.name(), s.id),
+            format!("Trace the other piece to {} #{}.", s.kind.name(), s.id),
             Destination::Unit(s.id),
         )
     } else if p.other_half(&f.inventory, CrushedCopper) {

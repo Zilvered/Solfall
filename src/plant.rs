@@ -1,5 +1,6 @@
 //! Presentation of the simulation. The player controller owns snapped poses
 //! and optional routed paths. Factory remains the sole owner of every item.
+pub(crate) mod belt;
 mod geometry;
 mod links;
 mod marker;
@@ -8,10 +9,11 @@ mod route_preview;
 mod scene;
 #[cfg(test)]
 mod tests;
+pub(crate) mod utility;
 
 use bevy::prelude::*;
 use solfall_sim::{Cargo, Factory, Id, Item, LinkKind, StationKind};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub struct PlantPlugin;
 
@@ -53,7 +55,8 @@ pub(crate) fn icon(kind: StationKind) -> Image {
 pub fn size(kind: StationKind) -> Vec3 {
     use StationKind::*;
     match kind {
-        Workbench => Vec3::new(1.88, 1.73, 1.30),
+        Workbench | MechanicalBench => Vec3::new(1.88, 1.73, 1.30),
+        EngineeringBench => Vec3::new(1.88, 1.87, 1.40),
         ResearchBench => Vec3::new(1.88, 1.82, 1.40),
         Hearth => Vec3::new(1.72, 1.72, 1.64),
         Boiler => Vec3::new(1.88, 2.94, 1.88),
@@ -67,6 +70,9 @@ pub fn size(kind: StationKind) -> Vec3 {
         Assembler => Vec3::new(1.92, 2.09, 1.82),
         Intake => Vec3::new(1.74, 1.46, 1.74),
         Crate => Vec3::new(1.64, 1.31, 1.38),
+        IndustrialCrate => Vec3::new(1.72, 1.54, 1.64),
+        ElectricFurnace => Vec3::new(1.86, 2.14, 1.8),
+        BeltPost => Vec3::new(0.82, 0.85, 0.82),
         Splitter | Merger => Vec3::new(1.62, 1.09, 1.62),
     }
 }
@@ -100,17 +106,27 @@ pub(crate) fn exhaust(kind: StationKind, base: Vec3, turns: u8) -> Option<crate:
     }
 }
 
-/// Shared by the renderer and placement clearance checks.
-pub fn endpoints(a: Preview, b: Preview, kind: LinkKind) -> (Vec3, Vec3) {
-    sockets(a, b, kind, kind == LinkKind::Belt)
+/// Belt sockets are also used for placing new, as yet unbuilt, posts.
+pub(crate) fn belt_endpoints(a: Preview, b: Preview) -> (Vec3, Vec3) {
+    let (out, incoming) = belt::axes(a.base, b.base);
+    let port = |station: Preview, normal: Vec3| {
+        let bounds = hitbox(station.kind, station.base, station.turns);
+        let extent = (bounds.max - station.base).dot(normal.abs());
+        station.base + normal * extent + Vec3::Y * links::port_height(LinkKind::Belt)
+    };
+    (port(a, out), port(b, -incoming))
 }
 
-// Inset sockets also describe the spans recorded before external fittings.
-// Restore can check those exact positions when a support has since moved.
-pub(crate) fn sockets(a: Preview, b: Preview, kind: LinkKind, inset: bool) -> (Vec3, Vec3) {
+// Reconstruct old clearances only for loading workshops made before
+// fixed utility sockets. Never offer these positions for construction.
+pub(crate) fn legacy_sockets(a: Preview, b: Preview, kind: LinkKind, inset: bool) -> (Vec3, Vec3) {
     let dir = (b.base - a.base).with_y(0.).normalize_or_zero();
     let socket = |station: Preview, dir: Vec3| {
-        let h = links::port_height(kind);
+        let h = if kind == LinkKind::Power {
+            1.57
+        } else {
+            links::port_height(kind)
+        };
         let d = rotation(station.turns).inverse() * dir;
         let half = size(station.kind).xz() * 0.5;
         let facing = d.xz().abs();
@@ -152,6 +168,8 @@ type LinkPreview = (LinkKind, Vec3, Vec3, bool);
 struct Run {
     cargo: Vec<Cargo>,
     last_flow: Option<u64>,
+    from_post: bool,
+    onto_post: bool,
 }
 
 /// Render snapshot. Clear between saves before applying new overrides,
@@ -162,9 +180,14 @@ pub struct Plant {
     poses: BTreeMap<Id, (Vec3, u8)>,
     runs: BTreeMap<Key, Run>,
     routes: BTreeMap<Key, Vec<Vec3>>,
+    arches: BTreeSet<(Id, Id)>,
+    waiting: Vec<(Id, Item)>,
     candidate: Option<Preview>,
     preview_warning: bool,
     proposed: Option<LinkPreview>,
+    proposed_arch: bool,
+    proposed_leads: Option<[Vec3; 2]>,
+    port_marker: Option<LinkPreview>,
     ticks: u64,
     external_cargo: bool,
 }
@@ -179,9 +202,17 @@ impl Plant {
 
     pub fn sync(&mut self, f: &Factory) {
         self.ticks = f.ticks;
+        self.waiting.clear();
+        let mut has_posts = false;
         self.stations.retain(|id, _| f.stations.contains_key(id));
         self.poses.retain(|id, _| f.stations.contains_key(id));
         for (&id, s) in &f.stations {
+            if s.kind == StationKind::BeltPost {
+                has_posts = true;
+                if let Some((item, _)) = s.output.iter().next() {
+                    self.waiting.push((id, item));
+                }
+            }
             self.stations.insert(
                 id,
                 StationView {
@@ -221,6 +252,12 @@ impl Plant {
             let run = self.runs.entry((l.from, l.to, l.kind)).or_default();
             run.cargo.clear();
             run.cargo.extend(l.cargo.iter().copied());
+            if has_posts && !l.cargo.is_empty() {
+                run.from_post = f.stations[&l.from].kind == StationKind::BeltPost;
+                let end = &f.stations[&l.to];
+                run.onto_post =
+                    end.kind == StationKind::BeltPost && end.output.is_empty() && !end.paused;
+            }
             run.last_flow = (l.transfers > 0).then_some(l.last_tick);
         }
     }
@@ -267,12 +304,19 @@ impl Plant {
     pub fn endpoints(&self, from: Id, to: Id, kind: LinkKind) -> Option<(Vec3, Vec3)> {
         let a = self.station(from)?;
         let b = self.station(to)?;
-        Some(endpoints(a, b, kind))
+        if kind == LinkKind::Belt {
+            return Some(belt_endpoints(a, b));
+        }
+        let line = utility::connection(a, b, kind)?;
+        Some((line.a, line.b))
     }
 
-    /// Override a direct connection with a polyline including both ports.
+    /// Override a belt with a polyline including both ports. Utilities always snap.
     /// Passing an empty vector returns to automatic sockets.
     pub fn route(&mut self, from: Id, to: Id, kind: LinkKind, mut points: Vec<Vec3>) {
+        if kind != LinkKind::Belt {
+            return;
+        }
         let key = (from, to, kind);
         points.dedup_by(|a, b| a.distance_squared(*b) < 1e-6);
         if points.len() >= 2 && points.iter().all(|p| p.is_finite()) {
@@ -283,16 +327,83 @@ impl Plant {
     }
 
     pub fn preview_link(&mut self, link: Option<LinkPreview>) {
+        self.port_marker = None;
+        self.proposed_arch = false;
+        self.proposed_leads = None;
         self.proposed = link
             .filter(|(_, a, b, _)| a.is_finite() && b.is_finite() && a.distance_squared(*b) > 1e-6);
     }
 
+    pub(crate) fn preview_service(
+        &mut self,
+        kind: LinkKind,
+        line: Option<utility::Connection>,
+        valid: bool,
+    ) {
+        self.preview_link(line.map(|l| (kind, l.a, l.b, valid)));
+        self.proposed_leads = line.and_then(utility::Connection::leads);
+    }
+
+    fn preview_path(&self) -> Option<links::Path<'_>> {
+        let (kind, a, b, _) = self.proposed?;
+        Some(if kind == LinkKind::Belt {
+            links::Path::between(kind, a, b, self.proposed_arch)
+        } else {
+            links::Path::Deck(belt::Deck::service(a, b, self.proposed_leads))
+        })
+    }
+
+    pub(crate) fn preview_belt(&mut self, a: Vec3, b: Vec3, valid: bool, arch: bool) {
+        self.preview_link(Some((LinkKind::Belt, a, b, valid)));
+        self.proposed_arch = arch;
+    }
+
+    // Before there is a second endpoint, indicate flow on the visible
+    // face without drawing (or charging for) a fictitious belt segment.
+    pub(crate) fn preview_port(&mut self, id: Id, viewer: Vec3, reverse: bool, valid: bool) {
+        self.preview_link(None);
+        let Some(p) = self.station(id) else { return };
+        let kind = LinkKind::Belt;
+        if !p.kind.can_receive(kind) && !p.kind.can_send(kind) {
+            return;
+        }
+        let delta = viewer - p.base;
+        let normal = if delta.x.abs() > delta.z.abs() {
+            Vec3::X * delta.x.signum()
+        } else {
+            Vec3::Z * delta.z.signum()
+        };
+        let half = hitbox(p.kind, p.base, p.turns).max - p.base;
+        let port = p.base + Vec3::Y * links::port_height(kind) + normal * half.dot(normal.abs());
+        let tip = port + normal * 0.55;
+        self.port_marker = Some(if reverse {
+            (kind, tip, port, valid)
+        } else {
+            (kind, port, tip, valid)
+        });
+    }
+
+    pub(crate) fn set_arches(&mut self, arches: &BTreeSet<(Id, Id)>) {
+        if &self.arches != arches {
+            self.arches.clone_from(arches);
+        }
+    }
+
     fn path(&self, key: Key) -> Option<links::Path<'_>> {
+        if key.2 != LinkKind::Belt {
+            let line = utility::connection(self.station(key.0)?, self.station(key.1)?, key.2)?;
+            return Some(links::Path::Deck(belt::Deck::service(
+                line.a,
+                line.b,
+                line.leads(),
+            )));
+        }
         if let Some(route) = self.routes.get(&key) {
             return Some(links::Path::Via(route));
         }
         let (a, b) = self.endpoints(key.0, key.1, key.2)?;
-        Some(links::Path::Direct([a, b]))
+        let arch = self.arches.contains(&(key.0, key.1));
+        Some(links::Path::between(key.2, a, b, arch))
     }
 
     /// Disable when an external cargo renderer consumes cargo_poses().
@@ -305,7 +416,16 @@ impl Plant {
     pub fn cargo_poses(&self) -> impl Iterator<Item = (Item, Transform)> + '_ {
         self.runs
             .iter()
+            .filter(|(_, run)| !run.cargo.is_empty())
             .filter_map(|(&key, run)| Some((self.path(key)?, run)))
             .flat_map(move |(path, run)| path.cargo(run, self.ticks))
+            .chain(self.waiting.iter().filter_map(|&(id, item)| {
+                let p = self.station(id)?;
+                let center = p.base + Vec3::Y * (links::port_height(LinkKind::Belt) + 0.009);
+                Some((
+                    item,
+                    Transform::from_translation(center).with_scale(Vec3::splat(0.31)),
+                ))
+            }))
     }
 }

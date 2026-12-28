@@ -78,13 +78,13 @@ pub(super) fn powered(count: u32) -> Factory {
             f.connect(l, r, LinkKind::Power).unwrap();
         }
         for (l, r) in [(h, w), (w, a), (s, d), (d, a), (a, c)] {
-            f.connect(l, r, LinkKind::Belt).unwrap();
+            f.connect_reference_belt(l, r).unwrap();
         }
     }
     // The first steel delivery must reach a belt even in the shortest stage.
     for _ in 0..110 {
         f.tick();
     }
-    f.validate().unwrap();
+    f.validate_reference().unwrap();
     f
 }

@@ -333,14 +333,22 @@ pub(super) fn draw(plant: Res<Plant>, mut state: Local<Scene>, mut brush: Painte
     let scene = &mut *state;
     let lib = &mut scene.library;
     let palette = lib.palette.get_or_insert_with(|| brush.palette());
-    if scene.preview.as_ref().map(|x| x.0) != plant.proposed {
+    let preview = plant.preview_path();
+    if scene.preview.as_ref().map(|x| x.0) != plant.proposed
+        || scene
+            .preview
+            .as_ref()
+            .is_some_and(|(_, old)| preview.is_some_and(|path| path.points() != old.path))
+    {
         if let Some((_, old)) = scene.preview.take() {
             old.remove(&mut brush);
         }
-        if let Some(spec @ (kind, a, b, valid)) = plant.proposed {
+        if let Some(spec @ (kind, _, _, valid)) = plant.proposed
+            && let Some(path) = preview
+        {
             scene.preview = Some((
                 spec,
-                Connected::new(kind, &[a, b], Some(valid), palette, &mut brush),
+                Connected::new(kind, path.points(), Some(valid), palette, &mut brush),
             ));
         }
     }

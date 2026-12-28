@@ -6,22 +6,14 @@ import { checkpoint } from './kit.mjs';
 // so neither the hearth nor the boiler blocks the route to the deposits.
 export async function supplies(game) {
   const { press, aim, take } = controls(game);
-  let start = await press('R');
+  const start = await press('R');
   assert.equal(start.saves.layout, 0);
   assert.equal(start.smooth, false);
   const bench = start.field.workshop.stations.find(m => m.kind === 'Research bench');
   assert.equal(bench?.produced, 4, 'Start after Electrical Theory');
   assert.equal(start.field.items['Stone pick'], 1);
 
-  // An older electrical checkpoint can predate the physical hotbar.
-  if (!start.field.pack.shortcuts.includes('Stone pick')) {
-    const p=(await press('E')).field.pack;
-    const [slot]=p.slots.find(([,name])=>name==='Stone pick');
-    for(let i=0;i<slot;i++) await press('Right');
-    await game.step(1,['Shift','1']);
-    await game.step(2);
-    start=await press('E');
-  }
+  assert.ok(start.field.quick_gather, 'Use the playtest-tools build for the bulk supply stage');
 
   async function walk(x, z) {
     const { feet: [a, , b] } = await aim(x, 1.65, z);
@@ -29,35 +21,26 @@ export async function supplies(game) {
   }
 
   async function equip(name) {
-    let slot=(await game.state()).field.pack.shortcuts.indexOf(name);
-    if (slot<0) {
-      await press('E');
-      await game.step(1,['Ctrl','F']);
-      await game.step(2);
-      for (const key of name.toUpperCase()) await press(key === ' ' ? 'Space' : key);
-      await press('Enter');
-      await press('M');
-      const made=await press('Enter');
-      slot=made.field.pack.shortcuts.indexOf(name);
-      assert.ok(slot>=0, made.field.message);
-      await press('Tab');
-      await press('Backspace');
-      await press('E');
-    }
-    await press(String((slot+1)%10));
+    const slot = (await game.state()).field.pack.shortcuts.indexOf(name);
+    assert.ok(slot >= 0, 'Expected ' + name + ' on the hotbar');
+    return press(String((slot + 1) % 10));
   }
 
   async function gather(item, count, x, y, z) {
-    if (item==='Wood' || item==='Resin') await equip('Stone axe');
-    else if (item==='Clay' || item==='Sand') await equip('Stone shovel');
-    else if (item!=='Fiber') await equip('Stone pick');
+    if (item === 'Wood' || item === 'Resin') await equip('Stone axe');
+    else if (item === 'Clay' || item === 'Sand') await equip('Stone shovel');
+    else if (item !== 'Fiber') await equip('Stone pick');
     const s = await aim(x, y, z);
     await take(item, (s.field.items[item] ?? 0) + count);
   }
 
-  // Three 64-unit mining batches wear out the first pick.
+  // Keep the worn pick in hand first. The next three full mining batches
+  // use the rest of it and leave its replacement at the same wear level.
+  const oldPick = await equip('Stone pick');
   await press('V');
+  await press('H');
   await take('Stone pick', 2, '1');
+  await take('Stone axe', 1, '3');
   await press('Escape');
   await walk(0, -7);
   await gather('Fiber', 16, 3.12, 0.42, -6.9);
@@ -78,21 +61,30 @@ export async function supplies(game) {
   await walk(-27, -16);
   await gather('Resin', 12, -31, 1, -16);
 
-  // East riverbank.
+  // The mechanical bench consumed some of the starter wood. Make the
+  // shovel from the logs we have actually brought back from the west.
   await press('R');
+  await press('V');
+  await press('H');
+  await take('Stone shovel', 1, '4');
+  await press('Escape');
+
+  // East riverbank.
   await walk(0, -5);
   await walk(10, -5);
   await gather('Wood', 24, 8.12, 1, -7.8);
   await gather('Clay', 64, 12.72, 0.12, -4.5);
   await gather('Clay', 32, 12.72, 0.12, -4.5);
   await walk(10, -11);
+  // Clear the full sand bank for the temporary iron furnace bay.
   await gather('Sand', 64, 10.62, 0, -14.8);
+  await gather('Sand', 32, 10.62, 0, -14.8);
   await walk(9, -20);
   await gather('Resin', 12, 8, 1, -24);
   await equip('Stone pick');
   const end = await press('R');
   assert.deepEqual(end.feet, [0, 0, 0]);
-  assert.equal(end.field.wear, start.field.wear);
+  assert.equal(end.field.wear, oldPick.field.wear);
   assert.equal(end.field.items['Stone pick'], 1);
   assert.ok((await press('Tab')).pack);
   await game.capture();

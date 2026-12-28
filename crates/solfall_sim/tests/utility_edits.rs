@@ -1,7 +1,7 @@
 //! Edit live routes between ticks. Keep the cut, reload and first paid step
 //! observable separately so a late catch-up cannot hide a stale connection.
 use LinkKind::{Belt, Power, Steam, Water};
-use StationKind::{Bender, Boiler, Crate, Crusher, Intake, Turbine, Workbench};
+use StationKind::{Bender, Boiler, Crusher, IndustrialCrate, Intake, Turbine, Workbench};
 use solfall_sim::{Factory, HZ, Id, Item, LinkKind, StationKind, Study, Tile};
 
 const WARMUP: u64 = 120 * HZ as u64;
@@ -91,8 +91,8 @@ fn boiler_balance(f: &Factory, id: Id, steam: u64, water: u32, fuel: u32) {
 #[test]
 fn cutting_power_after_belt_removal_preserves_the_press_across_reload() {
     let (mut live, b, turbine, press) = workshop(1);
-    let src = live.place(Crate, Tile::new(0, 0, 1)).unwrap();
-    let dst = live.place(Crate, Tile::new(1, 0, 1)).unwrap();
+    let src = live.place(IndustrialCrate, Tile::new(0, 0, 1)).unwrap();
+    let dst = live.place(IndustrialCrate, Tile::new(1, 0, 1)).unwrap();
     live.insert(src, Item::Stone, 1).unwrap();
     live.connect(src, dst, Belt).unwrap();
     live.connect(b, turbine, Steam).unwrap();

@@ -170,6 +170,25 @@ fn look_clamps_and_facing_stays_horizontal() {
 }
 
 #[test]
+fn a_held_modifier_cannot_block_fresh_movement_on_resume() {
+    use KeyCode::*;
+    let (mut app, _) = rig();
+    tap(&mut app, Escape);
+    for key in [ShiftLeft, KeyS] {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(key);
+    }
+    tap(&mut app, Escape);
+    assert_eq!(app.world().resource::<Player>().motion.feet, SPAWN);
+    tap(&mut app, KeyW);
+    assert!(app.world().resource::<Player>().motion.feet.x > SPAWN.x);
+    let stopped = app.world().resource::<Player>().motion.feet;
+    app.update();
+    assert_eq!(app.world().resource::<Player>().motion.feet, stopped);
+}
+
+#[test]
 fn resuming_with_a_held_key_does_not_freeze_gravity() {
     let (mut app, _) = rig();
     tap(&mut app, KeyCode::Space);
@@ -282,4 +301,80 @@ fn losing_focus_closes_the_journal_and_pauses() {
     );
     tap(&mut app, KeyCode::KeyJ);
     assert!(!app.world().resource::<Guide>().open);
+}
+
+#[test]
+fn alt_tab_with_a_machine_open_never_latches_movement_or_releases_a_manual_pause() {
+    use KeyCode::*;
+    use solfall::console_view::ConsoleView;
+    use solfall_sim::{Factory, Item, StationKind, Tile};
+    for pause in [true, false] {
+        let (mut app, w) = rig();
+        let mut factory = Factory::default();
+        factory.inventory.add(Item::Stone, 8);
+        let hearth = factory.place(StationKind::Hearth, Tile::default()).unwrap();
+        let mut view = ConsoleView::default();
+        view.open(&factory, hearth).unwrap();
+        app.insert_resource(view)
+            .init_resource::<ButtonInput<MouseButton>>();
+        app.world_mut()
+            .resource_mut::<Session>()
+            .pause_on_focus_loss = pause;
+        app.update();
+        for key in [KeyW, ShiftLeft, Tab, AltLeft] {
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(key);
+        }
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.world_mut().get_mut::<Window>(w).unwrap().focused = false;
+        let before = app.world().resource::<Player>().motion.feet;
+        for _ in 0..5 {
+            app.update();
+        }
+        assert_eq!(app.world().resource::<Session>().paused, pause);
+        assert!(app.world().resource::<Session>().background);
+        assert_eq!(app.world().resource::<ConsoleView>().is_open(), !pause);
+        assert_eq!(app.world().resource::<Player>().motion.feet, before);
+        assert!(
+            app.world()
+                .resource::<ButtonInput<KeyCode>>()
+                .get_pressed()
+                .next()
+                .is_none()
+        );
+        assert!(
+            !app.world()
+                .resource::<ButtonInput<MouseButton>>()
+                .pressed(MouseButton::Left)
+        );
+        app.world_mut().get_mut::<Window>(w).unwrap().focused = true;
+        app.update();
+        if pause {
+            tap(&mut app, Escape);
+        } else {
+            app.world_mut().resource_mut::<ConsoleView>().close();
+        }
+        app.update();
+        assert!(!app.world().resource::<Session>().background);
+        assert!(!app.world().resource::<Session>().paused);
+        assert_eq!(
+            app.world()
+                .get::<Window>(w)
+                .unwrap()
+                .cursor_options
+                .grab_mode,
+            CursorGrabMode::Confined
+        );
+        tap(&mut app, KeyW);
+        assert_ne!(app.world().resource::<Player>().motion.feet, before);
+        tap(&mut app, Escape);
+        app.world_mut().get_mut::<Window>(w).unwrap().focused = false;
+        app.update();
+        app.world_mut().get_mut::<Window>(w).unwrap().focused = true;
+        app.update();
+        assert!(app.world().resource::<Session>().paused);
+    }
 }

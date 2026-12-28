@@ -2,7 +2,7 @@
 // doubled copper and coal dust into evidence for the research bench.
 import assert from 'node:assert/strict';
 import { controls, stockWorkshop } from '../field-kit.mjs';
-import { checkpoint, face, feed, machine } from './kit.mjs';
+import { checkpoint, face, feed, machine, steamParts, takeOutput } from './kit.mjs';
 
 export async function opening(game) {
   const { press, aim } = controls(game);
@@ -47,7 +47,7 @@ export async function opening(game) {
     }
     assert.equal(machine(s, id).output[item], count);
     if (Object.keys(machine(s, id).input).length) await press('U');
-    const collected = await press('Z');
+    const collected = await takeOutput(game, id);
     assert.equal(collected.field.items[item], (s.field.items[item] ?? 0) + count);
     console.log('Collected', item, count, collected.frame);
   }
@@ -96,6 +96,7 @@ export async function opening(game) {
   await press('K');
   await collect(a, 'Bronze', 12);
   await craft('Bronze pipe', 4);
+  await steamParts(game, bench, 1);
 
   const boiler = await place('3', 'Boiler', 4, -2);
   await press('C');

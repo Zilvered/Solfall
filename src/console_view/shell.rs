@@ -62,7 +62,9 @@ pub(super) fn pointer(
             let first = s.rows().get(r).and_then(|row| row.buttons.first());
             if first.is_some_and(|b| match b.action {
                 Action::Inventory(Command::Insert { .. }) => scroll <= 0.,
-                Action::Inventory(Command::Withdraw { .. }) => scroll >= 0.,
+                Action::Inventory(Command::TakeInput { .. } | Command::TakeOutput { .. }) => {
+                    scroll >= 0.
+                }
                 _ => false,
             }) {
                 s.pointer = Some(Control::Press(r, 0));

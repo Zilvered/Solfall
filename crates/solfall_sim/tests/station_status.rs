@@ -105,7 +105,9 @@ fn a_partly_filled_crate_is_storage_not_an_output_stop() {
     check(&f, bin, NeedsInput, "Empty");
 
     f.progress.studies.insert(Study::MaterialHandling);
-    let dest = place(&mut f, StationKind::Crate, 1);
+    let dest = place(&mut f, StationKind::IndustrialCrate, 1);
+    assert!(f.link_cost(bin, dest, LinkKind::Belt).is_err());
+    let bin = place(&mut f, StationKind::IndustrialCrate, 2);
     let (item, count) = f.link_cost(bin, dest, LinkKind::Belt).unwrap();
     f.inventory.add(item, count);
     f.connect(bin, dest, LinkKind::Belt).unwrap();

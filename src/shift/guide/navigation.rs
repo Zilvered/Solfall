@@ -53,7 +53,7 @@ pub(super) fn locate(
                 .factory
                 .stations
                 .values()
-                .filter(|s| s.kind == kind)
+                .filter(|s| s.kind == kind || s.kind.supports_bench(kind))
                 .filter_map(|s| Some((s.id, works.pose(s.id)?.0)))
                 .min_by(|(_, a), (_, b)| {
                     a.xz()
@@ -171,7 +171,13 @@ mod tests {
         facing.yaw = player.yaw - fix.turn.to_radians();
         facing.pitch = fix.pitch.to_radians();
         assert_eq!(
-            aim(&facing, valley, &field.works, &default()),
+            aim(
+                &facing,
+                valley,
+                &field.works,
+                &default(),
+                crate::shift::REACH
+            ),
             fix.target,
             "{fix:?}"
         );
@@ -258,7 +264,8 @@ mod tests {
         let mut field = Field::default();
         let mut valley = Valley::new(0);
         let player = Player::in_valley();
-        let kind = StationKind::Workbench;
+        // A higher-tier replacement also handles basic workbench jobs.
+        let kind = StationKind::MechanicalBench;
         for &(item, count) in kind.cost() {
             field.works.factory.inventory.add(item, 2 * count);
         }
@@ -271,7 +278,16 @@ mod tests {
             };
             field.works.place(&mut valley, area, kind, base, 1).unwrap()
         });
-        let nearest = locate(Station(kind), &field, &valley, &player).unwrap();
+        let nearest = locate(Station(StationKind::Workbench), &field, &valley, &player).unwrap();
+        assert!(
+            locate(
+                Station(StationKind::EngineeringBench),
+                &field,
+                &valley,
+                &player
+            )
+            .is_none()
+        );
         assert_eq!(nearest.target, Target::Station(near));
         assert_eq!(nearest.meters, 4.);
         assert!(nearest.position.y > 2. && nearest.pitch > 0.);

@@ -64,9 +64,9 @@ impl Station {
         }
         let recipes = kind.recipes();
         let recipe_ok = match self.recipe {
-            None => kind == Workbench || recipes.is_empty(),
+            None => kind.is_bench() || recipes.is_empty(),
             Some(job) => {
-                kind != Workbench
+                !kind.is_bench()
                     && recipes.contains(&job)
                     && unlocked(job.unlock())
                     && (self.work == 0 || self.input.has(job.inputs(), 1))
@@ -106,10 +106,10 @@ impl Station {
 
     fn possible_output(&self, item: Item) -> bool {
         match self.kind {
-            Workbench => false,
+            Workbench | MechanicalBench | EngineeringBench => false,
             Drill => self.deposit.map(|d| d.0) == Some(item),
-            Merger | Splitter => !matches!(item, Item::Water),
-            Crate => true,
+            Merger | Splitter | BeltPost => !matches!(item, Item::Water),
+            Crate | IndustrialCrate => true,
             machine => machine
                 .recipes()
                 .iter()
@@ -121,14 +121,14 @@ impl Station {
         if !(self.input.valid() && self.output.valid()) {
             return false;
         }
-        let storage = self.kind == Crate;
+        let storage = self.kind.storage();
         for (item, count) in self.input.iter() {
             if storage || item == Item::Water || count > BUFFER || !self.accepts(item) {
                 return false;
             }
         }
         let limit = if storage { CRATE_CAPACITY } else { BUFFER };
-        let mut remaining = if matches!(self.kind, Merger | Splitter) {
+        let mut remaining = if matches!(self.kind, Merger | Splitter | BeltPost) {
             1
         } else {
             u32::MAX
@@ -239,12 +239,13 @@ impl Ledger {
             .try_for_each(|(item, mark)| self.proof(item, mark))
     }
 
-    fn routes(&mut self, factory: &Factory) -> Result<(), String> {
+    fn routes(&mut self, factory: &Factory, legacy: bool) -> Result<(), String> {
         // Replay in order so each cost check sees only previously accepted connections.
         let mut network = factory.clone();
         network.links.clear();
         for route in &factory.links {
-            let (material, length) = network.link_cost(route.from, route.to, route.kind)?;
+            let (material, length) =
+                network.installed_cost(route.from, route.to, route.kind, legacy)?;
             if length != route.sections || !route.valid_transit(factory) {
                 return Err("Invalid route state".into());
             }
@@ -271,6 +272,35 @@ impl Factory {
     pub fn validate_with_drops<'a>(
         &self,
         drops: impl IntoIterator<Item = &'a Inventory>,
+    ) -> Result<(), String> {
+        self.validate_network(drops, false)
+    }
+
+    #[cfg(any(test, feature = "reference-lines"))]
+    pub fn validate_reference(&self) -> Result<(), String> {
+        self.validate_network(std::iter::empty(), true)
+    }
+
+    /// Validate the old prices, ports, in-flight cargo and inventory bounds
+    /// *before* refunding. The new geometry cannot be inferred from two IDs.
+    pub fn retire_direct_belts<'a>(
+        &mut self,
+        drops: impl IntoIterator<Item = &'a Inventory>,
+    ) -> Result<usize, String> {
+        self.validate_network(drops, true)?;
+        let before = self.links.len();
+        for i in (0..before).rev() {
+            if self.links[i].kind == LinkKind::Belt {
+                self.remove_link(i);
+            }
+        }
+        Ok(before - self.links.len())
+    }
+
+    fn validate_network<'a>(
+        &self,
+        drops: impl IntoIterator<Item = &'a Inventory>,
+        legacy: bool,
     ) -> Result<(), String> {
         let progress = &self.progress;
         let pack = &self.inventory;
@@ -331,7 +361,7 @@ impl Factory {
             book.inventory(&machine.input)?;
             book.inventory(&machine.output)?;
         }
-        book.routes(self)
+        book.routes(self, legacy)
     }
 }
 

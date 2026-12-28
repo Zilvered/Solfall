@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { constants, copyFileSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { controls } from './field-kit.mjs';
-import { face, machine, place } from './progress/kit.mjs';
+import { face, machine, place, takeOutput } from './progress/kit.mjs';
 import { withGame } from './session.mjs';
 
 const source = process.env.SOLFALL_CRUSHER_SAVE;
@@ -84,7 +84,7 @@ await replay(3, async (game, start, checkpoint) => {
   const finished = machine(await step(Math.ceil((1 - running.progress) * 5 * 60) + 4), hearth);
   assert.equal(finished.output.Copper, 1);
   assert.equal(finished.input['Copper ore'], 63);
-  assert.equal((await press('Z')).field.items.Copper, 1);
+  assert.equal((await takeOutput(game, hearth)).field.items.Copper, 1);
 
   // Reverse the order. The vent warning should follow the preview without
   // buying a machine until the player actually confirms the placement.

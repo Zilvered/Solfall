@@ -58,7 +58,9 @@ fn changing_a_wiremill_recipe_refunds_finished_copper_without_trial_marks() {
     }
     let mill = f.place(Wiremill, Tile::new(4, 0, 0)).unwrap();
     f.inventory.add(Belt, 1);
-    f.connect(other, mill, LinkKind::Belt).unwrap();
+    assert!(f.connect(other, mill, LinkKind::Belt).is_err());
+    f.take_output(other, Copper, 2).unwrap();
+    f.insert(mill, Copper, 2).unwrap();
     for _ in 0..10 * HZ {
         f.tick()
     }

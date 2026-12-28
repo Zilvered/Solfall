@@ -51,6 +51,7 @@ impl Plugin for ShiftPlugin {
             .add_plugins((PlantPlugin, solfall::gather_hint::GatherHintPlugin))
             .add_plugins(solfall::console_view::ConsolePlugin)
             .init_resource::<Field>()
+            .init_resource::<pack::tooltip::Tip>()
             .init_resource::<interface::HudIcons>()
             .add_systems(
                 PostUpdate,
@@ -76,6 +77,7 @@ impl Plugin for ShiftPlugin {
                     interface::station::refresh,
                     pack::refresh,
                     interface::crafting::refresh,
+                    pack::tooltip::show,
                 )
                     .chain()
                     .after(crate::controls)
@@ -382,7 +384,7 @@ impl Field {
             .iter()
             .map(|(k, v)| (k.name(), v))
             .collect();
-        serde_json::json!({"items":items, "crafting": self.crafting.report(), "quick_gather": QUICK_GATHER, "pack":self.pack.report(), "hud":interface::hotbar::report(self, layers),"wear":self.pack.layout.wear(self.pack.layout.hand()),"drops":self.drops,"swing":self.swing,"ticks":self.works.factory.ticks,
+        serde_json::json!({"items":items, "sound":self.cue.map(|cue|format!("{cue:?}")), "crafting": self.crafting.report(), "quick_gather": QUICK_GATHER, "pack":self.pack.report(), "hud":interface::hotbar::report(self, layers),"wear":self.pack.layout.wear(self.pack.layout.hand()),"drops":self.drops,"swing":self.swing,"ticks":self.works.factory.ticks,
             "objective":interface::objective(self), "workshop":self.workshop.report(self), "message":self.message,"target":match self.target {Target::Resource(id)=>Some(id),_=>None}})
     }
 }
@@ -402,14 +404,19 @@ fn aim(
     valley: &Valley,
     works: &Installations,
     buildings: &crate::building::Buildings,
+    max_reach: f32,
 ) -> Target {
     let (eye, forward) = ray(player);
     let reach = buildings
-        .raycast(eye, forward, REACH)
-        .map_or(REACH, |hit| hit.distance);
+        .raycast(eye, forward, max_reach)
+        .map_or(max_reach, |hit| hit.distance);
     let station = works.pick(eye, forward, reach);
     if let Some(hit) = valley.pick(eye, forward, station.map_or(reach, |(_, d)| d)) {
-        return Target::Resource(hit.id);
+        return if hit.distance <= REACH {
+            Target::Resource(hit.id)
+        } else {
+            Target::Air
+        };
     }
     if let Some((id, _)) = station {
         return Target::Station(id);
@@ -417,11 +424,27 @@ fn aim(
     if forward.y < -0.001 {
         let dist = (valley::WATER_Y - eye.y) / forward.y;
         let p = eye + forward * dist;
-        if (0.0..=reach).contains(&dist) && valley::water(p.x, p.z) {
+        if (0.0..=reach.min(REACH)).contains(&dist) && valley::water(p.x, p.z) {
             return Target::River;
         }
     }
     Target::Air
+}
+
+fn impact(material: ResourceKind, height: f32) -> Cue {
+    use ResourceKind::*;
+    match material {
+        Wood if height < 1. => Cue::HarvestWood,
+        Wood | Resin => Cue::Chop,
+        Stone => Cue::HarvestStone,
+        Clay | Sand => Cue::Earth,
+        Coal => Cue::Coal,
+        Copper => Cue::Copper,
+        Tin => Cue::Tin,
+        Iron => Cue::Iron,
+        Fiber => Cue::Grass,
+        Water => Cue::Resolve,
+    }
 }
 
 fn play(
@@ -431,7 +454,7 @@ fn play(
         Res<bevy::input::mouse::AccumulatedMouseScroll>,
     ),
     player: Res<Player>,
-    (session, guide, mut ui_was_open): (Res<Session>, Res<guide::Guide>, Local<bool>),
+    (mut session, guide, mut ui_was_open): (ResMut<Session>, Res<guide::Guide>, Local<bool>),
     time: Res<Time<Real>>,
     mut field: ResMut<Field>,
     mut valley: ResMut<Valley>,
@@ -445,7 +468,8 @@ fn play(
     // Menu buttons act on press, so their dismissal edge must not swing
     // the tool or place a block in the world underneath.
     let world_click = !*ui_was_open;
-    *ui_was_open = session.paused
+    *ui_was_open = session.background
+        || session.paused
         || session.pack
         || guide.owns_input()
         || console.is_open()
@@ -487,10 +511,22 @@ fn play(
             f.revision += 1;
         }
     }
+    if session.background {
+        f.action = None;
+        f.next_take = None;
+        return;
+    }
     let target = if session.pack || guide.open || f.build_menu.open {
         Target::Air
     } else {
-        aim(&player, &valley, &f.works, site.buildings())
+        let construction = f.workshop.construction_aim()
+            || keys.any_just_pressed([KeyCode::KeyM, KeyCode::KeyK, KeyCode::KeyX]);
+        let range = if construction {
+            crate::install::BUILD_REACH
+        } else {
+            REACH
+        };
+        aim(&player, &valley, &f.works, site.buildings(), range)
     };
     if f.target != target {
         f.target = target;
@@ -523,6 +559,7 @@ fn play(
                 ghost.clear();
                 return;
             }
+            f.conveyor_mouse(&mouse, world_click);
             if f.building() {
                 if keys.just_pressed(KeyC) && !f.workshop.moving() {
                     keys.to_mut().press(KeyE);
@@ -561,6 +598,19 @@ fn play(
             }
         }
 
+        if !console.is_open()
+            && !f.building()
+            && keys.just_pressed(KeyI)
+            && let Target::Station(id) = target
+            && let Some(station) = f.works.factory.stations.get(&id)
+            && station.kind.is_bench()
+            && f.works.reachable(player.motion.feet, id)
+        {
+            session.pack = true;
+            f.open_workbench(station.kind);
+            f.next_take = None;
+            return;
+        }
         console.update_trace(time.delta_secs());
         if f.operate_console(
             &mut console,
@@ -598,11 +648,7 @@ fn play(
             return;
         }
         let Some(recipe) = clicked else { return };
-        if !recipe.by_hand() && !f.near_bench(player.motion.feet) {
-            Err("Stand near a workbench to craft this".into())
-        } else {
-            f.craft(recipe, f.crafting.maximum)
-        }
+        f.craft_here(recipe, player.motion.feet)
     } else if (QUICK_GATHER && keys.just_pressed(BATCH_KEY))
         || keys.just_pressed(TAKE_KEY)
         || (world_click && mouse.just_pressed(MouseButton::Left))
@@ -620,15 +666,15 @@ fn play(
         };
         f.next_take = holding.then_some(f.works.factory.ticks + period);
         f.swing = Some((f.works.factory.ticks, period));
+        if target == Target::Air {
+            f.next_take = None;
+            f.cue = None;
+            return;
+        }
         if let Target::Resource(id) = target
             && let Some(node) = valley.node(id)
         {
-            cue = match node.kind {
-                ResourceKind::Wood | ResourceKind::Resin => Cue::HarvestWood,
-                ResourceKind::Stone | ResourceKind::Clay | ResourceKind::Sand => Cue::HarvestStone,
-                kind if kind.drillable() => Cue::HarvestStone,
-                _ => Cue::Resolve,
-            };
+            cue = impact(node.kind, node.height);
         }
         let result = f.take(&mut valley, QUICK_GATHER && keys.just_pressed(BATCH_KEY));
         if result.is_err() {

@@ -13,6 +13,7 @@ struct Shown {
     pointer: Entity,
     badge: Transform,
     arrow: Transform,
+    facing: bool,
     valid: bool,
 }
 
@@ -127,6 +128,9 @@ pub(super) fn draw(
 ) {
     let next = plant
         .candidate
+        // A post has no facing of its own. On a span the route renderer
+        // already draws a verdict and the actual direction of travel.
+        .filter(|p| p.kind != super::StationKind::BeltPost || plant.proposed.is_none())
         .filter(|_| session.is_some_and(|s| !s.paused && !s.pack))
         .and_then(|p| {
             let (view, lens) = camera.single().ok()?;
@@ -135,16 +139,29 @@ pub(super) fn draw(
                 world.blocks(view.translation, 8., &mut cache.obstacles);
             }
             let pose = resolve(&plant, p, view, lens, &cache.obstacles)?;
-            Some((projected_marks(view, p.base, pose), p.valid))
+            Some((
+                projected_marks(view, p.base, pose),
+                p.valid,
+                p.kind != super::StationKind::BeltPost,
+            ))
         });
-    let Some(((badge, arrow), valid)) = next else {
+    let Some(((badge, arrow), valid, facing)) = next else {
         if let Some(old) = cache.shown.take() {
             commands.entity(old.verdict).try_despawn();
             commands.entity(old.pointer).try_despawn();
         }
         return;
     };
+    let pointer_visibility = if facing {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    };
     if let Some(old) = cache.shown.as_mut() {
+        if old.facing != facing {
+            commands.entity(old.pointer).insert(pointer_visibility);
+            old.facing = facing;
+        }
         if old.badge != badge {
             commands.entity(old.verdict).insert(badge);
             old.badge = badge;
@@ -178,6 +195,7 @@ pub(super) fn draw(
             Mesh3d(cache.pointer.clone()),
             material,
             arrow,
+            pointer_visibility,
             NotShadowCaster,
         ))
         .id();
@@ -186,6 +204,7 @@ pub(super) fn draw(
         pointer,
         badge,
         arrow,
+        facing,
         valid,
     });
 }
@@ -308,6 +327,21 @@ mod tests {
         app.world_mut().resource_mut::<Session>().paused = false;
         app.update();
         assert_eq!(mark(&mut app).unwrap().1, denied.1);
+        p.kind = StationKind::BeltPost;
+        app.world_mut().resource_mut::<Plant>().preview(Some(p));
+        app.update();
+        assert!(mark(&mut app).is_some());
+        let w = app.world_mut();
+        assert_eq!(
+            w.query_filtered::<&Visibility, With<Pointer>>()
+                .single(w)
+                .unwrap(),
+            &Visibility::Hidden
+        );
+        w.resource_mut::<Plant>()
+            .preview_belt(p.base + Vec3::X * 3., p.base, true, false);
+        app.update();
+        assert!(mark(&mut app).is_none(), "the route owns the only verdict");
         app.world_mut().resource_mut::<Plant>().clear();
         app.update();
         assert!(mark(&mut app).is_none());

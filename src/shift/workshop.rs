@@ -3,7 +3,7 @@
 use super::Installations;
 use super::{Field, Plant, Player, Target, Valley, ray};
 use crate::{
-    install::{Area, blocks_spawn},
+    install::{Area, BUILD_REACH, blocks_spawn},
     valley,
 };
 use bevy::prelude::*;
@@ -11,6 +11,7 @@ use solfall_sim::{Id, Inventory, Item, LinkKind, Recipe, StationKind as Kind, St
 
 mod batch;
 mod console;
+mod conveyor;
 mod lines;
 #[cfg(test)]
 mod tests;
@@ -33,6 +34,7 @@ pub(super) struct Workshop {
     copied: Option<CopiedSetup>,
     // Keep the original station installed and operating until confirmation.
     moving: Option<Id>,
+    conveyor: conveyor::Tool,
     source: Option<Id>,
     service: Option<LinkKind>,
     meter: solfall_console::routing::RouteMeter,
@@ -58,6 +60,15 @@ fn bill(items: &[(Item, u32)]) -> String {
         .map(|(i, n)| format!("{n} {}", i.name()))
         .collect::<Vec<_>>()
         .join("   ·   ")
+}
+
+fn check_bench(kind: Kind, recipe: Recipe) -> Result<(), String> {
+    if let Some(tier) = recipe.bench()
+        && !kind.supports_bench(tier)
+    {
+        return Err(format!("Requires {}", tier.name()));
+    }
+    Ok(())
 }
 
 fn summary(bag: &Inventory) -> String {
@@ -90,20 +101,13 @@ fn ground(p: Vec3) -> f32 {
 
 fn point(player: &Player, buildings: &crate::building::Buildings) -> Option<Vec3> {
     let (eye, dir) = ray(player);
-    let hit = buildings.raycast(eye, dir, super::REACH);
-    for i in 1..=60 {
-        let dist = 0.1 * i as f32;
-        if let Some(hit) = hit
-            && hit.distance <= dist
-        {
-            return (hit.normal.y > 0.9).then_some(hit.point + Vec3::Y * 0.0001);
-        }
-        let p = eye + dist * dir;
-        if p.y <= ground(p) {
-            return Some(p);
-        }
+    let hit = buildings.raycast(eye, dir, BUILD_REACH);
+    let limit = hit.map_or(BUILD_REACH, |h| h.distance);
+    if let Some(distance) = super::construction::terrain(eye, dir, limit) {
+        return Some(eye + distance * dir);
     }
-    Some(eye + 4. * dir.with_y(0.).normalize_or_zero())
+    hit.filter(|h| h.normal.y > 0.9)
+        .map(|h| h.point + Vec3::Y * 0.0001)
 }
 
 impl Workshop {
@@ -116,9 +120,19 @@ impl Workshop {
         self.moving.is_some()
     }
 
+    pub(super) fn construction_aim(&self) -> bool {
+        self.placing || self.source.is_some()
+    }
+
+    fn laying_belt(&self) -> bool {
+        self.placing && !self.moving() && self.selected() == Kind::BeltPost
+    }
+
     pub(super) fn objective(&self) -> Option<&'static str> {
         if self.moving() {
             Some("Choose a new site or rotate in place")
+        } else if self.laying_belt() {
+            Some("Snap conveyors to ground or industrial ports")
         } else if self.placing {
             Some("Check clearance and material costs")
         } else if self.source.is_some() {
@@ -160,6 +174,9 @@ impl Workshop {
         let target = field.target;
         if self.placing {
             let k = self.selected();
+            if self.laying_belt() {
+                return Some(self.conveyor.instructions(&self.note));
+            }
             if let Some(id) = self.moving {
                 return Some(format!(
                     "Move {} #{id}    ·    Keeps contents and work\n{}\nF Rotate    E Move    Esc Cancel",
@@ -196,6 +213,16 @@ impl Workshop {
             let name = works.factory.stations.get(&id)?.kind.name();
             let commands = if self.connected {
                 "I Inspect    Q Remove    Shift+Q Remove and repeat    Esc Cancel"
+            } else if self.service.is_none()
+                && let Target::Station(to) = target
+                && to != id
+                && works
+                    .factory
+                    .route(id, to)
+                    .or_else(|| works.factory.route(to, id))
+                    == Some(LinkKind::Belt)
+            {
+                "[  ] Service    I Inspect    B Build menu    Esc Cancel"
             } else {
                 "[  ] Service    I Inspect    E Connect    Shift+E Repeat    Esc Cancel"
             };
@@ -206,11 +233,11 @@ impl Workshop {
         };
         let f = &works.factory;
         let s = f.stations.get(&id)?;
-        if s.kind == Kind::Workbench {
+        if s.kind.is_bench() {
             let recipe = self.bench_job();
             let (item, count) = recipe.output();
-            let need = field
-                .craft_limit(recipe)
+            let need = check_bench(s.kind, recipe)
+                .and_then(|()| field.craft_limit(recipe))
                 .err()
                 .unwrap_or_else(|| "Ready".into());
             let batch = field
@@ -218,7 +245,8 @@ impl Workshop {
                 .map(|text| format!("     {text}"))
                 .unwrap_or_default();
             return Some(format!(
-                "Workbench   /   {count} {}   ·   {need}\nCost   {}     [  ] Recipe     C Craft{batch}\nI or right-click   Open     V Crafting     T Copy     M Move     K Remove",
+                "{}   /   {count} {}   ·   {need}\nCost   {}     [  ] Recipe     C Craft{batch}\nI or right-click   Open     V Crafting     T Copy     M Move     K Remove",
+                s.kind.name(),
                 item.name(),
                 bill(recipe.inputs())
             ));
@@ -230,7 +258,7 @@ impl Workshop {
         let state = f.status(id);
         let mut output = summary(&s.output);
         if !output.is_empty() {
-            output = format!("   /   {output} ready");
+            output = format!("   /   {output}");
         }
         Some(match s.kind {
             Kind::ResearchBench => {
@@ -252,13 +280,21 @@ impl Workshop {
                     "{name}   ·   {state}\n{selection}\n[I]   Open panel     [  ]   Study     Enter   Start / Read     K   Remove"
                 )
             }
-            Kind::Crate => {
+            Kind::BeltPost => format!(
+                "Conveyor #{id}   ·   {state}\nB   Extend conveyor     X   Inspect line     K   Remove"
+            ),
+            Kind::Crate | Kind::IndustrialCrate => {
                 let choice = self.cargo(&f.inventory).map_or_else(
                     || "No loose stock".into(),
                     |(i, n)| format!("{} in pack  ·  {n}", i.name()),
                 );
+                let ports = if s.kind == Kind::IndustrialCrate {
+                    "B   Conveyor"
+                } else {
+                    "Manual storage"
+                };
                 format!(
-                    "{name}   /   {state}{output}\n{choice}\nOpen storage to move stacks     X   Line     K   Remove"
+                    "{name}   /   {state}{output}\n{choice}\nOpen storage to move stacks     {ports}     K   Remove"
                 )
             }
             _ => {
@@ -290,8 +326,13 @@ impl Workshop {
                     ""
                 };
                 let power = if s.paused { "Resume" } else { "Pause" };
+                let line = if s.kind.has_ports() {
+                    "X   Line    "
+                } else {
+                    ""
+                };
                 format!(
-                    "{name}{job}   ·   {state}{output}{load}\n{recipe}P   {power}    X   Line    K   Remove"
+                    "{name}{job}   ·   {state}{output}{load}\n{recipe}P   {power}    {line}K   Remove"
                 )
             }
         })
@@ -326,14 +367,20 @@ impl Workshop {
                         })
                     })
                     .collect::<Vec<_>>();
-                json!({"from":l.from, "to":l.to, "kind":l.kind.name(), "sections":l.sections,
-                   "transfers":l.transfers, "cargo":cargo})
+                let mut line = json!({"from":l.from, "to":l.to, "kind":l.kind.name(), "sections":l.sections,
+                   "transfers":l.transfers, "cargo":cargo});
+                if let Some(ports) = works.service_ports(l.from, l.to, l.kind) {
+                    line["ports"] = json!([ports.a.to_array(), ports.b.to_array()]);
+                    line["faces"] = json!(ports.faces());
+                }
+                line
             })
             .collect::<Vec<_>>();
         json!({"target": if let Target::Station(id)=target {Some(id)} else {None},
             "buildMenu":field.build_menu.open,
             "ventWarning":self.vent_warning,
-            "building":self.placing.then(|| self.selected().name()),"source":self.source,
+            "building":self.placing.then(|| self.selected().name()),"source":self.source.or(self.conveyor.anchor),
+            "beltReverse":self.conveyor.reverse,"beltArch":self.conveyor.arch,
             "moving":self.moving,
             "turns":self.turns,"copy":self.copied.map(|s|s.id),
             "previewJob":self.copied.and_then(|s| s.recipe).map(Recipe::name),
@@ -358,6 +405,7 @@ impl Field {
         w.placing = false;
         w.moving = None;
         w.copied = None;
+        w.conveyor = default();
         w.source = None;
         w.service = None;
         w.connected = false;
@@ -408,7 +456,7 @@ impl Field {
         if !self.workshop.placing {
             plant.preview(None);
         }
-        if self.workshop.source.is_none() {
+        if self.workshop.source.is_none() && !self.workshop.laying_belt() {
             plant.preview_link(None);
         }
         if self.workshop.placing {
@@ -426,14 +474,9 @@ impl Field {
                     self.works.pose(id).map(|(position, _)| position)
                 })
             };
-            if let Some(p) = point {
-                self.build_station(keys, p, valley, area, plant);
-                if keys.just_pressed(KeyE) && self.update_vents(buildings) {
-                    self.works.sync(plant);
-                }
-            } else {
-                plant.preview(None);
-                self.note("Aim at the ground or a deck".into());
+            self.build_station(keys, point, valley, area, plant);
+            if keys.just_pressed(KeyE) && self.update_vents(buildings) {
+                self.works.sync(plant);
             }
             let warning = plant
                 .candidate()
@@ -466,6 +509,14 @@ impl Field {
             return true;
         }
         if keys.just_pressed(KeyX) {
+            let kind = self.works.factory.stations[&id].kind;
+            if !kind.has_ports() {
+                self.tell(Err(format!(
+                    "{} is manual   ·   No connection ports",
+                    kind.name()
+                )));
+                return true;
+            }
             self.workshop.source = Some(id);
             self.note("Aim at a destination".into());
             return true;
@@ -479,14 +530,17 @@ impl Field {
         } else if keys.any_just_pressed([
             KeyC,
             super::BATCH_KEY,
-            KeyZ,
             Enter,
             KeyU,
             KeyP,
             BracketLeft,
             BracketRight,
         ]) {
-            let result = self.operate(id, keys);
+            let result = if self.works.reachable(area.feet, id) {
+                self.operate(id, keys)
+            } else {
+                Err("Move closer to the station".into())
+            };
             self.tell(result);
         } else {
             return true;
@@ -524,16 +578,40 @@ impl Field {
     fn build_station(
         &mut self,
         keys: &ButtonInput<KeyCode>,
-        point: Vec3,
+        point: impl Into<Option<Vec3>>,
         valley: &mut Valley,
         area: Area,
         plant: &mut Plant,
     ) {
         use KeyCode::*;
         let w = &mut self.workshop;
+        let point = point.into();
+        if !w.moving() {
+            let previous_kind = w.kind;
+            if let Some(i) = super::pack::number(keys) {
+                w.kind = i;
+            } else if keys.any_just_pressed([BracketLeft, BracketRight]) {
+                w.kind = cycle(w.kind, Kind::ALL.len(), keys.just_pressed(BracketLeft));
+            }
+            if previous_kind != w.kind {
+                w.copied = None;
+                w.conveyor = default();
+                plant.preview_link(None);
+                self.revision += 1;
+            }
+        }
+        if w.laying_belt() {
+            self.lay_conveyor(keys, point, valley, area, plant);
+            return;
+        }
         if keys.just_pressed(KeyF) {
             w.turns = (w.turns + 1) % 4;
         }
+        let Some(point) = point else {
+            plant.preview(None);
+            self.note(format!("Aim at ground or a deck within {BUILD_REACH} m"));
+            return;
+        };
         if let Some(id) = w.moving {
             let turns = w.turns;
             let kind = w.selected();
@@ -551,16 +629,6 @@ impl Field {
                 self.tell_tool(result.map(|()| format!("{} #{id} moved", kind.name())));
             }
             return;
-        }
-        let previous_kind = w.kind;
-        if let Some(i) = super::pack::number(keys) {
-            w.kind = i;
-        } else if keys.any_just_pressed([BracketLeft, BracketRight]) {
-            w.kind = cycle(w.kind, Kind::ALL.len(), keys.just_pressed(BracketLeft));
-        }
-        if previous_kind != w.kind {
-            w.copied = None;
-            self.revision += 1;
         }
         let kind = w.selected();
         let turns = w.turns;
@@ -650,12 +718,13 @@ impl Field {
         let prev = keys.just_pressed(BracketLeft);
         let change = prev || keys.just_pressed(BracketRight);
         match s.kind {
-            Kind::Workbench if change => {
+            kind if kind.is_bench() && change => {
                 w.bench = cycle(w.bench, Kind::Workbench.recipes().len(), prev);
                 return Ok(String::new());
             }
-            Kind::Workbench if keys.just_pressed(KeyC) => {
+            kind if kind.is_bench() && keys.just_pressed(KeyC) => {
                 let job = w.bench_job();
+                check_bench(kind, job)?;
                 return self.craft(job, false);
             }
             Kind::ResearchBench if keys.just_pressed(Enter) => {
@@ -673,12 +742,12 @@ impl Field {
                 w.study = cycle(w.study, Study::ALL.len(), prev);
                 return Ok(String::new());
             }
-            Kind::Crate if change => {
+            Kind::Crate | Kind::IndustrialCrate if change => {
                 let count = storable(&f.inventory).count().max(1);
                 w.stock = cycle(w.stock, count, prev);
                 return Ok(String::new());
             }
-            Kind::Crate if keys.just_pressed(KeyC) => {
+            Kind::Crate | Kind::IndustrialCrate if keys.just_pressed(KeyC) => {
                 use solfall_console::inventory::{Command, Quantity};
                 let (item, n) = w
                     .cargo(&f.inventory)
@@ -703,22 +772,7 @@ impl Field {
                 return Ok(String::new());
             }
             _ if keys.just_pressed(KeyC) => {
-                if let Err(reason) = self.pack.feed_machine(f, id) {
-                    let station = &f.stations[&id];
-                    if let Some((item, _)) = f.inventory.iter().find(|&(i, n)| {
-                        station.accepts(i)
-                            && station.space(i) > 0
-                            && self.pack.layout.locked_count(i) >= n
-                    }) {
-                        return Err(Self::unlock_hint(item));
-                    }
-                    return Err(reason);
-                }
-            }
-            _ if keys.just_pressed(KeyZ) => {
-                let label = summary(&s.output);
-                f.collect(id)?;
-                return Ok(format!("Collected    {label}"));
+                self.pack.feed_machine(f, id)?;
             }
             _ if keys.just_pressed(KeyU) => {
                 f.unload(id)?;

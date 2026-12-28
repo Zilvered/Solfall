@@ -9,10 +9,9 @@ use solfall_sim::{FUELS, Factory, Id, Item, LinkKind, Recipe, Station, StationKi
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Op {
     Load(Item, Quantity),
-    Collect,
-    Withdraw(Item),
+    TakeOutput(Item, u32),
+    TakeInput(Item),
     Return,
-    Deposit,
     Pause,
     Select(Recipe),
 }
@@ -42,7 +41,7 @@ pub(super) struct Snapshot {
     pub slots: Vec<Slot>,
     pub output: Option<Item>,
     pub output_count: u32,
-    /// Collect also takes finished goods left from an earlier recipe.
+    /// Includes finished goods left from an earlier recipe.
     pub output_total: u32,
     pub next_recipe: Option<Recipe>,
     steps_running: u64,
@@ -50,16 +49,8 @@ pub(super) struct Snapshot {
 
 fn slots(station: &Station) -> Vec<Slot> {
     use StationKind::*;
-    if station.kind == Crate {
-        return station
-            .output
-            .iter()
-            .map(|(item, count)| Slot {
-                item,
-                count,
-                fuel: false,
-            })
-            .collect();
+    if station.kind.storage() {
+        return Vec::new();
     }
     let bill = match station.kind {
         Boiler => &[(Item::Water, 1)][..],
@@ -126,24 +117,25 @@ fn supply(factory: &Factory, station: &Station) -> (Option<Id>, Option<String>) 
 
 impl Snapshot {
     pub fn has_output(&self) -> bool {
-        self.recipe.is_some() || self.kind == StationKind::Crate
+        self.recipe.is_some() || self.kind.storage()
     }
 
     pub fn supports(kind: StationKind) -> bool {
         use StationKind::*;
-        matches!(
-            kind,
-            Hearth
-                | Boiler
-                | Crusher
-                | ResearchBench
-                | ForgeHammer
-                | Wiremill
-                | FirebrickFurnace
-                | Bender
-                | Assembler
-                | Crate
-        )
+        kind.storage()
+            || matches!(
+                kind,
+                Hearth
+                    | Boiler
+                    | Crusher
+                    | ResearchBench
+                    | ForgeHammer
+                    | Wiremill
+                    | FirebrickFurnace
+                    | Bender
+                    | Assembler
+                    | ElectricFurnace
+            )
     }
 
     pub fn read(factory: &Factory, id: Id) -> Option<Self> {
@@ -227,14 +219,13 @@ impl Snapshot {
                 quantity,
             }
             .into(),
-            Op::Collect => Transfer::CollectAll(port).into(),
-            Op::Withdraw(item) => Transfer::Withdraw { port, item }.into(),
+            Op::TakeOutput(item, count) => Transfer::TakeOutput { port, item, count }.into(),
+            Op::TakeInput(item) => Transfer::TakeInput { port, item }.into(),
             Op::Return => Transfer::ReturnInputs {
                 port,
                 steps_running: self.steps_running,
             }
             .into(),
-            Op::Deposit => Transfer::DepositMatching(port).into(),
             Op::Pause => Control::Pause {
                 id: self.id,
                 kind: port.kind,
@@ -251,28 +242,86 @@ impl Snapshot {
     }
 }
 
-// A recipe and its three fuel choices fit in the same four positions as
-// four different stacks in storage. Keep paging out of simulation state.
+// Paging is a view over the original per-item storage ledger.
 pub(super) const ROWS: usize = 4;
+pub(super) const RECIPES: usize = 9;
+pub(super) const STORAGE_SLOTS: usize = 20;
 
 impl super::Pack {
-    pub(super) fn stock_pages(&self) -> usize {
+    pub(super) fn recipe_count(&self) -> usize {
+        self.machine.as_ref().map_or(0, |m| m.kind.recipes().len())
+    }
+
+    pub(super) fn listed_recipe(&self, row: usize) -> Option<Recipe> {
         self.machine
-            .as_ref()
-            .map_or(1, |m| m.slots.len().div_ceil(ROWS).max(1))
+            .as_ref()?
+            .kind
+            .recipes()
+            .get(self.recipe_start? + row)
+            .copied()
+    }
+
+    pub(super) fn toggle_recipes(&mut self) {
+        if self.recipe_start.take().is_none()
+            && let Some(m) = &self.machine
+            && let Some(current) = m.recipe
+        {
+            let list = m.kind.recipes();
+            let active = list.iter().position(|&r| r == current).unwrap_or(0);
+            self.recipe_start = Some(
+                active
+                    .saturating_sub(RECIPES / 2)
+                    .min(list.len().saturating_sub(RECIPES)),
+            );
+        }
+    }
+
+    pub(super) fn scroll_recipes(&mut self, rows: isize) {
+        if let Some(start) = self.recipe_start {
+            self.recipe_start = Some(
+                start
+                    .saturating_add_signed(rows)
+                    .min(self.recipe_count().saturating_sub(RECIPES)),
+            );
+        }
+    }
+
+    pub(super) fn choose_recipe(&mut self, row: usize) {
+        let Some(r) = self.listed_recipe(row) else {
+            return;
+        };
+        self.recipe_start = None;
+        if self.machine.as_ref().is_some_and(|m| m.recipe != Some(r)) {
+            self.transfer(Op::Select(r));
+        }
+    }
+
+    pub(super) fn storage(&self) -> bool {
+        self.machine.as_ref().is_some_and(|m| m.kind.storage())
+    }
+
+    pub(super) fn stock_pages(&self) -> usize {
+        self.chest().map_or(1, super::chest::Chest::pages)
+    }
+
+    pub(super) fn page_stock(&mut self, delta: isize) {
+        self.stock_page =
+            (self.stock_page as isize + delta).rem_euclid(self.stock_pages() as isize) as usize;
+    }
+
+    pub(super) fn stock_index(&self, row: usize) -> usize {
+        (self.stock_page % self.stock_pages()) * STORAGE_SLOTS + row
     }
 
     pub(super) fn supply(&self, row: usize) -> Option<Slot> {
-        let index = (self.stock_page % self.stock_pages()) * ROWS + row;
-        self.machine.as_ref()?.slots.get(index).copied()
+        if let Some(chest) = self.chest() {
+            return chest.slot(self.stock_index(row));
+        }
+        self.machine.as_ref()?.slots.get(row).copied()
     }
 
     pub(super) fn input_item(&self, action: super::Action) -> Option<Item> {
         match action {
-            super::Action::Load if self.machine.as_ref()?.kind == StationKind::Crate => self
-                .grab
-                .map(|g| g.item)
-                .or_else(|| self.visible(self.cursor).filter(|_| !self.book)),
             super::Action::Load => Some(self.supply(0)?.item),
             super::Action::Supply(i) => Some(self.supply(i)?.item),
             _ => None,
@@ -282,13 +331,33 @@ impl super::Pack {
     pub(super) fn click_input(&mut self, action: super::Action, right: bool, stack: bool) {
         use solfall::console_view::StationInput;
         let Some(machine) = &self.machine else { return };
+        if machine.kind.storage() {
+            if let super::Action::Supply(i) = action
+                && let Some(slot) = self.supply(i)
+            {
+                let source = super::Source::Output(machine.port(), Some(self.stock_index(i)));
+                if stack {
+                    self.source = Some(source);
+                    self.transfer(Op::TakeOutput(slot.item, slot.count));
+                } else {
+                    self.grab = Some(super::Grab {
+                        source,
+                        item: slot.item,
+                        amount: if right {
+                            slot.count.div_ceil(2)
+                        } else {
+                            slot.count
+                        },
+                        pointer: true,
+                    });
+                }
+            }
+            return;
+        }
         let Some(item) = self.input_item(action) else {
-            self.request = Some(StationInput::Message("Drag a pack stack into storage"));
             return;
         };
-        let stored =
-            machine.kind == StationKind::Crate && matches!(action, super::Action::Supply(_));
-        if stored != right {
+        if right {
             if item == Item::Water {
                 self.request = Some(StationInput::Message(
                     "Water already in the tank stays there",
@@ -296,12 +365,7 @@ impl super::Pack {
             } else if machine.kind == StationKind::ResearchBench {
                 self.request = Some(StationInput::Message("Open Research to return samples"));
             } else {
-                self.source = Some(if machine.kind == StationKind::Crate {
-                    super::Source::Output
-                } else {
-                    super::Source::Input
-                });
-                self.transfer(Op::Withdraw(item));
+                self.transfer(Op::TakeInput(item));
             }
         } else {
             self.transfer(Op::Load(
@@ -315,22 +379,23 @@ impl super::Pack {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use Item::{Bronze, Coal, CoalDust, CrushedCopper, Pipe, RawCopper, Stone, Water, Wood};
+    use Item::{Coal, CoalDust, CrushedCopper, Pipe, RawCopper, Stone, Water, Wood};
     use Quantity::{Half, Max, One};
     use solfall_console::apply;
     use solfall_sim::{BUFFER, HZ, Tile};
 
     fn rig() -> (Factory, Id, Id) {
         let mut f = Factory::default();
-        for (item, n) in [
-            (Wood, 4),
-            (Stone, 10),
-            (Bronze, 12),
-            (Pipe, 1),
-            (Coal, 8),
-            (Water, 4),
-            (RawCopper, BUFFER + 1),
+        for kind in [
+            StationKind::Workbench,
+            StationKind::Boiler,
+            StationKind::Crusher,
         ] {
+            for &(item, count) in kind.cost() {
+                f.inventory.add(item, count);
+            }
+        }
+        for (item, n) in [(Pipe, 1), (Coal, 8), (Water, 4), (RawCopper, BUFFER + 1)] {
             f.inventory.add(item, n);
         }
         f.place(StationKind::Workbench, Tile::new(-1, 0, 0))
@@ -433,7 +498,7 @@ mod tests {
             (view.slots[0].count, view.output_count, view.remaining_secs),
             (0, 2, 0)
         );
-        let collect = view.command(Op::Collect);
+        let collect = view.command(Op::TakeOutput(CrushedCopper, 2));
         apply(&mut f, collect).unwrap();
         assert!(apply(&mut f, collect).is_err());
         assert_eq!(f.inventory.get(RawCopper), BUFFER);
@@ -448,7 +513,7 @@ mod tests {
         run(&mut f, 10);
         let old = Snapshot::read(&f, id).unwrap();
         act(&mut f, id, Op::Select(Recipe::CoalDust)).unwrap();
-        assert!(apply(&mut f, old.command(Op::Collect)).is_err());
+        assert!(apply(&mut f, old.command(Op::TakeOutput(CrushedCopper, 2))).is_err());
         act(&mut f, id, Op::Load(Coal, One)).unwrap();
         run(&mut f, 10);
         let view = Snapshot::read(&f, id).unwrap();
@@ -464,7 +529,10 @@ mod tests {
             (view.rated_per_min, view.output_count, view.output_total),
             (6, 1, 3)
         );
-        act(&mut f, id, Op::Collect).unwrap();
+        act(&mut f, id, Op::TakeOutput(CoalDust, 1)).unwrap();
+        assert_eq!(f.inventory.get(CrushedCopper), 0);
+        assert_eq!(Snapshot::read(&f, id).unwrap().output, Some(CrushedCopper));
+        act(&mut f, id, Op::TakeOutput(CrushedCopper, 2)).unwrap();
         assert_eq!(
             (f.inventory.get(CrushedCopper), f.inventory.get(CoalDust)),
             (2, 1)
@@ -496,7 +564,7 @@ mod tests {
         );
         run(&mut f, 10);
         assert_eq!(Snapshot::read(&f, id).unwrap(), full);
-        act(&mut f, id, Op::Collect).unwrap();
+        act(&mut f, id, Op::TakeOutput(CrushedCopper, BUFFER)).unwrap();
         run(&mut f, 10);
         assert_eq!(Snapshot::read(&f, id).unwrap().output_total, 2);
     }
@@ -535,7 +603,7 @@ mod tests {
         );
         assert_eq!((view.progress, view.rated_per_min), (0.5, 12));
         run(&mut f, 5);
-        act(&mut f, mill, Op::Collect).unwrap();
+        act(&mut f, mill, Op::TakeOutput(Item::TinWire, 2)).unwrap();
         assert_eq!(f.inventory.get(Item::TinWire), 2);
     }
 
@@ -574,13 +642,12 @@ mod tests {
         );
         act(&mut f, bender, Op::Pause).unwrap();
         assert!(view(&f).paused);
-        act(&mut f, bender, Op::Collect).unwrap();
+        act(&mut f, bender, Op::TakeOutput(Item::SteelPlate, 1)).unwrap();
         assert_eq!(f.inventory.get(Item::SteelPlate), 1);
     }
 
     #[test]
     fn every_manual_inlet_has_an_item_row_and_non_manual_stations_keep_their_meters() {
-        use StationKind::*;
         let mut f = Factory::default();
         f.progress.studies.extend(solfall_sim::Study::ALL);
         for (x, &kind) in StationKind::ALL.iter().enumerate() {
@@ -593,7 +660,7 @@ mod tests {
                 assert!(!Item::ALL.iter().any(|&i| s.accepts(i)), "Missing {kind:?}");
                 continue;
             };
-            if kind == Crate {
+            if kind.storage() {
                 assert!(panel.slots.is_empty());
                 continue;
             }
@@ -702,20 +769,25 @@ mod tests {
             };
             p.inventory_action(f, command)
         };
-        assert!(take(&mut p, &mut f, Button::Collect).is_err());
+        p.choose(Button::Output, true);
+        assert!(matches!(
+            p.request.take(),
+            Some(StationInput::Message("Nothing ready to collect"))
+        ));
         assert_eq!(f.stations[&id].input.get(Item::Charcoal), 2);
         f.insert(id, Wood, 1).unwrap();
         run(&mut f, 5);
         p.machine = Snapshot::read(&f, id);
         assert_eq!(p.supply(2).unwrap().item, Item::Charcoal);
+        take(&mut p, &mut f, Button::Supply(2)).unwrap();
+        assert_eq!(f.stations[&id].input.get(Item::Charcoal), 0);
         assert!(take(&mut p, &mut f, Button::Supply(2)).is_err());
         assert_eq!(f.stations[&id].output.get(Item::Charcoal), 1);
         assert!(!f.progress.collected_output);
         // A belt or a prior click can empty the outlet before the next refresh.
         f.collect(id).unwrap();
-        assert!(take(&mut p, &mut f, Button::Collect).is_err());
-        assert_eq!(f.stations[&id].input.get(Item::Charcoal), 1);
-        take(&mut p, &mut f, Button::Supply(2)).unwrap();
+        assert!(take(&mut p, &mut f, Button::Output).is_err());
+        assert_eq!(f.stations[&id].input.get(Item::Charcoal), 0);
         assert_eq!(f.inventory.get(Item::Charcoal), 2);
     }
 
@@ -751,33 +823,65 @@ mod tests {
     }
 
     #[test]
-    fn crate_pages_follow_the_displayed_stock_and_wrap_after_a_stack_empties() {
+    fn full_crate_pages_leave_space_to_drop_into_a_new_slot() {
         use super::super::{Action as Button, Pack};
         let mut f = Factory::default();
         for &(i, n) in StationKind::Crate.cost() {
             f.inventory.add(i, n);
         }
         let id = f.place(StationKind::Crate, Tile::default()).unwrap();
-        for item in [Stone, Wood, Coal, RawCopper, Pipe] {
-            f.inventory.add(item, 1);
-            f.insert(id, item, 1).unwrap();
+        for item in [Stone, Wood, Coal, RawCopper, Pipe, Item::Tin] {
+            let quantity = if item == Pipe {
+                1
+            } else {
+                solfall_sim::CRATE_CAPACITY
+            };
+            f.inventory.add(item, quantity);
+            f.insert(id, item, quantity).unwrap();
         }
-        let mut p = Pack {
-            machine: Snapshot::read(&f, id),
-            ..Default::default()
-        };
+        let mut p = Pack::default();
+        p.refresh_machine(&f, Some(id));
         assert_eq!(p.stock_pages(), 2);
-        p.choose(Button::NextStock, false);
+        p.scroll(Some(Button::Supply(4)), -1.);
         let last = p.supply(0).unwrap().item;
-        p.choose(Button::Supply(0), false);
+        p.click_input(Button::Supply(0), false, true);
         let Some(solfall::console_view::StationInput::Execute(action, _)) = p.request.take() else {
             panic!()
         };
         apply(&mut f, action).unwrap();
-        assert_eq!(f.inventory.get(last), 1);
-        p.machine = Snapshot::read(&f, id);
-        assert_eq!(p.stock_pages(), 1);
-        assert_ne!(p.supply(0).unwrap().item, last);
+        assert_eq!(f.inventory.get(last), p.supply(0).unwrap().count);
+        p.refresh_machine(&f, Some(id));
+        assert_eq!(p.stock_pages(), 2);
+        assert!(p.supply(0).is_none());
+        p.layout.reconcile(&f.inventory);
+        p.pickup(p.layout.find(last).unwrap(), false, true);
+        p.drop_at(Some(Button::Supply(7)));
+        let Some(solfall::console_view::StationInput::Execute(Action::Inventory(command), _)) =
+            p.request.take()
+        else {
+            panic!()
+        };
+        p.inventory_action(&mut f, command).unwrap();
+        p.refresh_machine(&f, Some(id));
+        assert_eq!(p.stock_pages(), 2);
+        assert_eq!(p.supply(7).unwrap().item, last);
+        assert_eq!(f.inventory.get(last), 0);
+        // The same screen position can address a new slot after scrolling.
+        use bevy::prelude::{ButtonInput, MouseButton};
+        p.page_stock(-1);
+        let source = p.supply(0).unwrap();
+        let mut mouse = ButtonInput::default();
+        let cell = Some(Button::Supply(0));
+        mouse.press(MouseButton::Left);
+        p.pointer(cell, &mouse, false, 10);
+        p.scroll(cell, -1.);
+        mouse.clear();
+        mouse.release(MouseButton::Left);
+        p.pointer(cell, &mouse, false, 11);
+        assert!(p.grab.is_none());
+        assert_eq!(p.supply(0), Some(source));
+        p.page_stock(-1);
+        assert!(p.supply(0).is_none());
     }
 
     #[test]

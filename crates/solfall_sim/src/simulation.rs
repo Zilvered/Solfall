@@ -419,7 +419,9 @@ impl Factory {
             upstream = &self.stations[&self.links[inlet].from];
         }
         match m.kind {
-            Workbench => show!(Ready, "Ready for hand crafting"),
+            Workbench | MechanicalBench | EngineeringBench => {
+                show!(Ready, "Ready for hand crafting")
+            }
             Boiler if m.running => show!(Running, "Supplying steam · {:.2} L", m.water_litres()),
             Boiler => show!(Ready, "Hot · standing by · {:.2} L", m.water_litres()),
             Turbine if m.running => show!(Running, "Supplying 32 LV/step"),
@@ -444,14 +446,14 @@ impl Factory {
                 }
                 show!(NeedsService, "Connect a boiler")
             }
-            Merger | Crate | Splitter => {
+            Merger | Crate | IndustrialCrate | Splitter | BeltPost => {
                 if m.running {
                     show!(Running, "Transferring")
                 }
                 if m.output.is_empty() {
                     show!(NeedsInput, "Empty")
                 }
-                if m.kind != Crate {
+                if !m.kind.storage() {
                     show!(OutputFull, "Waiting for space")
                 }
                 for (i, _) in m.output.iter() {

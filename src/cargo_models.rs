@@ -307,12 +307,13 @@ mod tests {
         let mut factory = Factory::default();
         factory.progress.studies.insert(Study::MaterialHandling);
         factory.inventory.add(Item::Plank, 8);
-        factory.inventory.add(Item::Belt, 8);
+        factory.inventory.add(Item::Belt, 12);
+        factory.inventory.add(Item::SteelPlate, 2);
         let from = factory
-            .place(StationKind::Crate, Tile::new(0, 0, 0))
+            .place(StationKind::IndustrialCrate, Tile::new(0, 0, 0))
             .unwrap();
         let to = factory
-            .place(StationKind::Crate, Tile::new(8, 0, 0))
+            .place(StationKind::IndustrialCrate, Tile::new(8, 0, 0))
             .unwrap();
         factory.connect(from, to, LinkKind::Belt).unwrap();
         let feed = |f: &mut Factory, item| {

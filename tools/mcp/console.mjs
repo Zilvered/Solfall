@@ -1,4 +1,4 @@
-// Fresh valley. Aim at world objects, then use only the keyboard inside the panel.
+// Fresh valley. Check the bench crafting page and a hearth's station tabs.
 import assert from 'node:assert/strict';
 import { controls } from './field-kit.mjs';
 import { withGame } from './session.mjs';
@@ -6,11 +6,17 @@ import { withGame } from './session.mjs';
 await withGame(async game => {
   const { step, capture } = game;
   const { press, aim, take } = controls(game);
-  async function panel(key, row, tab = 'Station') {
+  async function panel(key, tab) {
     const s = await press(key);
     assert.ok(s.console.open && !s.paused && !s.pack, key);
     assert.equal(s.console.tab, tab, key);
-    assert.equal(s.console.row, row, key);
+    assert.equal(s.field.hud.packVisible, tab === 'Station', key);
+    return s;
+  }
+  async function crafting(key, recipe) {
+    const s = await press(key);
+    assert.ok(s.pack && s.field.crafting && !s.console.open && !s.paused, key);
+    assert.equal(s.field.crafting.recipe, recipe, key);
     return s;
   }
   async function close() {
@@ -43,30 +49,31 @@ await withGame(async game => {
   const aimed = await aim(-4, 0.7, 0);
   assert.equal(aimed.field.workshop.target, bench.id);
   assert.notDeepEqual(aimed.feet, start.feet);
-  await panel('I', 0);
-  const reset = await panel('R', 0);
+  assert.ok((await crafting('I', 'Saw planks')).field.crafting.bench);
+  const reset = await crafting('R', 'Saw planks');
   assert.deepEqual(reset.feet, aimed.feet);
   assert.equal(reset.field.workshop.source, null);
   const held = await step(20, ['Shift', 'W', 'Space']);
   assert.deepEqual(held.feet, aimed.feet);
   await step(3);
-  await panel('2', 0, 'Inventory');
-  await panel('3', 0, 'Routes');
-  await panel('1', 0);
-  await panel('PageDown', 4);
-  await panel('PageUp', 0);
-  // Six gathering tools and the hammer come before Saw planks.
-  async function planks() {
-    await panel('PageDown', 4);
-    for (let row = 5; row <= 7; row++) await panel('Down', row);
-  }
-  await planks();
-  await panel('4', 7); // Research and Order belong to the research bench only.
-  await panel('5', 7);
-  const blocked = await panel('Enter', 7);
-  assert.equal(blocked.console.notice, 'Need 1 more Wood');
+  assert.ok(!(await crafting('H', 'Stone pick')).field.crafting.bench);
+  await crafting('W', 'Saw planks');
+  await crafting('Right', 'Press paper');
+  await crafting('Left', 'Saw planks');
+  assert.ok((await crafting('PageDown', 'Saw planks')).field.crafting.first > 0);
+  assert.equal((await crafting('PageUp', 'Saw planks')).field.crafting.first, 0);
+  const blocked = await crafting('Enter', 'Saw planks');
+  assert.equal(blocked.field.message, 'Need 1 more Wood');
   assert.deepEqual(blocked.field.items, {});
   assert.deepEqual(blocked.field.workshop.stations, [bench]);
+  await capture();
+  // Browsing a higher tier must not silently turn a plain bench into one.
+  assert.deepEqual(blocked.field.crafting.visible.slice(6, 9), [
+    'Form bronze casing', 'Cut bronze gear', 'Fit steam valve',
+  ]);
+  const gated = await crafting('7', 'Form bronze casing');
+  assert.match(gated.field.message, /mechanical bench/i);
+  assert.deepEqual(gated.field.items, {});
   await capture();
 
   await close();
@@ -76,9 +83,8 @@ await withGame(async game => {
   const gathered = await take('Wood', 4, 'C');
   assert.match(gathered.field.message, /4 in pack/);
   assert.equal((await aim(-4, 0.7, 0)).field.workshop.target, bench.id);
-  assert.equal((await panel('I', 0)).console.notice, '');
-  await planks();
-  const made = await panel('Enter', 7);
+  assert.equal((await crafting('I', 'Saw planks')).field.message, '');
+  const made = await crafting('Enter', 'Saw planks');
   assert.deepEqual(made.field.items, { Wood: 3, Plank: 4 });
   await capture();
   const done = await close();
@@ -89,5 +95,26 @@ await withGame(async game => {
   const removed = await press('K');
   assert.deepEqual(removed.field.workshop.stations, []);
   assert.deepEqual(removed.field.items, { Wood: 7, Plank: 4 });
-  console.log('Console checks passed', { frames: removed.frame, goods: removed.field.items });
+  // A manual hearth has no routes. X must not leave it in connection mode.
+  await press('R');
+  await aim(-1.16, 0.18, -4.6);
+  for (const n of [4,8]) await take('Stone', n, 'C');
+  await aim(4, 0, 0);
+  await press('B');
+  await press('2');
+  const [hearth] = (await press('E')).field.workshop.stations;
+  assert.equal(hearth.kind, 'Hearth');
+  assert.equal((await aim(4, 0.7, 0)).field.workshop.target, hearth.id);
+  const manual = await press('X');
+  assert.equal(manual.field.workshop.source, null);
+  assert.match(manual.field.message, /manual.*No connection ports/);
+  await panel('I', 'Station');
+  await capture();
+  await panel('3', 'Station');
+  await panel('2', 'Inventory');
+  await panel('3', 'Inventory');
+  await panel('1', 'Station');
+  const end = await close();
+  assert.deepEqual(end.field.items, removed.field.items);
+  console.log('Bench crafting, cost and tier gates, movement and hearth tabs passed', { frames: end.frame });
 }, { layout: 0 });

@@ -8,6 +8,7 @@ pub(in crate::shift) enum Part {
     Panel,
     Rate,
     Fill,
+    Line,
     Move,
 }
 
@@ -126,7 +127,7 @@ fn shortcuts(parent: &mut ChildSpawnerCommands, fonts: &Fonts) {
     for (key, action, visibility) in [
         ("I", "Open machine   /   Right-click", None),
         ("P", "Pause", None),
-        ("X", "Line", None),
+        ("X", "Line", Some(Part::Line)),
         ("T", "Copy", None),
         ("M", "Move", Some(Part::Move)),
         ("K", "Remove", None),
@@ -248,6 +249,7 @@ pub(in crate::shift) fn refresh(
                 continue;
             }
             (Part::Rate, _) => rate.is_some(),
+            (Part::Line, Some(s)) => s.kind.has_ports(),
             (Part::Move, Some(s)) => s.kind != Kind::Drill,
         };
         let display = if show { Display::Flex } else { Display::None };
@@ -355,7 +357,9 @@ mod tests {
         let mut f = Factory::default();
         f.inventory.add(Item::Wood, 4);
         f.inventory.add(Item::Stone, 2);
-        f.inventory.add(Item::Bronze, 6);
+        for &(i, n) in Kind::Crusher.cost() {
+            f.inventory.add(i, n);
+        }
         f.place(Kind::Workbench, Tile::default()).unwrap();
         let id = f.place(Kind::Crusher, Tile::new(2, 0, 0)).unwrap();
         f.inventory.add(Item::RawCopper, 1);

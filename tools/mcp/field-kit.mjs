@@ -5,6 +5,14 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { withGame } from './session.mjs';
 
+// Match the driver's window precedence. A station panel changes the grid's
+// vertical position, so this helper targets the standalone pack only.
+export const small = process.env.SOLFALL_MCP_SMALL === '1' && process.env.SOLFALL_MCP_720 !== '1';
+export function packSlot(n) {
+  assert.ok(Number.isInteger(n) && n >= 0 && n < 50, 'Expected a visible pack slot');
+  return [0.085 + (n % 10) * (small ? 0.063 : 0.0675), 0.235 + Math.floor(n / 10) * 0.11];
+}
+
 // Near seams in src/valley/layout.rs. The optional approach X skirts a resin tree.
 const routes = [
   { Coal: [-15, -22], 'Iron ore': [6, -14], 'Tin ore': [-3, -21] },
@@ -73,14 +81,17 @@ async function start(game, layout, batch, spares = batch) {
   return s.copper;
 }
 
-// Mine the proposed first steam bill one unit at a time with one stone pick.
+// Mine the first steam bill one unit at a time with one stone pick.
 export async function stockOpening(game, layout) {
   const { press, trip, take } = controls(game);
   const copper = await start(game, layout, true, false);
   const seams = { 'Copper ore': copper, ...routes[layout] };
   for (const [item, count] of [['Copper ore', 13], ['Tin ore', 4], ['Iron ore', 3], ['Coal', 6]]) {
     await trip(...seams[item]);
-    for (let n = 1; n <= count; n++) await take(item, n, 'C');
+    for (let n = 1; n <= count; n++) {
+      const strike = await take(item, n, 'C');
+      assert.equal(strike.field.sound, item.split(' ')[0]);
+    }
   }
   return press('R');
 }

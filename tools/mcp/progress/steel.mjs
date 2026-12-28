@@ -2,7 +2,7 @@
 // iron and charcoal. Retrofitting three of the hearths keeps steel moving.
 import assert from 'node:assert/strict';
 import { controls } from '../field-kit.mjs';
-import { checkpoint, face, feed, machine } from './kit.mjs';
+import { checkpoint, craft, face, feed, machine, takeOutput } from './kit.mjs';
 
 export async function steel(game) {
   const { press, aim } = controls(game);
@@ -19,7 +19,7 @@ export async function steel(game) {
     await press('B');
     const plan = await press('2');
     assert.match(plan.field.workshop.instructions, /Ready to place/);
-    const s = await press('C');
+    const s = await press('E');
     const hearth = s.field.workshop.stations.find(m =>
       m.kind === 'Hearth' && m.pose[0][0] === x && m.pose[0][2] === z);
     assert.ok(hearth, s.field.message);
@@ -49,7 +49,7 @@ export async function steel(game) {
       await press('U');
       assert.deepEqual(machine(await press('P'), id).input, {});
     }
-    const picked = await press('Z');
+    const picked = await takeOutput(game, id);
     assert.equal(picked.field.items[item], before + count, picked.field.message);
     console.log('Collected', count, item, picked.frame);
   }
@@ -59,13 +59,21 @@ export async function steel(game) {
     await press('B');
     const preview = await press('8');
     assert.match(preview.field.workshop.instructions, /Retrofit hearth/);
-    const built = await press('C');
+    const built = await press('E');
     const m = machine(built, id);
     assert.equal(m.kind, 'Firebrick furnace', built.field.message);
     assert.deepEqual(m.pose, machine(before, id).pose);
     assert.equal(built.field.items.Bronze ?? 0, before.field.items.Bronze - 4);
     assert.equal(built.field.items.Firebrick ?? 0, before.field.items.Firebrick - 27);
   }
+
+  // Temporarily reclaim the south bench bay for the second clay hearth.
+  // The engineering bench built in the next stage will cover its recipes.
+  const mechanical = workshop.stations.find(m => m.kind === 'Mechanical bench');
+  assert.ok(mechanical, 'Expected the bench used for the first steam fittings');
+  await face(game, mechanical.id);
+  const reclaimed = await press('K');
+  assert.equal(reclaimed.field.items.Plank, (items.Plank ?? 0) + 4);
 
   // Begin both clay loads first. Coal is used before any reserved wood.
   const second = await hearth(-2, 4);
@@ -88,12 +96,7 @@ export async function steel(game) {
   await collect(tin, 'Tin', 17);
   await collect(copper, 'Copper', 21, false);
   await face(game, bench);
-  await press('I');
-  await press('PageDown');
-  await press('Down'); // Blend bronze
-  for (let i = 1; i < 7; ++i) await press('Plus');
-  assert.equal((await press('Enter')).field.items['Bronze blend'], 28);
-  await press('Escape');
+  await craft(game, 'Bronze blend', 7, 4);
   await startJob(tin, 'Cast bronze');
 
   await collect(second, 'Firebrick', 27);

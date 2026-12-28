@@ -34,6 +34,7 @@ pub enum Readout {
     Sensitivity,
     Footsteps,
     Tutorial,
+    FocusPause,
     Telemetry,
 }
 
@@ -43,6 +44,7 @@ pub enum Action {
     Restart,
     Quit,
     Tutorial,
+    FocusPause,
     Fov(f32),
     Sensitivity(f32),
 }
@@ -533,18 +535,30 @@ pub fn setup(
                     "Workshop Yard"
                 };
                 menu(panel, &f, &mut images, site);
-                if valley.is_some() {
+                for (x, action, readout, title) in [
+                    (
+                        38.,
+                        Action::FocusPause,
+                        Readout::FocusPause,
+                        "Pause on Alt-Tab",
+                    ),
+                    (
+                        298.,
+                        Action::Tutorial,
+                        Readout::Tutorial,
+                        "Workshop tutorial",
+                    ),
+                ] {
+                    if matches!(action, Action::Tutorial) && valley.is_none() {
+                        continue;
+                    }
                     panel
-                        .spawn(Action::Tutorial.button(at(38., 733., 508., 39.)))
+                        .spawn(action.button(at(x, 733., 248., 39.)))
                         .with_children(|row| {
-                            row.spawn(at(12., 0., 350., 39.)).with_child(f.label(
-                                "Workshop tutorial",
-                                21.,
-                                false,
-                                IVORY,
-                            ));
-                            row.spawn(centered(420., 0., 88., 39.))
-                                .with_child((Readout::Tutorial, f.label("", 21., true, GOLD)));
+                            row.spawn(at(10., 0., 187., 39.))
+                                .with_child(f.label(title, 19., false, IVORY));
+                            row.spawn(centered(192., 0., 54., 39.))
+                                .with_child((readout, f.label("", 19., true, GOLD)));
                         });
                 }
             });
@@ -564,6 +578,7 @@ pub fn load_pause_settings(panel: Res<crate::graphics::Panel>, mut session: ResM
     {
         session.footsteps = settings.footstep_volume;
         session.tutorial = settings.tutorial;
+        session.pause_on_focus_loss = settings.pause_on_focus_loss;
     }
 }
 
@@ -617,6 +632,17 @@ pub fn buttons(
             Action::Quit => {
                 exit.write(AppExit::Success);
             }
+            Action::FocusPause => {
+                session.pause_on_focus_loss = !session.pause_on_focus_loss;
+                if let Some(path) = panel.as_ref().and_then(|p| p.root.as_ref())
+                    && let Err(error) = solfall::preferences::video::save_focus_pause(
+                        path,
+                        session.pause_on_focus_loss,
+                    )
+                {
+                    warn!("Could not save focus preference: {error}");
+                }
+            }
             Action::Tutorial => {
                 session.tutorial = !session.tutorial;
                 if let Some(path) = panel.as_ref().and_then(|p| p.root.as_ref())
@@ -636,7 +662,7 @@ pub fn buttons(
 
 #[derive(Default)]
 pub struct HudCache {
-    controls: Option<(f32, f32, f32, bool)>,
+    controls: Option<(f32, f32, f32, bool, bool)>,
     next_sample: Option<f64>,
 }
 
@@ -690,6 +716,7 @@ pub fn refresh(
         session.sensitivity,
         session.footsteps,
         session.tutorial,
+        session.pause_on_focus_loss,
     );
     let changed = session.paused && cache.controls != Some(controls);
     if !sample && !changed {
@@ -700,6 +727,12 @@ pub fn refresh(
     }
     for (field, mut text) in &mut readouts {
         let value = match field {
+            Readout::FocusPause if changed => if session.pause_on_focus_loss {
+                "On"
+            } else {
+                "Off"
+            }
+            .into(),
             Readout::Tutorial if changed => if session.tutorial { "On" } else { "Off" }.into(),
             Readout::Footsteps if changed && session.footsteps == 0. => "Muted".into(),
             Readout::Footsteps if changed => format!("{:.0}%", session.footsteps * 100.),

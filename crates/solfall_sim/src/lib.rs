@@ -183,11 +183,7 @@ impl Station {
             tile,
             input: Inventory::default(),
             output: Inventory::default(),
-            recipe: kind
-                .recipes()
-                .first()
-                .copied()
-                .filter(|_| kind != K::Workbench),
+            recipe: kind.recipes().first().copied().filter(|_| !kind.is_bench()),
             turns: Turns::default(),
             last_in: 0,
             last_out: 0,
@@ -211,6 +207,13 @@ impl Station {
         match self.kind {
             K::Drill => 5,
             K::Assembler => 10,
+            K::ElectricFurnace => {
+                if self.recipe == Some(Recipe::Steel) {
+                    15
+                } else {
+                    3
+                }
+            }
             K::Boiler => 120,
             K::ResearchBench => self.study.map_or(0, Study::seconds),
             _ => self.recipe.map_or(0, Recipe::seconds),

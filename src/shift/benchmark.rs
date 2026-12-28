@@ -461,7 +461,7 @@ mod tests {
             f.tick();
             samples.push(start.elapsed().as_nanos());
         }
-        f.validate().unwrap();
+        f.validate_reference().unwrap();
         let steps = u64::from(ticks) + 110;
         let mut active = 0;
         let mut coils = 0;
@@ -483,13 +483,34 @@ mod tests {
         }
         assert_eq!((active, coils), (5000, 3000));
         assert_eq!(f.links.len(), 10_000);
+        // Verify the stress layout outside the timed loop. Each physical
+        // service outlet and inlet must meet its own fitting exactly once.
+        let mut plant = Plant::default();
+        plant.sync(&f);
+        for (&id, station) in &f.stations {
+            let tile = station.tile;
+            plant.pose(id, Vec3::new(tile.x as f32 * 2., 0., tile.z as f32 * 2.), 2);
+        }
+        let mut used = std::collections::BTreeSet::new();
         for link in &f.links {
             if link.kind == solfall_sim::LinkKind::Belt {
                 assert!(link.transfers > 0);
             } else {
                 assert_eq!((link.transfers, link.last_tick), (steps, f.ticks));
+                let (a, b) = plant.endpoints(link.from, link.to, link.kind).unwrap();
+                for (id, socket) in [(link.from, a), (link.to, b)] {
+                    let station = &f.stations[&id];
+                    let tile = station.tile;
+                    let base = Vec3::new(tile.x as f32 * 2., 0., tile.z as f32 * 2.);
+                    let mount = crate::plant::utility::mounts(station.kind)
+                        .find(|m| m.kind == link.kind && base + m.face == socket)
+                        .expect("service endpoint must meet a physical port");
+                    assert_eq!(mount.outlet, id == link.from);
+                    assert!(used.insert((id, link.kind, mount.normal.as_ivec3().to_array())));
+                }
             }
         }
+        assert_eq!(used.len(), 10_000);
         samples.sort_unstable();
         let mean = samples.iter().sum::<u128>() as f64 / samples.len() as f64;
         let p95 = samples[(95 * samples.len()).div_ceil(100) - 1];
@@ -555,6 +576,6 @@ mod tests {
             50
         );
         assert!(f.links.iter().all(|l| l.transfers > 0));
-        f.validate().unwrap();
+        f.validate_reference().unwrap();
     }
 }

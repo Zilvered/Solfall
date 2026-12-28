@@ -7,14 +7,17 @@ pub(super) enum Section {
     Station,
     Icon(StationKind),
     RecipeChoice(bool),
+    RecipeList,
+    Choice(usize),
+    MoreRecipes,
     Output(bool),
     ItemDetail,
     Supplies,
     Row(usize),
     Batch,
     Research(bool),
-    Storage(bool),
-    MoreStock,
+    Storage,
+    Routes,
     PackOnly,
     Progress,
     Wear(Place),
@@ -25,6 +28,9 @@ pub(super) enum Readout {
     Number,
     Title,
     Recipe,
+    Choice(usize),
+    Ingredients(usize),
+    RecipeRange,
     Bill,
     Port(Action),
     PortAction(Action),
@@ -37,6 +43,7 @@ pub(super) enum Readout {
     Material(usize),
     Counts(usize),
     Page,
+    Capacity,
     Return,
     Details,
 }
@@ -46,14 +53,14 @@ pub(super) fn instructions(kind: StationKind) -> &'static str {
         StationKind::Boiler => {
             "Add water by the litre   /   Click a fuel to add one   /   Right-click to take back spare fuel"
         }
-        StationKind::Crate => {
-            "Drag a stack here to store it   /   Click a stored item to take one   /   Store matching fills existing stacks"
+        k if k.storage() => {
+            "Drag between storage and pack   /   Right-click to split   /   Shift-click to move a stack   /   Wheel over storage to scroll"
         }
         StationKind::ResearchBench => {
             "Research   View studies or return samples    /    Order   Check deliveries and take a reading"
         }
         _ => {
-            "Click an input to add one   /   Shift-click to fill   /   Right-click output for one or click to collect all"
+            "Click or drag output to a slot   /   Shift-click for a stack   /   Right-click for one"
         }
     }
 }
@@ -69,6 +76,26 @@ fn port_stock(item: Item, count: u32) -> String {
     format!("{label} × {count}")
 }
 
+// Leave the full ingredient list on hover and in the supplies panel. A
+// wrapped third line would push the recipe name out of the dropdown row.
+fn recipe_bill(r: solfall_sim::Recipe) -> String {
+    let (item, n) = r.output();
+    let output = format!("{n} {}", item.name());
+    if r.inputs().len() <= 2 {
+        let inputs = r
+            .inputs()
+            .iter()
+            .map(|(i, count)| format!("{count} {}", i.name()))
+            .collect::<Vec<_>>()
+            .join(" + ");
+        let bill = format!("{inputs}  →  {output}");
+        if bill.chars().count() <= 38 {
+            return bill;
+        }
+    }
+    format!("{} ingredients  →  {output}", r.inputs().len())
+}
+
 impl Readout {
     pub(super) fn text(self, f: &Field) -> (String, Color) {
         use Readout::*;
@@ -77,41 +104,71 @@ impl Readout {
         let Some(m) = &p.machine else {
             return (String::new(), MUTED);
         };
-        let s = &f.works.factory.stations[&m.id];
+        if !matches!(self, Title) && m.kind.storage() != matches!(self, Page | Capacity) {
+            return (String::new(), MUTED);
+        }
+        let Some(s) = f.works.factory.stations.get(&m.id) else {
+            return (String::new(), MUTED);
+        };
         let bag = &f.works.factory.inventory;
         match self {
             Number => (format!("1    STATION  #{}", m.id), GOLD),
             Title => (m.kind.name().into(), CREAM),
             Recipe => match m.recipe {
-                Some(r) if m.next_recipe.is_some() => (format!("{}    >", r.name()), GOLD),
-                Some(r) => (r.name().into(), CREAM),
+                Some(r) => (
+                    format!(
+                        "{}    {}",
+                        r.name(),
+                        if p.recipe_start.is_some() {
+                            "↑"
+                        } else {
+                            "↓"
+                        }
+                    ),
+                    GOLD,
+                ),
                 None => (
                     match m.kind {
                         Boiler => "Steam production",
                         ResearchBench => s.study.map_or("Research", |study| study.name()),
-                        _ => "Stored goods",
+                        _ => "",
                     }
                     .into(),
                     CREAM,
                 ),
             },
+            Choice(i) => {
+                let Some(r) = p.listed_recipe(i) else {
+                    return (String::new(), MUTED);
+                };
+                let current = m.recipe == Some(r);
+                let tag = if current { "    ·    Current" } else { "" };
+                (
+                    format!("{}   {}{tag}", i + 1, r.name()),
+                    if current { GOLD } else { CREAM },
+                )
+            }
+            Ingredients(i) => {
+                let Some(r) = p.listed_recipe(i) else {
+                    return (String::new(), MUTED);
+                };
+                if let Some(study) = r.unlock()
+                    && !f.works.factory.progress.researched(study)
+                {
+                    return (format!("Requires {}", study.name()), BAD);
+                }
+                (recipe_bill(r), MUTED)
+            }
+            RecipeRange => {
+                let start = p.recipe_start.unwrap_or(0);
+                let end = (start + super::super::machine::RECIPES).min(p.recipe_count());
+                (
+                    format!("{}–{end} of {}   ·   Scroll", start + 1, p.recipe_count()),
+                    TEAL,
+                )
+            }
             Bill => match m.recipe {
-                Some(r) if r.inputs().len() > 2 => {
-                    let (out, n) = r.output();
-                    (
-                        format!("{} ingredients  →  {n} {}", r.inputs().len(), out.name()),
-                        CREAM,
-                    )
-                }
-                Some(r) => {
-                    let mut inputs = r.inputs().iter().map(|(k, n)| format!("{n} {}", k.name()));
-                    let mut line = inputs.next().unwrap_or_default();
-                    for input in inputs {
-                        line.push_str(&format!(" + {input}"));
-                    }
-                    let (out, n) = r.output();
-                    (format!("{line}  →  {n} {}", out.name()), CREAM)
-                }
+                Some(r) => (recipe_bill(r), CREAM),
                 None if m.kind == Boiler => (
                     format!(
                         "{:.2} / 4 L    ·    {:.2} steam sent",
@@ -128,33 +185,24 @@ impl Readout {
                     ),
                     CREAM,
                 ),
-                None => (
-                    format!(
-                        "Items   {}    ·    Types   {}",
-                        m.output_total,
-                        m.slots.len()
-                    ),
-                    CREAM,
-                ),
+                None => (String::new(), CREAM),
             },
-            Port(Action::Collect) => (
+            Port(Action::Output) => (
                 m.output
-                    .map_or_else(|| "Empty".into(), |k| port_stock(k, m.output_count)),
+                    .map_or_else(|| "Empty".into(), |k| port_stock(k, p.available_output())),
                 CREAM,
             ),
             Port(action) => {
                 let title = match p.input_item(action) {
                     Some(Item::Water) => format!("Water   {:.2} L", s.water_litres()),
-                    Some(k) if m.kind == Crate => k.name().to_owned(),
                     Some(k) => port_stock(k, s.input.get(k)),
                     None => "From pack".into(),
                 };
                 (title, CREAM)
             }
-            PortAction(Action::Collect) => (
-                format!("Collect all   ({})", m.output_total),
-                if m.output_total > 0 { GOLD } else { MUTED },
-            ),
+            PortAction(Action::Output) if p.output_held() => ("Choose a slot".into(), GOLD),
+            PortAction(Action::Output) if m.output_count == 0 => ("Output".into(), MUTED),
+            PortAction(Action::Output) => ("Pick up".into(), TEAL),
             PortAction(action) => {
                 let Some(item) = p.input_item(action) else {
                     return ("Drag a stack here".into(), MUTED);
@@ -166,20 +214,11 @@ impl Readout {
                     return ("Locked in pack".into(), GOLD);
                 }
                 let label = match (m.kind, action) {
-                    (Crate, _) => "Store item",
                     (Boiler, Action::Load) => "Add 1 litre",
                     (Boiler, _) => "Add fuel",
                     _ => "Add one",
                 };
                 (label.into(), if bag.get(item) > 0 { GOLD } else { MUTED })
-            }
-            Status
-                if m.kind == Crate
-                    && [Item::Coil, Item::RawCopper, Item::RawIron]
-                        .iter()
-                        .any(|&item| s.output.get(item) > 0) =>
-            {
-                ("Manual pickup can void belt delivery credit".into(), GOLD)
             }
             Status if m.kind == ResearchBench && s.study.is_none() && !m.paused => {
                 let progress = &f.works.factory.progress;
@@ -251,8 +290,8 @@ impl Readout {
                 StationState::NeedsService if m.kind == Hearth => {
                     ("Add fuel   ·   Coal, charcoal or wood".into(), GOLD)
                 }
-                StationState::OutputFull if m.kind != Crate => {
-                    ("Output full   ·   Collect to continue".into(), BAD)
+                StationState::OutputFull => {
+                    ("Output full   ·   Move a stack to your pack".into(), BAD)
                 }
                 StationState::Ready | StationState::Running => (m.status.clone(), TEAL),
                 _ => (m.status.clone(), BAD),
@@ -281,21 +320,18 @@ impl Readout {
                     match m.kind {
                         Boiler => format!("{:.2} coal equivalent", s.fuel_coal()),
                         ResearchBench => "Sample storage".into(),
-                        Crate => "Belt storage".into(),
                         _ => "Self-powered".into(),
                     },
                     TEAL,
                 ),
             },
             Rate if m.kind == Boiler => (format!("Heat   {:.0}%", m.progress * 100.), MUTED),
-            Rate if m.kind == Crate => (format!("{} per item", solfall_sim::CRATE_CAPACITY), MUTED),
             Rate if m.kind == ResearchBench => (format!("{} per type", solfall_sim::BUFFER), MUTED),
             Rate => (format!("Rated   {} items / min", m.rated_per_min), MUTED),
             Pause => (if m.paused { "Resume" } else { "Pause" }.into(), CREAM),
             Heading => (
                 match m.kind {
                     ResearchBench => "SAMPLES",
-                    Crate => "IN STORAGE",
                     _ => "MATERIALS",
                 }
                 .into(),
@@ -303,7 +339,6 @@ impl Readout {
             ),
             Instructions => (
                 match m.kind {
-                    Crate => "Click to take one   ·   Drag to store",
                     ResearchBench => "Click to load samples",
                     Boiler => "Click to add water or fuel",
                     _ => "Click to add   ·   Right-click to take",
@@ -350,15 +385,41 @@ impl Readout {
                     },
                 )
             }
-            Page => (
+            Page if p.stock_pages() > 1 => (
                 format!(
-                    "{} / {}   >",
+                    "Scroll   ·   Page {} / {}",
                     p.stock_page % p.stock_pages() + 1,
                     p.stock_pages()
                 ),
                 GOLD,
             ),
-            Return if m.kind == Crate => ("Store matching".into(), GOLD),
+            Page => (String::new(), MUTED),
+            Capacity => {
+                if m.kind == IndustrialCrate
+                    && [Item::Coil, Item::RawCopper, Item::RawIron]
+                        .iter()
+                        .any(|&item| s.output.get(item) > 0)
+                {
+                    return ("Manual pickup can void belt delivery credit".into(), GOLD);
+                }
+                if let Some(g) = p.grab
+                    && matches!(g.source, Source::Pack(_))
+                {
+                    let free = s.space(g.item);
+                    return (
+                        format!("{}   ·   {free} spaces left", g.item.name()),
+                        if free > 0 { TEAL } else { BAD },
+                    );
+                }
+                (
+                    format!(
+                        "{} stored   ·   Up to {} per item   ·   Drag to rearrange",
+                        m.output_total,
+                        solfall_sim::CRATE_CAPACITY
+                    ),
+                    MUTED,
+                )
+            }
             Return if m.kind == Boiler => ("Return fuel".into(), CREAM),
             Return if m.paused && m.progress > 0. && m.recipe.is_some() => {
                 ("Cancel batch".into(), BAD)
@@ -368,6 +429,134 @@ impl Readout {
             Details => ("H   Details".into(), CREAM),
         }
     }
+}
+
+pub(super) fn storage(p: &mut ChildSpawnerCommands, fonts: &Fonts) {
+    p.spawn((
+        Section::Storage,
+        Node {
+            display: Display::None,
+            height: Px(210.),
+            padding: UiRect::bottom(Px(10.)),
+            border: UiRect::bottom(Px(2.)),
+            ..col(8.)
+        },
+        BorderColor(FRAME),
+    ))
+    .with_children(|p| {
+        p.spawn(Node {
+            height: Px(42.),
+            ..row(18.)
+        })
+        .with_children(|p| {
+            p.spawn((
+                Label::Machine(Readout::Title),
+                fonts.label("", 30., true, GOLD),
+            ));
+            p.spawn((
+                Label::Machine(Readout::Capacity),
+                fonts.label("", 18., false, MUTED),
+            ));
+            p.spawn(Node {
+                flex_grow: 1.,
+                ..default()
+            });
+            p.spawn((
+                Label::Machine(Readout::Page),
+                fonts.label("", 18., true, TEAL),
+            ));
+            p.spawn((Section::Routes, Node::default()))
+                .with_children(|p| {
+                    control(p, fonts, Action::Routes, "Routes", 119., None);
+                });
+        });
+        p.spawn(Node {
+            display: Display::Grid,
+            flex_grow: 1.,
+            min_height: Px(0.),
+            flex_basis: Px(0.),
+            column_gap: Px(6.),
+            row_gap: Px(6.),
+            grid_template_columns: RepeatedGridTrack::flex(10, 1.),
+            grid_template_rows: RepeatedGridTrack::flex(2, 1.),
+            ..default()
+        })
+        .with_children(|p| {
+            for i in 0..super::super::machine::STORAGE_SLOTS {
+                slot(p, fonts, Place::Supply(i));
+            }
+        });
+    });
+}
+
+fn recipes(p: &mut ChildSpawnerCommands, fonts: &Fonts) {
+    p.spawn((
+        Section::RecipeList,
+        GlobalZIndex(92),
+        FocusPolicy::Block,
+        Node {
+            display: Display::None,
+            position_type: PositionType::Absolute,
+            top: Px(44.),
+            width: Percent(100.),
+            min_width: Px(445.),
+            max_width: Px(560.),
+            padding: UiRect::all(Px(6.)),
+            border: UiRect::all(Px(2.)),
+            ..col(4.)
+        },
+        BackgroundColor(INK),
+        BorderColor(GOLD),
+    ))
+    .with_children(|p| {
+        for i in 0..super::super::machine::RECIPES {
+            p.spawn((
+                Section::Choice(i),
+                Action::ChooseRecipe(i),
+                Button,
+                RelativeCursorPosition::default(),
+                Node {
+                    height: Px(55.),
+                    border: UiRect::all(Px(1.)),
+                    padding: UiRect::horizontal(Px(10.)),
+                    overflow: Overflow::clip(),
+                    ..row(10.)
+                },
+                BackgroundColor(BAY),
+                BorderColor(FRAME),
+            ))
+            .with_children(|p| {
+                icon(p, Place::Choice(i), Px(42.));
+                p.spawn((col(0.), FocusPolicy::Pass)).with_children(|p| {
+                    p.spawn((
+                        Label::Machine(Readout::Choice(i)),
+                        fonts.label("", 20., true, CREAM),
+                        FocusPolicy::Pass,
+                    ));
+                    p.spawn((
+                        Label::Machine(Readout::Ingredients(i)),
+                        fonts.label("", 16., false, MUTED),
+                        FocusPolicy::Pass,
+                    ));
+                });
+            });
+        }
+        p.spawn((
+            Section::MoreRecipes,
+            Node {
+                column_gap: Px(18.),
+                ..center()
+            },
+        ))
+        .with_children(|p| {
+            control(p, fonts, Action::ScrollRecipes(-1), "↑", 60., None);
+            p.spawn((
+                Label::Machine(Readout::RecipeRange),
+                fonts.label("", 20., true, TEAL),
+            ));
+            control(p, fonts, Action::ScrollRecipes(1), "↓", 60., None);
+        });
+    });
 }
 
 fn port(p: &mut ChildSpawnerCommands, fonts: &Fonts, action: Action) {
@@ -460,7 +649,10 @@ pub(super) fn setup(
             });
             p.spawn(row(7.)).with_children(|p| {
                 control(p, fonts, Action::Inventory, "2    Inventory", 145., None);
-                control(p, fonts, Action::Routes, "3    Routes", 119., None);
+                p.spawn((Section::Routes, Node::default()))
+                    .with_children(|p| {
+                        control(p, fonts, Action::Routes, "3    Routes", 119., None);
+                    });
             });
         });
         port(p, fonts, Action::Load);
@@ -472,7 +664,7 @@ pub(super) fn setup(
             ..col(9.)
         })
         .with_children(|p| {
-            // A fixed recipe occupies the same row without a button or shortcut.
+            // Utility stations have a title in place of the list.
             let recipe_row = Node {
                 width: Percent(100.),
                 height: Px(40.),
@@ -484,11 +676,12 @@ pub(super) fn setup(
                     control(
                         p,
                         fonts,
-                        Action::NextRecipe,
+                        Action::RecipeMenu,
                         "",
                         265.,
                         Some(Label::Machine(Readout::Recipe)),
                     );
+                    recipes(p, fonts);
                 });
             p.spawn((Section::RecipeChoice(false), recipe_row))
                 .with_children(|p| {
@@ -525,7 +718,7 @@ pub(super) fn setup(
                 fonts.label("", 19., true, TEAL),
             ));
         });
-        for (output, action) in [(true, Action::Collect), (false, Action::Supply(1))] {
+        for (output, action) in [(true, Action::Output), (false, Action::Supply(1))] {
             p.spawn((Section::Output(output), Node::default()))
                 .with_children(|p| port(p, fonts, action));
         }
@@ -561,9 +754,9 @@ pub(super) fn supplies(p: &mut ChildSpawnerCommands, fonts: &Fonts) {
         Section::Supplies,
         Node {
             width: Px(338.),
-            padding: UiRect::all(Px(13.)),
+            padding: UiRect::axes(Px(13.), Px(8.)),
             border: UiRect::all(Px(2.)),
-            ..col(7.)
+            ..col(5.)
         },
         BackgroundColor(BAY),
         BorderColor(FRAME),
@@ -578,17 +771,6 @@ pub(super) fn supplies(p: &mut ChildSpawnerCommands, fonts: &Fonts) {
                 Label::Machine(Readout::Heading),
                 fonts.label("", 23., true, GOLD),
             ));
-            p.spawn((Section::MoreStock, Node::default()))
-                .with_children(|p| {
-                    control(
-                        p,
-                        fonts,
-                        Action::NextStock,
-                        "",
-                        100.,
-                        Some(Label::Machine(Readout::Page)),
-                    );
-                });
         });
         p.spawn((
             Label::Machine(Readout::Instructions),
@@ -601,7 +783,7 @@ pub(super) fn supplies(p: &mut ChildSpawnerCommands, fonts: &Fonts) {
                 Button,
                 RelativeCursorPosition::default(),
                 Node {
-                    height: Px(58.),
+                    height: Px(54.),
                     padding: UiRect::horizontal(Px(8.)),
                     border: UiRect::all(Px(1.)),
                     ..row(10.)
@@ -633,19 +815,14 @@ pub(super) fn supplies(p: &mut ChildSpawnerCommands, fonts: &Fonts) {
             });
         p.spawn((Section::Research(false), row(8.)))
             .with_children(|p| {
-                for (storage, action) in [(true, Action::Deposit), (false, Action::Return)] {
-                    p.spawn((Section::Storage(storage), Node::default()))
-                        .with_children(|p| {
-                            control(
-                                p,
-                                fonts,
-                                action,
-                                "",
-                                151.,
-                                Some(Label::Machine(Readout::Return)),
-                            );
-                        });
-                }
+                control(
+                    p,
+                    fonts,
+                    Action::Return,
+                    "",
+                    151.,
+                    Some(Label::Machine(Readout::Return)),
+                );
                 control(
                     p,
                     fonts,
@@ -661,6 +838,18 @@ pub(super) fn supplies(p: &mut ChildSpawnerCommands, fonts: &Fonts) {
                 control(p, fonts, Action::Order, "5    Order", 139., None);
             });
     });
+}
+
+#[test]
+fn every_dropdown_bill_has_a_single_short_line_with_the_actual_output() {
+    for kind in StationKind::ALL {
+        for &r in kind.recipes() {
+            let line = recipe_bill(r);
+            let (out, n) = r.output();
+            assert!(line.chars().count() <= 38, "{line}");
+            assert!(line.ends_with(&format!("→  {n} {}", out.name())), "{line}");
+        }
+    }
 }
 
 #[test]

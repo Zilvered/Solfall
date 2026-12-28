@@ -2,6 +2,8 @@
 use crate::{Button, Cost, Panel, Row, station_at};
 use solfall_sim::{Factory, HZ, Id, Link, LinkKind, Station, StationKind};
 
+pub const CONVEYOR_HINT: &str = "Use B · Conveyor to build a belt";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RouteKey {
     pub from: Id,
@@ -42,6 +44,7 @@ pub fn apply(factory: &mut Factory, command: Command) -> Result<(), String> {
         return Err("Station changed".into());
     }
     match command {
+        Command::Connect(_) if key.kind == LinkKind::Belt => Err(CONVEYOR_HINT.into()),
         Command::Connect(_) => factory.connect(key.from, key.to, key.kind),
         Command::Disconnect(_) => factory.disconnect(key.from, key.to, key.kind),
     }
@@ -159,13 +162,21 @@ pub fn panel(factory: &Factory, from: Id, target: Option<Id>) -> Result<Panel, S
         }
         for &kind in LinkKind::ALL_SERVICES {
             if a.kind.can_send(kind) && b.kind.can_receive(kind) {
-                panel.rows.push(preview(factory, a, b, kind));
+                if kind == LinkKind::Belt {
+                    panel.rows.push(Row::new(label(a, b), CONVEYOR_HINT));
+                } else {
+                    panel.rows.push(preview(factory, a, b, kind));
+                }
             }
         }
         if panel.rows.is_empty() {
             let mut row = Row::new(label(a, b), "No matching ports in this direction");
             if let Some(kind) = factory.route(to, from) {
-                row = row.hint(format!("Start the {} at station #{to}.", kind.name()));
+                row = if kind == LinkKind::Belt {
+                    row.hint(format!("B · Conveyor from #{to}, or press F to reverse."))
+                } else {
+                    row.hint(format!("Start the {} at station #{to}.", kind.name()))
+                };
             }
             panel.rows.push(row);
         }
@@ -177,8 +188,12 @@ pub fn panel(factory: &Factory, from: Id, target: Option<Id>) -> Result<Panel, S
     }
     if panel.rows.is_empty() {
         let mut row = Row::new("No connections", "No active routes");
-        if a.kind != StationKind::Workbench {
+        if a.kind.can_send(LinkKind::Belt) || a.kind.can_receive(LinkKind::Belt) {
+            row = row.hint(CONVEYOR_HINT);
+        } else if a.kind.has_ports() {
             row = row.hint("Select an outlet first, then its destination.");
+        } else {
+            row = row.hint("This station has no connection ports.");
         }
         panel.rows.push(row);
     }
@@ -295,14 +310,20 @@ mod tests {
     #[test]
     fn belt_meter_counts_arrivals_and_disconnect_recovers_cargo_once() {
         let mut f = workshop();
-        let a = f.place(Crate, Tile::default()).unwrap();
-        let b = f.place(Crate, Tile::new(17, 0, 0)).unwrap();
+        let a = f.place(IndustrialCrate, Tile::default()).unwrap();
+        let b = f.place(IndustrialCrate, Tile::new(17, 0, 0)).unwrap();
         f.insert(a, Item::Iron, 20).unwrap();
         let proposal = panel(&f, a, Some(b)).unwrap();
-        assert_eq!(proposal.rows[0].costs[0].need, 17);
-        let connect = command(&proposal.rows[0]);
-        apply(&mut f, connect).unwrap();
+        assert!(proposal.rows[0].buttons.is_empty());
+        assert_eq!(proposal.rows[0].detail, CONVEYOR_HINT);
+        let connect = Command::Connect(RouteKey::new(
+            &f.stations[&a],
+            &f.stations[&b],
+            LinkKind::Belt,
+        ));
         assert!(apply(&mut f, connect).is_err());
+        let stock = f.inventory.get(Item::Belt);
+        f.connect(a, b, LinkKind::Belt).unwrap();
         let incoming = panel(&f, b, None).unwrap();
         let Command::Disconnect(key) = command(&incoming.rows[0]) else {
             panic!("expected an existing route");
@@ -318,39 +339,45 @@ mod tests {
         apply(&mut f, Command::Disconnect(key)).unwrap();
         assert!(apply(&mut f, Command::Disconnect(key)).is_err());
         assert_eq!(meter.sample(&f, key), None);
-        assert_eq!(f.inventory.get(Item::Belt), 100);
+        assert_eq!(f.inventory.get(Item::Belt), stock);
         assert_eq!(f.inventory.get(Item::Iron), 85);
     }
 
     #[test]
-    fn locked_short_steep_and_retrofitted_runs_leave_no_partial_state() {
+    fn manual_machines_have_no_conveyor_proposals() {
         let mut f = workshop();
-        let a = f.place(Crate, Tile::default()).unwrap();
-        let b = f.place(Hearth, Tile::new(3, 0, 0)).unwrap();
-        let c = f.place(Crate, Tile::new(1, 2, 0)).unwrap();
-        assert!(
-            panel(&f, a, Some(c)).unwrap().rows[0].buttons[0]
-                .disabled
-                .is_some()
-        );
-        f.progress.studies.remove(&Study::MaterialHandling);
-        assert!(
-            panel(&f, a, Some(b)).unwrap().rows[0].buttons[0]
-                .disabled
-                .is_some()
-        );
-        f.progress.studies.insert(Study::MaterialHandling);
-        f.inventory.take(Item::Belt, 99);
+        let store = f.place(IndustrialCrate, Tile::default()).unwrap();
+        for (i, kind) in [Hearth, Crusher, Boiler, Crate].into_iter().enumerate() {
+            let id = f.place(kind, Tile::new(1 + i as i32, 0, 0)).unwrap();
+            for (a, b) in [(store, id), (id, store)] {
+                let plan = panel(&f, a, Some(b)).unwrap();
+                assert!(plan.rows[0].buttons.is_empty());
+                assert!(plan.rows[0].detail.contains("No matching ports"));
+            }
+        }
+    }
+
+    #[test]
+    fn short_and_retrofitted_runs_leave_no_partial_state() {
+        let mut f = workshop();
+        let a = f.place(Intake, Tile::default()).unwrap();
+        let b = f.place(Boiler, Tile::new(3, 0, 0)).unwrap();
+        let c = f.place(Hearth, Tile::new(1, 0, 0)).unwrap();
+        f.inventory.take(Item::Pipe, 99);
         let short = panel(&f, a, Some(b)).unwrap();
         let reason = short.rows[0].buttons[0].disabled.as_deref().unwrap();
         assert!(reason.contains("2 short") && reason.contains("need 3, have 1"));
         assert!(apply(&mut f, command(&short.rows[0])).is_err());
-        f.inventory.add(Item::Belt, 2);
-        let stale = command(&panel(&f, a, Some(b)).unwrap().rows[0]);
-        f.upgrade(b, Boiler).unwrap();
-        assert!(f.link_cost(a, b, LinkKind::Belt).is_ok());
+        f.inventory.add(Item::Pipe, 2);
+        let stale = Command::Connect(RouteKey::new(
+            &f.stations[&a],
+            &f.stations[&c],
+            LinkKind::Water,
+        ));
+        f.upgrade(c, Boiler).unwrap();
+        assert!(f.link_cost(a, c, LinkKind::Water).is_ok());
         assert!(apply(&mut f, stale).is_err());
-        assert_eq!(f.inventory.get(Item::Belt), 3);
+        assert_eq!(f.inventory.get(Item::Pipe), 3);
         assert!(f.links.is_empty());
     }
 }

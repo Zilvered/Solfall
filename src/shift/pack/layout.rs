@@ -26,6 +26,8 @@ pub(in crate::shift) fn limit(item: Item) -> u32 {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(in crate::shift) struct Layout {
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) chests: BTreeMap<solfall_sim::Id, super::chest::Chest>,
     // Keep the original slot and shortcut keys readable on older worlds.
     slots: Vec<Option<Item>>,
     locked: BTreeSet<usize>,
@@ -95,12 +97,84 @@ impl Layout {
             .sum()
     }
 
-    fn reserved(&self, slot: usize) -> bool {
+    pub(super) fn reserved(&self, slot: usize) -> bool {
         (BAR..OFF).contains(&slot) && self.builds[slot - BAR].is_some()
     }
 
     pub(in crate::shift) fn blueprint(&self, index: usize) -> Option<Blueprint> {
         self.builds.get(index).copied().flatten()
+    }
+
+    pub(in crate::shift) fn clear_build(&mut self, slot: usize) -> bool {
+        self.reserved(slot)
+            && !self.locked.contains(&slot)
+            && self.builds[slot - BAR].take().is_some()
+    }
+
+    // Only a deliberate drop or number swap may displace a construction
+    // shortcut. Sorting, restocking and quick moves still skip it.
+    pub(super) fn assign(&mut self, from: usize, to: usize) -> bool {
+        if self.stock(from).is_some() && !self.locked(from) {
+            self.clear_build(to);
+        }
+        self.move_slot(from, to)
+    }
+
+    pub(super) fn room(&self, slot: usize, item: Item) -> u32 {
+        if slot > OFF || self.locked.contains(&slot) || self.item(slot).is_some_and(|i| i != item) {
+            return 0;
+        }
+        limit(item).saturating_sub(self.count(slot))
+    }
+
+    // Plan every destination before debiting the station. An explicit drop
+    // can replace a build binding, a quick transfer leaves bindings alone.
+    pub(super) fn delivery(
+        &self,
+        item: Item,
+        count: u32,
+        destination: Option<usize>,
+    ) -> Result<Vec<(usize, u32)>, String> {
+        if count == 0 || count > limit(item) {
+            return Err("Choose one stack".into());
+        }
+        if let Some(slot) = destination {
+            if self.room(slot, item) < count {
+                return Err("Choose a free or matching slot".into());
+            }
+            return Ok(vec![(slot, count)]);
+        }
+        let mut left = count;
+        let mut plan = Vec::new();
+        let matching = self
+            .counts
+            .keys()
+            .copied()
+            .filter(|&i| self.item(i) == Some(item));
+        let empty = (0..OFF).filter(|&i| self.item(i).is_none() && !self.reserved(i));
+        for slot in matching.chain(empty) {
+            let n = self.room(slot, item).min(left);
+            if n > 0 {
+                plan.push((slot, n));
+                left -= n;
+                if left == 0 {
+                    return Ok(plan);
+                }
+            }
+        }
+        Err("Free a slot in your pack".into())
+    }
+
+    pub(super) fn receive(&mut self, item: Item, plan: &[(usize, u32)], explicit: bool) {
+        for &(slot, n) in plan {
+            self.clear_build(slot);
+            self.put(slot, Some(item), self.count(slot) + n, 0);
+        }
+        if explicit {
+            self.auto_sort = false;
+        } else if self.auto_sort {
+            self.sort();
+        }
     }
 
     /// A construction shortcut is a reservation, never an item in the ledger.

@@ -28,7 +28,8 @@ impl Category {
             Pick | Hammer | Pail | Axe | Shovel | IronPick | IronAxe | IronShovel => Self::Tools,
             Pipe | RedSample | SteelPlate | SteelRod | CopperWire | TinWire | TinCable
             | CopperCable | GlassPane | MagneticRod | Resistor | Board | Circuit | Motor
-            | Piston | Hull | Rotor | GreenSample | Belt | DrillHead | Coil => Self::Parts,
+            | Piston | Hull | Rotor | GreenSample | Belt | DrillHead | Coil | Casing | Gear
+            | Valve => Self::Parts,
             _ => Self::Materials,
         };
         let needle = search.trim().as_bytes();
@@ -63,28 +64,38 @@ pub(super) fn uses(item: Item) -> impl Iterator<Item = Recipe> {
 
 pub(super) fn process(recipe: Recipe) -> String {
     use StationKind::*;
-    if recipe.by_hand() {
+    let Some(station) = producer(recipe) else {
         return "By hand    /    M   Open recipe in Crafting".into();
+    };
+    // Show the first usable route. Shared recipes can also be automated
+    // later, but an assembler cannot replace the minimum bench at the start.
+    let supply = match station {
+        s if s.is_bench() => "Stand nearby",
+        Crusher | ForgeHammer | Wiremill => "Steam from a boiler",
+        Bender | Assembler | ElectricFurnace => "LV power",
+        Hearth => "Fuel",
+        FirebrickFurnace => "Charcoal",
+        _ => "Check station",
+    };
+    let mut line = format!("{}  ·  {supply}", station.name());
+    if let Some(study) = station.unlock() {
+        line.push_str(&format!("    /    Requires {}", study.name()));
     }
-    let mut methods = Vec::new();
-    for station in StationKind::ALL
-        .iter()
-        .filter(|s| s.recipes().contains(&recipe))
+    if let Some(study) = recipe.unlock()
+        && Some(study) != station.unlock()
     {
-        let supply = match station {
-            Workbench => "Stand nearby",
-            Crusher | ForgeHammer | Wiremill => "Steam from a boiler",
-            Bender | Assembler => "LV power",
-            Hearth => "Fuel",
-            FirebrickFurnace => "Charcoal",
-            _ => "Check station",
-        };
-        methods.push(format!("{}  ·  {supply}", station.name()));
+        line.push_str(&format!("    /    Requires {}", study.name()));
     }
-    if let Some(study) = recipe.unlock() {
-        methods.push(study.name().into());
-    }
-    methods.join("    /    ")
+    line
+}
+
+pub(super) fn producer(recipe: Recipe) -> Option<StationKind> {
+    recipe.bench().or_else(|| {
+        StationKind::ALL
+            .iter()
+            .copied()
+            .find(|s| s.recipes().contains(&recipe))
+    })
 }
 
 pub(super) fn source(item: Item) -> &'static str {
@@ -92,7 +103,7 @@ pub(super) fn source(item: Item) -> &'static str {
         if r.by_hand() {
             return "By hand";
         }
-        if let Some(station) = StationKind::ALL.iter().find(|s| s.recipes().contains(&r)) {
+        if let Some(station) = producer(r) {
             return station.name();
         }
     }
@@ -142,11 +153,19 @@ mod tests {
         assert_eq!(recipe(Item::RawCopper), None);
         assert_eq!(source(Item::RawCopper), "Copper seam");
         assert_eq!(source(Item::Pick), "By hand");
-        assert_eq!(source(Item::Motor), StationKind::Workbench.name());
+        assert_eq!(source(Item::Motor), StationKind::EngineeringBench.name());
+        assert_eq!(source(Item::Gear), StationKind::MechanicalBench.name());
         assert_eq!(recipe(Item::Copper), Some(Recipe::Copper));
         assert_eq!(recipe(Item::SteelPlate), Some(Recipe::SteelPlate));
         assert_eq!(source(Item::SteelPlate), StationKind::ForgeHammer.name());
         assert_eq!(source(Item::Coil), StationKind::Assembler.name());
+        for &r in Recipe::ALL {
+            if let Some(tier) = r.bench() {
+                assert_eq!(producer(r), Some(tier));
+                assert!(process(r).starts_with(tier.name()));
+                assert!(!process(r).contains(StationKind::Assembler.name()));
+            }
+        }
         for &item in Item::ALL {
             if let Some(r) = recipe(item) {
                 assert_eq!(r.output().0, item);

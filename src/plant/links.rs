@@ -1,19 +1,29 @@
 //! Connection meshes and cargo placement use identical piecewise-linear
 //! centerlines. The simulation supplies dispatch, arrival and queue order.
-use super::{Run, geometry::*};
+use super::{Run, belt, geometry::*};
 use bevy::prelude::*;
 use solfall_sim::{Item, LinkKind};
 
 #[derive(Clone, Copy)]
 pub(super) enum Path<'a> {
     Direct([V; 2]),
+    Deck(belt::Deck),
     Via(&'a [V]),
 }
 
 impl Path<'_> {
+    pub(super) fn between(kind: LinkKind, a: V, b: V, arch: bool) -> Self {
+        if kind == LinkKind::Belt && (arch || (a.x != b.x && a.z != b.z)) {
+            Self::Deck(belt::Deck::new(a, b, arch))
+        } else {
+            Self::Direct([a, b])
+        }
+    }
+
     pub fn points(&self) -> &[V] {
         match self {
             Self::Direct(p) => p,
+            Self::Deck(deck) => deck.points(),
             Self::Via(p) => p,
         }
     }
@@ -24,25 +34,41 @@ impl Path<'_> {
             .windows(2)
             .map(|p| p[0].distance(p[1]))
             .sum::<f32>();
-        let mut stop = (length - 0.161).max(length * 0.5);
+        // A staging post has an exposed turntable. Carry the parcel all
+        // the way to its center and leave from that same point. An occupied
+        // table, like a machine inlet, queues parcels outside the opening.
+        let table = super::size(solfall_sim::StationKind::BeltPost).x * 0.5;
+        let margin = 0.16_f32.min(length * 0.25);
+        let from = if run.from_post { -table } else { margin };
+        let to = if run.onto_post {
+            length + table
+        } else {
+            length - margin
+        };
+        let mut stop = to;
         run.cargo.iter().filter_map(move |c| {
             let elapsed = tick.saturating_sub(c.dispatched);
             let duration = c.arrival.saturating_sub(c.dispatched).max(1);
             let fraction = (elapsed as f32 / duration as f32).min(1.);
-            let margin = 0.16_f32.min(length * 0.25);
-            let s = (margin + (length - margin * 2.) * fraction).min(stop);
+            let s = (from + (to - from) * fraction).min(stop);
             // Maintain a queue when a receiver has no free space.
             stop = (s - 0.39).max(0.);
+            if s < 0. || s > length {
+                let p = self.points();
+                let last = p.len() - 1;
+                let (port, direction, offset) = if s < 0. {
+                    (p[0], p[1] - p[0], s)
+                } else {
+                    (p[last], p[last] - p[last - 1], s - length)
+                };
+                let frame = Segment::new(port, port + direction.with_y(0.))?;
+                return Some((c.item, frame.parcel(offset)));
+            }
             let mut offset = s;
             for ends in self.points().windows(2) {
                 let frame = Segment::new(ends[0], ends[1])?;
                 if offset <= frame.length + 0.0001 {
-                    let pose = Transform {
-                        translation: frame.point(0., 0.009, offset),
-                        rotation: frame.q,
-                        scale: V::splat(0.31),
-                    };
-                    return Some((c.item, pose));
+                    return Some((c.item, frame.parcel(offset)));
                 }
                 offset -= frame.length;
             }
@@ -55,33 +81,34 @@ pub(super) fn port_height(kind: LinkKind) -> f32 {
     match kind {
         LinkKind::Water => 0.41,
         LinkKind::Steam => 1.39,
-        LinkKind::Power => 1.57,
+        LinkKind::Power => 1.74,
         LinkKind::Belt => 0.74,
     }
 }
 
-// A terminal riser seats the end coupling on the base, even at an open
-// machine like the drill where an incoming cable could hit a moving shaft.
-fn terminal(g: &mut Shape, p: V, toward: V, kind: LinkKind) {
-    let base = p - V::Y * port_height(kind);
-    if kind == LinkKind::Belt {
-        g.rod(base + V::Y * 0.102, p - V::Y * 0.08, 0.054, IRON);
-        g.disc(base + V::Y * 0.139, V::Y, 0.112, 0.101, IRON);
-        g.disc(base + V::Y * 0.196, V::Y, 0.105, 0.031, STEEL);
-        return;
-    }
+fn belt_terminal(g: &mut Shape, p: V, toward: V, outlet: bool) {
+    let base = p - V::Y * port_height(LinkKind::Belt);
     let out = (toward - p).with_y(0.).try_normalize().unwrap_or(V::Z);
     let q = Quat::from_rotation_arc(V::Z, out);
-    // Only the low mounting foot reaches back onto the machine plinth.
-    g.box_q(
-        base - out * 0.18 + V::Y * 0.1,
-        V::new(0.18, 0.085, 0.39),
-        q,
-        IRON,
-    );
-    let h = port_height(kind) - 0.1;
-    g.box_q(p - V::Y * (h * 0.5), V::new(0.096, h, 0.046), q, STEEL);
-    g.box_q(p - V::Y * 0.19, V::new(0.123, 0.048, 0.049), q, BRASS);
+    g.rod(base + V::Y * 0.102, p - V::Y * 0.08, 0.054, IRON);
+    g.disc(base + V::Y * 0.139, V::Y, 0.112, 0.101, IRON);
+    g.disc(base + V::Y * 0.196, V::Y, 0.105, 0.031, STEEL);
+    // A full-width letterbox seats against the casing, even when its
+    // neighbour is in the very next bay. Leave the parcel lane open.
+    let depth = (p.distance(toward) * 0.22).min(0.075);
+    let face = p + out * (depth * 0.5);
+    let enamel = if outlet { 0xffc047 } else { 0x42d9d2 };
+    for side in [-1., 1.] {
+        let post = face + q * V::new(side * 0.258, 0.17, 0.);
+        g.box_q(post, V::new(0.074, 0.43, depth), q, DEEP);
+        g.box_q(
+            post + out * (depth * 0.5),
+            V::new(0.044, 0.27, 0.005),
+            q,
+            enamel,
+        );
+    }
+    g.box_q(face + V::Y * 0.41, V::new(0.59, 0.06, depth), q, enamel);
 }
 
 struct Segment {
@@ -107,7 +134,15 @@ impl Segment {
         self.p + self.q * V::new(x, y, z)
     }
 
-    fn belt(&self, g: &mut Shape) -> (V, Shape) {
+    fn parcel(&self, z: f32) -> Transform {
+        Transform {
+            translation: self.point(0., 0.009, z),
+            rotation: self.q,
+            scale: V::splat(0.31),
+        }
+    }
+
+    fn belt(&self, g: &mut Shape, from: V, to: V) -> (V, Shape) {
         let mid = self.length * 0.5;
         let q = self.q;
         let deck = IRON;
@@ -133,16 +168,30 @@ impl Segment {
         }
         // Thin repeated details on long cross-valley spans. Neither route
         // length nor a bad imported coordinate should drive unbounded loops.
-        let supports = ((self.length / 2.4).ceil() as usize).clamp(1, 192);
+        let supports = belt::support_count(self.length);
         for j in 0..=supports {
             let z = self.length * (j as f32 / supports as f32);
             g.disc(self.point(0., -0.092, z), q * V::X, 0.078, 0.601, STEEL);
             if j == 0 || j == supports {
                 continue;
             }
-            let p = self.point(0., -0.123, z);
-            g.slab(p - V::Y * 0.301, V::new(0.098, 0.612, 0.104), IRON);
-            g.slab(p - V::Y * 0.578, V::new(0.527, 0.074, 0.216), DEEP);
+            let top = self.point(0., 0., z);
+            if let Some(foot) = belt::foot(from, to, top) {
+                let height = (top.y - foot.y - 0.10).max(0.04);
+                g.slab(
+                    foot + V::Y * (height * 0.5),
+                    V::new(0.098, height, 0.104),
+                    IRON,
+                );
+                g.slab(foot + V::Y * 0.037, V::new(0.527, 0.074, 0.216), DEEP);
+                if height > 0.9 {
+                    g.slab(
+                        foot + V::Y * (height - 0.15),
+                        V::new(0.13, 0.08, 0.13),
+                        BRASS,
+                    );
+                }
+            }
         }
         // Fixed high-contrast chevrons stay readable when the line is idle or
         // full. The side markings remain visible under a queue of cargo.
@@ -239,16 +288,22 @@ pub(super) struct Line {
 pub(super) fn build(kind: LinkKind, points: &[V]) -> Line {
     let mut frame = Shape::default();
     let mut treads = Vec::new();
-    if let [first, .., last] = points {
-        terminal(&mut frame, *first, points[1], kind);
-        terminal(&mut frame, *last, points[points.len() - 2], kind);
+    let [first, .., last] = points else {
+        return Line { frame, treads };
+    };
+    if kind == LinkKind::Belt {
+        belt_terminal(&mut frame, *first, points[1], true);
+        belt_terminal(&mut frame, *last, points[points.len() - 2], false);
+        for &joint in &points[1..points.len() - 1] {
+            frame.disc(joint - V::Y * 0.059, V::Y, 0.293, 0.112, IRON);
+        }
     }
     for p in points.windows(2) {
         let Some(segment) = Segment::new(p[0], p[1]) else {
             continue;
         };
         if kind == LinkKind::Belt {
-            treads.push(segment.belt(&mut frame));
+            treads.push(segment.belt(&mut frame, *first, *last));
         } else {
             segment.service(&mut frame, kind);
         }

@@ -1,7 +1,7 @@
 // Give the existing hot boiler a permanent water supply before the LV build.
 import assert from 'node:assert/strict';
 import { controls } from '../field-kit.mjs';
-import { checkpoint, face, machine } from './kit.mjs';
+import { checkpoint, craft, face, machine } from './kit.mjs';
 
 export async function water(game) {
   const { press, aim } = controls(game);
@@ -13,17 +13,12 @@ export async function water(game) {
   assert.equal(items['Bronze pipe'], 2);
 
   // Saw four planks and add four pipe sections to the two from the crusher.
-  let s = await face(game, bench.id);
-  async function craft(product) {
-    for (let i = 0; i < 21 && !s.field.workshop.instructions.includes(product); i++) {
-      s = await press('Next');
-    }
-    assert.ok(s.field.workshop.instructions.includes(product), s.field.workshop.instructions);
-    s = await press('C');
-  }
-  await craft('4 Plank');
+  await face(game, bench.id);
+  await craft(game, 'Plank', 1, 4);
+  let s = await game.state();
   assert.equal(s.field.items.Plank, (items.Plank ?? 0) + 4);
-  await craft('4 Bronze pipe');
+  await craft(game, 'Bronze pipe', 1, 4);
+  s = await game.state();
   assert.equal(s.field.items['Bronze pipe'], 6);
 
   await press('R');
@@ -35,7 +30,7 @@ export async function water(game) {
   assert.equal(s.field.workshop.building, 'Shore intake');
   assert.match(s.field.workshop.instructions, /Ready to place/);
   await game.capture();
-  s = await press('C');
+  s = await press('E');
   const intake = s.field.workshop.stations.at(-1);
   assert.equal(intake.kind, 'Shore intake', s.field.message);
   assert.equal(s.field.items.Bronze ?? 0, items.Bronze - 4);
@@ -49,8 +44,15 @@ export async function water(game) {
   const quote = await face(game, boiler.id);
   assert.equal(quote.field.workshop.source, intake.id);
   assert.match(quote.field.workshop.instructions, /Water pipe.*?\b6 Bronze pipe\b/s);
-  const wet = await press('C');
+  const wet = await press('E');
   assert.equal(wet.field.workshop.links, workshop.links + 1, wet.field.message);
+  const waterLine = wet.field.workshop.routes.find(l => l.from === intake.id && l.to === boiler.id);
+  assert.deepEqual(waterLine.faces, ['West', 'East']);
+  for (const [index, station, offset] of [[0, intake, -0.87], [1, boiler, 0.94]]) {
+    const [x, y, z] = station.pose[0];
+    const expected = [x + offset, y + 0.41, z];
+    assert.ok(waterLine.ports[index].every((v, axis) => Math.abs(v - expected[axis]) < 0.0001));
+  }
   assert.equal(wet.field.items['Bronze pipe'], undefined);
   assert.match(machine(wet, intake.id).status, /Supplying 1 L\/min/);
   await game.capture();

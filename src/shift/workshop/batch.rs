@@ -37,7 +37,7 @@ impl Field {
 
     fn batch(&self, s: &Station) -> Result<Batch, String> {
         let f = &self.works.factory;
-        let recipe = if s.kind == Kind::Workbench {
+        let recipe = if s.kind.is_bench() {
             Some(self.workshop.bench_job())
         } else {
             s.recipe
@@ -47,7 +47,7 @@ impl Field {
             .ok_or("No workshop batch for this recipe")?;
         // A stopped machine needs attention even when the line already has
         // enough material. Never suggest bulk loading to resolve a fault.
-        if s.kind != Kind::Workbench && s.paused {
+        if !s.kind.is_bench() && s.paused {
             return Err("P · Resume before loading a workshop batch".into());
         }
         if s.blocked_vent {

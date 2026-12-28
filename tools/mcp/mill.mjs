@@ -2,9 +2,11 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { takeOutput } from './progress/kit.mjs';
 import { withGame } from './session.mjs';
 
-await withGame(async ({ step, state, capture, cwd, sha256 }) => {
+await withGame(async game => {
+  const { step, state, capture, cwd, sha256 } = game;
   const checkpoints = { sha256 };
   const look = async (x, y, z) => {
     const s = await state();
@@ -126,10 +128,10 @@ await withGame(async ({ step, state, capture, cwd, sha256 }) => {
   await press('P');
   const ready = await step(241);
   assert.equal(machine(ready,'Hearth').output.Copper,1);
-  assert.match(ready.field.objective, /Collect/);
+  assert.doesNotMatch(ready.field.objective ?? '', /ready at|ready to collect/i);
   checkpoints.ready = ready;
   await capture();
-  const collected = await press('Z');
+  const collected = await takeOutput(game, hearth.id);
   assert.equal(collected.field.items.Copper,1);
   assert.deepEqual(machine(collected,'Hearth').output,{});
   checkpoints.end = collected;

@@ -56,7 +56,7 @@ fn workshop(crushers: u32, scene: Scene) -> Factory {
         let mill = f.place(Crusher, Tile::new(0, 0, z)).unwrap();
         let bin = f.place(Crate, Tile::new(1, 0, z)).unwrap();
         f.connect(boiler, mill, LinkKind::Steam).unwrap();
-        f.connect(mill, bin, LinkKind::Belt).unwrap();
+        f.connect_reference_belt(mill, bin).unwrap();
         if !fill && scene != Scene::Starved {
             f.insert(mill, Item::RawCopper, 8).unwrap();
         }
@@ -69,7 +69,7 @@ fn workshop(crushers: u32, scene: Scene) -> Factory {
             f.insert(bin, Item::CrushedCopper, CRATE_CAPACITY).unwrap();
         }
     }
-    f.validate().unwrap();
+    f.validate_reference().unwrap();
 
     // Copy the hot line before its first job. All copies share one Factory,
     // one link vector and one clock. The intake has only metered water.
@@ -270,7 +270,7 @@ fn steps_survive_mid_cycle_reload() {
         let belt = f.links.iter().find(|l| l.kind == LinkKind::Belt).unwrap();
         let (mill, bin) = (belt.from, belt.to);
         let mut continuous = f.clone();
-        f.validate().unwrap();
+        f.validate_reference().unwrap();
         for t in 0..STEPS {
             edit(&mut f, scene, t);
             edit(&mut continuous, scene, t);
@@ -295,7 +295,7 @@ fn steps_survive_mid_cycle_reload() {
             }
             if matches!(elapsed, STOP | 140 | 285 | 325) {
                 f = serde_json::from_slice(&serde_json::to_vec(&f).unwrap()).unwrap();
-                f.validate().unwrap();
+                f.validate_reference().unwrap();
             }
             assert_eq!(f, continuous, "{scene:?} tick {t}");
         }
@@ -307,7 +307,7 @@ fn steps_survive_mid_cycle_reload() {
 fn disconnected_crushers_do_not_draw_steam_from_belts() {
     let mut f = workshop(160, Scene::Busy);
     f.links.retain(|l| l.kind == LinkKind::Belt);
-    f.validate().unwrap();
+    f.validate_reference().unwrap();
     let mut reference = f.clone();
     f.tick();
     reference.tick_with(transport::Supplies::Scan);

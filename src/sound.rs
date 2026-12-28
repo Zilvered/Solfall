@@ -1,7 +1,6 @@
-//! Embedded First Shift effects. These are original offline renders of damped
-//! impacts, filtered noise and mechanical envelopes, with no sampled material.
-//! Preload [Cue::ALL] once. Submit committed actions to [Sounds::play] and
-//! reuse the indicated playback slot. The steam bed has one separate loop.
+//! Embedded First Shift effects. Original impacts and field textures are
+//! mixed offline. Share one steam and one furnace loop across all stations.
+//! Preload [Cue::ALL] once and reuse each slot returned by [Sounds::play].
 use std::time::{Duration, Instant};
 
 pub const MAX_SHOTS: usize = 4;
@@ -9,6 +8,14 @@ pub const MAX_SHOTS: usize = 4;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Cue {
     HarvestWood,
+    Chop,
+    Grass,
+    Iron,
+    Copper,
+    Tin,
+    Coal,
+    Earth,
+    Fire,
     HarvestStone,
     StepDirt,
     StepMetal,
@@ -22,8 +29,16 @@ pub enum Cue {
 }
 
 impl Cue {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 19] = [
         Self::HarvestWood,
+        Self::Chop,
+        Self::Grass,
+        Self::Iron,
+        Self::Copper,
+        Self::Tin,
+        Self::Coal,
+        Self::Earth,
+        Self::Fire,
         Self::HarvestStone,
         Self::StepDirt,
         Self::StepMetal,
@@ -39,6 +54,14 @@ impl Cue {
     /// Mono 24 kHz PCM16 with a standard 44-byte WAV header.
     pub fn wav(self) -> &'static [u8] {
         match self {
+            Self::Chop => include_bytes!("../assets/audio/chop.wav"),
+            Self::Grass => include_bytes!("../assets/audio/grass.wav"),
+            Self::Iron => include_bytes!("../assets/audio/iron.wav"),
+            Self::Copper => include_bytes!("../assets/audio/copper.wav"),
+            Self::Tin => include_bytes!("../assets/audio/tin.wav"),
+            Self::Coal => include_bytes!("../assets/audio/coal.wav"),
+            Self::Earth => include_bytes!("../assets/audio/earth.wav"),
+            Self::Fire => include_bytes!("../assets/audio/fire.wav"),
             Self::HarvestWood => include_bytes!("../assets/audio/wood.wav"),
             Self::HarvestStone => include_bytes!("../assets/audio/stone.wav"),
             Self::StepDirt => include_bytes!("../assets/audio/step-dirt.wav"),
@@ -107,7 +130,7 @@ impl Sounds {
             return 0.;
         }
         let channel = match cue {
-            Cue::Production | Cue::Steam => self.mix.machinery_volume,
+            Cue::Production | Cue::Steam | Cue::Fire => self.mix.machinery_volume,
             Cue::Reject => self.mix.warning_volume,
             Cue::StepDirt | Cue::StepMetal => self.mix.footstep_volume,
             _ => 1.,
@@ -129,7 +152,7 @@ impl Sounds {
 
     fn request(&mut self, cue: Cue, metres: f32, now: Instant) -> Option<Shot> {
         let gain = self.gain(cue, metres);
-        if gain == 0. || cue == Cue::Steam {
+        if gain == 0. || matches!(cue, Cue::Steam | Cue::Fire) {
             return None;
         }
         // Coalesce simultaneous completions even if many stations finish in
@@ -158,7 +181,7 @@ mod tests {
     #[test]
     fn clips_match_the_playback_format_and_have_mix_headroom() {
         let mut shot_peak = 0;
-        let mut steam_peak = 0;
+        let mut loops_peak = 0;
         for cue in Cue::ALL {
             let wav = cue.wav();
             assert_eq!(&wav[..4], b"RIFF");
@@ -176,8 +199,8 @@ mod tests {
                 .max()
                 .unwrap();
             assert!(peak > 0);
-            if cue == Cue::Steam {
-                steam_peak = usize::from(peak);
+            if matches!(cue, Cue::Steam | Cue::Fire) {
+                loops_peak += usize::from(peak);
                 let seam =
                     i16::from_le_bytes(data[0]).abs_diff(i16::from_le_bytes(*data.last().unwrap()));
                 assert!(seam < 32);
@@ -187,8 +210,8 @@ mod tests {
                 assert_eq!(data.last(), Some(&[0, 0]));
             }
         }
-        // Four simultaneous impacts and the one shared steam loop.
-        assert!(steam_peak > 0 && MAX_SHOTS * shot_peak + steam_peak < 32_768);
+        // Four simultaneous impacts plus both shared machinery loops.
+        assert!(loops_peak > 0 && MAX_SHOTS * shot_peak + loops_peak < 32_768);
     }
 
     #[test]
@@ -225,6 +248,7 @@ mod tests {
         let mut s = Sounds::new(true);
         let t = Instant::now();
         assert!(s.play(Cue::Steam).is_none());
+        assert!(s.play(Cue::Fire).is_none());
         for (slot, cue) in [Cue::Production, Cue::StepDirt, Cue::Place, Cue::Research]
             .into_iter()
             .enumerate()

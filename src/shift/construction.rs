@@ -4,7 +4,7 @@ use super::{Field, REACH, Target, ray};
 use crate::{
     Player,
     building::{Finish, Hit, Id, Plan, Shape, Sign, hits_player, overlaps},
-    install::Installations,
+    install::{BUILD_REACH, Installations},
     motion::Block,
     site::{self, Ghost, Site, SiteError},
     valley::{self, Valley},
@@ -123,7 +123,7 @@ impl Construction {
             _ => "",
         };
         let action = match self.prompt {
-            Prompt::Aim => "Aim at ground or a bay within 6 m".to_owned(),
+            Prompt::Aim => format!("Aim at ground or a bay within {BUILD_REACH} m"),
             Prompt::Refused(error) => error.to_string(),
             Prompt::CoversVent(kind, id) => {
                 format!(
@@ -189,7 +189,7 @@ fn today() -> String {
 
 /// The terrain renderer uses valley::height's triangular surface. Bracket the
 /// first crossing, then refine it to keep snaps steady near a bay boundary.
-fn terrain(eye: Vec3, dir: Vec3, reach: f32) -> Option<f32> {
+pub(super) fn terrain(eye: Vec3, dir: Vec3, reach: f32) -> Option<f32> {
     let above = |t: f32| {
         let p = eye + dir * t;
         p.y > valley::height(p.x, p.z)
@@ -220,8 +220,8 @@ struct Aim {
 }
 
 fn aim(eye: Vec3, dir: Vec3, field: &Field, valley: &Valley, site: &Site) -> Option<Aim> {
-    let hit = site.buildings().raycast(eye, dir, REACH);
-    let reach = hit.map_or(REACH, |h| h.distance);
+    let hit = site.buildings().raycast(eye, dir, BUILD_REACH);
+    let reach = hit.map_or(BUILD_REACH, |h| h.distance);
     let ground = terrain(eye, dir, reach);
     let distance = ground.unwrap_or(reach);
     // Never demolish a surface hidden by a tree, a station or a bank.
@@ -304,7 +304,7 @@ fn quote(
             || resources.iter().any(|&r| overlaps(r, b))
     });
     let bounds = preview.piece.footprint();
-    if eye.distance_squared(eye.clamp(bounds.min, bounds.max)) > REACH * REACH {
+    if eye.distance_squared(eye.clamp(bounds.min, bounds.max)) > BUILD_REACH * BUILD_REACH {
         preview.result = Err(SiteError::OutOfReach);
     }
     preview.piece.blocks(|b| {
@@ -379,7 +379,7 @@ fn update(
     if !field.build.active() {
         ghost.clear();
         field.build.prompt = Prompt::Aim;
-        if field.workshop.moving() || site.buildings().iter().len() == 0 {
+        if field.workshop.construction_aim() || site.buildings().iter().len() == 0 {
             return false;
         }
         let solid = site.buildings().raycast(eye, dir, REACH);
@@ -570,6 +570,21 @@ mod tests {
         assert_eq!(layout.stock(BAR), None);
         assert!(layout.locked(reserved));
         assert_eq!(layout.count(reserved), 64);
+    }
+
+    #[test]
+    fn a_foundation_can_be_placed_and_recovered_beyond_interaction_distance() {
+        let mut r = Rig::new();
+        let stock = r.field.works.factory.inventory.clone();
+        r.player.pitch = -(EYE_HEIGHT / 10.).atan();
+        assert!(r.press(&[KeyH]));
+        assert!(r.press(&[KeyE]));
+        let floor = r.site.buildings().get(1).unwrap();
+        let distance = floor.plan.center().distance(r.player.motion.feet);
+        assert!(distance > REACH && distance < BUILD_REACH);
+        assert!(r.press(&[KeyQ]));
+        assert_eq!(r.site.buildings().iter().len(), 0);
+        assert_eq!(r.field.works.factory.inventory, stock);
     }
 
     #[test]

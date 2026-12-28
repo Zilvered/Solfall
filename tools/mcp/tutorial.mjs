@@ -7,7 +7,7 @@ import { withGame } from './session.mjs';
 const small = process.argv.includes('--small');
 if (small) process.env.SOLFALL_MCP_SMALL = '1';
 const [width, height] = process.env.SOLFALL_MCP_SMALL === '1' ? [800, 500] : [960, 540];
-const pointer = [0.6 * (40 + 292) / width, 0.5 + 0.6 * (752 - 392) / height];
+const pointer = [0.6 * (40 + 422) / width, 0.5 + 0.6 * (752 - 392) / height];
 let settingsFrom;
 
 async function toggle(game, enabled) {

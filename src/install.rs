@@ -2,6 +2,7 @@
 //! owns physical poses and drill claims. Every commit rechecks the current site.
 mod geometry;
 mod routes;
+pub(crate) use routes::{BeltEnd, BeltRequest};
 #[cfg(test)]
 mod tests;
 
@@ -17,7 +18,10 @@ use solfall_sim::{Factory, HZ, Id, StationKind, Tile};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const REACH: f32 = 6.0;
-pub(crate) type LegacyRuns = BTreeSet<(Id, Id, solfall_sim::LinkKind)>;
+/// Construction is measured to the nearest face. Handling stock and
+/// operating machines still require the shorter interaction reach.
+pub const BUILD_REACH: f32 = 14.0;
+pub(crate) type RecoveredLines = Vec<(Id, Id, solfall_sim::LinkKind)>;
 const BAY: f32 = 2.;
 const EDGE: f32 = valley::LIMIT - BAY;
 const EPS: f32 = 0.002;
@@ -46,10 +50,9 @@ pub struct Installations {
     // The simulation bills whole metres of rise. Keep the actual terrain height
     // separately so an intake on the bank neither floats nor sinks on restore.
     pub(crate) levels: BTreeMap<Id, f32>,
-    // Derived on restore. Keep the old support sites free until an
-    // affected line is disconnected, so the next save can also reload.
-    #[serde(skip)]
-    pub(crate) legacy_runs: LegacyRuns,
+    /// Ordinary deck paths are derived entirely from station poses.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    arches: BTreeSet<(Id, Id)>,
 }
 
 struct Fit {
@@ -71,6 +74,7 @@ impl Installations {
 
     pub fn sync(&self, plant: &mut Plant) {
         plant.sync(&self.factory);
+        plant.set_arches(&self.arches);
         for &id in self.factory.stations.keys() {
             if let Some((base, turns)) = self.pose(id) {
                 plant.pose(id, base, turns);
@@ -136,7 +140,7 @@ impl Installations {
             .keys()
             .filter_map(|&id| {
                 let d = ray_box(origin, dir, self.bounds(id)?)?;
-                (d <= reach.min(REACH)).then_some((id, d))
+                (d <= reach.min(BUILD_REACH)).then_some((id, d))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))?;
         let mut t = 0.;
@@ -151,7 +155,12 @@ impl Installations {
     }
 
     pub fn reachable(&self, feet: Vec3, id: Id) -> bool {
-        self.bounds(id).is_some_and(|b| in_reach(feet, b))
+        self.bounds(id).is_some_and(|b| in_reach(feet, b, REACH))
+    }
+
+    fn build_reachable(&self, feet: Vec3, id: Id) -> bool {
+        self.bounds(id)
+            .is_some_and(|b| in_reach(feet, b, BUILD_REACH))
     }
 
     fn plan(
@@ -193,7 +202,7 @@ impl Installations {
                 return Err("Outside the valley".into());
             }
             let b = plant::hitbox(kind, base, ghost.turns);
-            if !in_reach(area.feet, b) {
+            if !in_reach(area.feet, b, BUILD_REACH) {
                 return Err("Move closer to the site".into());
             }
             if let Some(id) = moving {
@@ -242,7 +251,7 @@ impl Installations {
             .stations
             .get(&id)
             .ok_or("Station no longer exists")?;
-        if !self.reachable(feet, id) {
+        if !self.build_reachable(feet, id) {
             return Err("Stay within reach of the original machine".into());
         }
         if s.kind == StationKind::Drill {
@@ -332,7 +341,7 @@ impl Installations {
     ) -> Result<(), String> {
         self.factory.can_upgrade(id, kind)?;
         solfall_console::station::retrofit_ready(&self.factory.stations[&id])?;
-        if !self.reachable(area.feet, id) {
+        if !self.build_reachable(area.feet, id) {
             return Err("Move closer to the hearth".into());
         }
         let (base, turns) = self.pose(id).ok_or("Missing hearth")?;
@@ -364,7 +373,7 @@ impl Installations {
     /// Recover the full purchase, loose contents and routed cargo. A replacement
     /// drill must claim an actual seam again and cannot inherit the old reserve.
     pub fn dismantle(&mut self, valley: &mut Valley, feet: Vec3, id: Id) -> Result<(), String> {
-        if !self.reachable(feet, id) {
+        if !self.build_reachable(feet, id) {
             return Err("Move closer to the station".into());
         }
         if let Some(&seam) = self.deposits.get(&id) {
@@ -374,6 +383,7 @@ impl Installations {
             }
         }
         self.factory.dismantle(id)?;
+        self.arches.retain(|&(a, b)| a != id && b != id);
         if let Some(seam) = self.deposits.remove(&id) {
             valley.set_drilled(seam, false);
         }
@@ -406,7 +416,11 @@ impl Installations {
     }
 
     /// Check the entire candidate before hiding a single restored resource.
-    pub fn validate(&self, valley: &mut Valley, area: Area) -> Result<LegacyRuns, String> {
+    pub(crate) fn validate(
+        &self,
+        valley: &mut Valley,
+        area: Area,
+    ) -> Result<RecoveredLines, String> {
         self.factory.validate()?;
         let stations = &self.factory.stations;
         if stations.len() != self.turns.len()
@@ -459,17 +473,10 @@ impl Installations {
             };
             self.check_footprint(valley, area, &fit, Some(id))?;
         }
-        // Validate station/line intersections once, using a single set of
-        // socket and support positions for each restored line.
-        let mut legacy = LegacyRuns::new();
-        for link in &self.factory.links {
-            if self.check_saved_run(valley, area, link.from, link.to, link.kind)? {
-                legacy.insert((link.from, link.to, link.kind));
-            }
-        }
+        let recover = self.saved_routes(valley, area)?;
         for seam in claimed {
             valley.set_drilled(seam, true);
         }
-        Ok(legacy)
+        Ok(recover)
     }
 }

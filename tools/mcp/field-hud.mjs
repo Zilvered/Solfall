@@ -127,7 +127,9 @@ await withGame(async game => {
   assert.match(shortcuts, /right-click.*Crafting.*Move/);
   await capture();
   const bench = await game.perform({op:'step',frames:2,pointer:[0.5,0.5],right:true});
-  assert.ok(bench.console.open && !bench.field.hud.visible && !bench.field.hud.packVisible);
+  assert.ok(bench.pack && bench.field.crafting?.bench && !bench.console.open);
+  assert.equal(bench.field.crafting.recipe, 'Saw planks');
+  assert.ok(!bench.field.hud.visible && !bench.field.hud.packVisible);
   assert.ok((await press('Escape')).field.hud.visible);
   // Visit the production card with navigation, pin, stock and progress all live.
   const guideAtBench = await press('J');
@@ -174,13 +176,13 @@ await withGame(async game => {
   await capture();
   await press('P');
   const finished = await step(240);
-  assert.match(finished.guide.following, /Right-click the hearth and take .*Copper from Output/);
+  assert.match(finished.guide.following, /Right-click the hearth.*Shift-click Output/);
   const readyOutput = hearth(finished).output.Copper;
   assert.ok(readyOutput > 0);
   const panel = await game.perform({op:'step',frames:2,pointer:[0.5,0.5],right:true});
   assert.ok(panel.console.open && panel.field.hud.packVisible);
   await step(2);
-  await game.perform({op:'step',frames:1,pointer:[0.75,0.13],left:true});
+  await game.perform({op:'step',frames:1,pointer:[0.75,0.13],left:true,keys:['Shift']});
   await step(2);
   const collected = await press('Escape');
   assert.ok(!collected.console.open && !collected.paused);
@@ -189,8 +191,8 @@ await withGame(async game => {
   await capture();
   const later = await step(310);
   assert.ok(hearth(later).output.Copper > 0);
-  assert.equal(later.field.objective, hearth(later).output.Copper + ' Copper ready at the hearth');
-  assert.match(later.guide.following, /Copper ready at the hearth/);
+  assert.doesNotMatch(later.field.objective ?? '', /ready at|ready to collect/i);
+  assert.doesNotMatch(later.guide.following, /ready at|ready to collect/i);
   assert.doesNotMatch(later.guide.following, /Right-click|\bZ\b/);
   await capture();
   console.log('Field HUD passed. Pack shortcuts, wear, restore, panel priority and one-time hearth guidance.');

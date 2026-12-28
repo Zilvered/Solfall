@@ -153,6 +153,10 @@ pub fn pause_settings(root: &Path) -> io::Result<Settings> {
     Ok(settings(root)?.value)
 }
 
+pub fn save_focus_pause(root: &Path, value: bool) -> io::Result<()> {
+    update(root, |s| s.pause_on_focus_loss = value)
+}
+
 pub fn save_tutorial(root: &Path, value: bool) -> io::Result<()> {
     update(root, |s| s.tutorial = value)
 }
@@ -219,6 +223,8 @@ mod tests {
     fn tutorial_choice_survives_volume_and_graphics_edits() {
         assert!(Settings::decode(b"{}").unwrap().tutorial);
         let root = temp_dir();
+        assert!(Settings::decode(b"{}").unwrap().pause_on_focus_loss);
+        save_focus_pause(&root, false).unwrap();
         save_tutorial(&root, false).unwrap();
         save_footsteps(&root, 0.25).unwrap();
         let low = Video::preset(Preset::Low);
@@ -227,6 +233,7 @@ mod tests {
         save_tutorial(&root, true).unwrap();
         let s = pause_settings(&root).unwrap();
         assert!(s.tutorial);
+        assert!(!s.pause_on_focus_loss);
         assert_eq!(s.footstep_volume, 0.25);
         assert_eq!(s.graphics, Some(low));
         fs::remove_dir_all(root).unwrap();

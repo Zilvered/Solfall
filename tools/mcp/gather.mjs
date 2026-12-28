@@ -44,6 +44,9 @@ await withGame(async game => {
   await step(35, ['W']);
   await aim(3.6 + offset, 0.42, -6.9);
   checkpoints.Fiber = await take('Fiber', 4, 'C');
+  assert.equal(checkpoints.Wood.field.sound, 'HarvestWood');
+  assert.equal(checkpoints.Stone.field.sound, 'HarvestStone');
+  assert.equal(checkpoints.Fiber.field.sound, 'Grass');
   const open = await press('Tab');
   assert.ok(open.pack && !open.paused);
   const cursor = await step(4, ['W'], [80, 30]);
@@ -73,6 +76,7 @@ await withGame(async game => {
   const afterClick = await perform({op:'step',frames:2,pointer:[0.5,0.5],left:true});
   assert.equal(afterClick.field.items['Copper ore'],65);
   assert.equal(afterClick.field.wear,65);
+  assert.equal(afterClick.field.sound, 'Copper');
   assert.doesNotMatch(afterClick.field.objective + ' ' + afterClick.field.message, /\b(eat|food|hunger)\b/i);
   checkpoints.afterClick=afterClick;
   await step(2);

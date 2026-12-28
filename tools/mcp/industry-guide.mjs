@@ -25,7 +25,8 @@ async function check(game, goal) {
   const start = await game.state();
   const { items, workshop } = start.field;
   const bench = workshop.stations.find(m => m.kind === 'Research bench');
-  const workbench = workshop.stations.find(m => m.kind === 'Workbench');
+  const benches = ['Workbench', 'Mechanical bench', 'Engineering bench'];
+  const workbench = workshop.stations.find(m => benches.includes(m.kind));
   assert.ok(bench && workbench);
   const evidence = { sha256: game.sha256, goal, views: {} };
 
@@ -69,8 +70,11 @@ async function check(game, goal) {
       const have = (items[item] ?? 0) + (bench.input[item] ?? 0);
       assert.deepEqual(live.costs.find(c => c.item === item), { item, have, need: 4 });
     }
-    assert.match(live.action, /workbench/i);
-    assert.equal(live.preview.name, 'Workbench #' + workbench.id);
+    const electrical = (items['Mechanical sample'] ?? 0) + (bench.input['Mechanical sample'] ?? 0) >= 4;
+    assert.match(live.action, electrical ? /engineering bench/i : /workbench/i);
+    const candidates = workshop.stations.filter(m => electrical
+      ? m.kind === 'Engineering bench' : benches.includes(m.kind));
+    assert.ok(candidates.some(m => live.preview.name === m.kind + ' #' + m.id), live.preview.name);
     const other = page(await press('Right'));
     assert.equal(other.focus, 1);
     assert.equal(other.preview.name, 'Research bench #' + bench.id);

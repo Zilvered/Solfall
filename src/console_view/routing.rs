@@ -55,13 +55,17 @@ mod tests {
             f.inventory.add(item, 100);
         }
         f.progress.studies.extend(Study::ALL);
-        let a = f.place(StationKind::Crate, Tile::default()).unwrap();
-        let b = f.place(StationKind::Crate, Tile::new(3, 0, 0)).unwrap();
+        let a = f
+            .place(StationKind::IndustrialCrate, Tile::default())
+            .unwrap();
+        let b = f
+            .place(StationKind::IndustrialCrate, Tile::new(3, 0, 0))
+            .unwrap();
         (f, a, b)
     }
 
     #[test]
-    fn reverse_quote_comes_first_and_clearance_never_blocks_removal() {
+    fn conveyor_construction_requires_a_tool_but_clearance_never_blocks_removal() {
         let (mut f, a, b) = crates();
         f.connect(a, b, LinkKind::Belt).unwrap();
         f.insert(a, Item::Iron, 1).unwrap();
@@ -72,17 +76,10 @@ mod tests {
         assert_eq!(p.stats[0].value, "1");
         assert_eq!(p.stats[1].value, "0");
         assert_eq!(p.stats[2].value, "1");
-        restrict(&mut p, |key| {
-            assert_eq!((key.from, key.to, key.kind), (b, a, LinkKind::Belt));
-            Err("Belt already occupies this span".into())
-        });
-        let quote = &p.panel.rows[0];
-        assert_eq!(quote.costs[0].need, 3);
-        assert_eq!(
-            quote.buttons[0].disabled.as_deref(),
-            Some("Belt already occupies this span")
-        );
-        let removal = &p.panel.rows[1].buttons[0];
+        restrict(&mut p, |_| panic!("No new belts in the route panel"));
+        let mut buttons = p.panel.rows.iter().flat_map(|r| &r.buttons);
+        let removal = buttons.next().unwrap();
+        assert!(buttons.next().is_none());
         assert!(removal.disabled.is_none());
         let Action::Routing(Command::Disconnect(key)) = removal.action else {
             panic!("expected the existing incoming belt");
@@ -92,8 +89,16 @@ mod tests {
 
     #[test]
     fn shortage_keeps_its_reason_without_a_geometry_query() {
-        let (mut f, a, b) = crates();
-        f.inventory.take(Item::Belt, 99);
+        let mut f = Factory::default();
+        for &item in Item::ALL {
+            f.inventory.add(item, 100);
+        }
+        f.progress.studies.extend(Study::ALL);
+        f.place(StationKind::Workbench, Tile::new(-1, 0, 0))
+            .unwrap();
+        let a = f.place(StationKind::Intake, Tile::default()).unwrap();
+        let b = f.place(StationKind::Boiler, Tile::new(3, 0, 0)).unwrap();
+        f.inventory.take(Item::Pipe, 99);
         let mut p = page(&f, a, Some(b)).unwrap();
         restrict(&mut p, |_| panic!("unaffordable quote"));
         assert!(

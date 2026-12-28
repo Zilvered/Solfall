@@ -30,15 +30,18 @@ export async function feed(game, id, job) {
 
 export async function craft(game, item, batches = 1, yieldPerBatch = 1) {
   const { press } = controls(game);
-  let s = await game.state();
-  const before = s.field.items[item] ?? 0;
-  // Only match the output in the header. The bill may also name this item.
-  const selected = () => s.field.workshop.instructions.split('·')[0].trim()
-    .endsWith(yieldPerBatch + ' ' + item);
-  for (let i = 0; i < 21 && !selected(); i++) s = await press('Next');
-  assert.ok(selected(), 'Cannot select ' + item);
-  for (let i = 0; i < batches; i++) s = await press('C');
+  const before = (await game.state()).field.items[item] ?? 0;
+  await press('V');
+  await press('W');
+  await game.step(1, ['Ctrl', 'F']);
+  await game.step(2);
+  const match = await game.perform({ op: 'step', frames: 2, text: item });
+  assert.equal(match.field.crafting.search, item);
+  assert.ok(match.field.crafting.recipe, 'Cannot select ' + item);
+  let s = await press('Enter'); // Finish typing without spending.
+  for (let i = 0; i < batches; i++) s = await press('Enter');
   assert.equal(s.field.items[item], before + batches * yieldPerBatch, item + ' · ' + s.field.message);
+  await press('Escape');
 }
 
 export async function place(game, kind, x, z, ...keys) {
@@ -48,7 +51,7 @@ export async function place(game, kind, x, z, ...keys) {
   for (const key of keys) s = await press(key);
   assert.equal(s.field.workshop.building, kind);
   assert.match(s.field.workshop.instructions, /Ready to place/);
-  const built = await press('C');
+  const built = await press('E');
   assert.equal(built.field.workshop.stations.length, s.field.workshop.stations.length + 1, built.field.message);
   const m = built.field.workshop.stations.at(-1);
   assert.equal(m.kind, kind, built.field.message);
@@ -62,14 +65,69 @@ export async function place(game, kind, x, z, ...keys) {
 export async function connect(game, from, to, kind, approach) {
   const { press } = controls(game);
   const before = await face(game, from);
-  assert.equal((await press('X')).field.workshop.source, from);
+  if (kind === 'Belt') {
+    await press('B');
+    let s = await press('1');
+    for (let n = 0; s.field.workshop.building !== 'Conveyor' && n < 24; n++) s = await press('Prev');
+    assert.equal(s.field.workshop.building, 'Conveyor');
+    assert.equal((await press('E')).field.workshop.source, from);
+  } else {
+    assert.equal((await press('X')).field.workshop.source, from);
+  }
   if (approach) await approach();
   await face(game, to);
-  const s = await press('C');
+  const s = await press('E');
   assert.equal(s.field.workshop.links, before.field.workshop.links + 1, s.field.message);
   const route = s.field.workshop.routes.find(r => r.from === from && r.to === to && r.kind === kind);
   assert.ok(route, s.field.message);
+  if (s.field.workshop.building === 'Conveyor') await press('Escape');
   return route;
+}
+
+// Make the actual subassemblies, using the same workbench menu as a player.
+export async function steamParts(game, bench, spareBatches = 0) {
+  await face(game, bench);
+  await craft(game, 'Plank', 1 + spareBatches, 4);
+  const keys = ['1', 'Prev', 'Prev', 'Prev', 'Prev'];
+  const nearWood = (await game.state()).saves.layout === 2;
+  if (nearWood) {
+    // The third valley has a branch pile in the usual west bay. Try it
+    // first, then choose the opposite bay without changing the world.
+    const { aim, press } = controls(game);
+    await aim(-2, 0, 4);
+    await press('B');
+    let plan;
+    for (const key of keys) plan = await press(key);
+    assert.equal(plan.field.workshop.building, 'Mechanical bench');
+    assert.match(plan.field.workshop.instructions, /Clear the Wood first/);
+    const blocked = await press('E');
+    assert.deepEqual(blocked.field.items, plan.field.items);
+    assert.equal(blocked.field.workshop.stations.length, plan.field.workshop.stations.length);
+    await press('Escape');
+  }
+  const id = await place(game, 'Mechanical bench', nearWood ? 2 : -2, 4, ...keys);
+  await face(game, id);
+  await craft(game, 'Bronze casing', 2);
+  await craft(game, 'Bronze gear', 2);
+  await craft(game, 'Steam valve');
+  return id;
+}
+
+export async function shiftOutput(game) {
+  await game.perform({ op: 'step', frames: 2, keys: ['Shift'], left: true, pointer: [0.75, 0.13] });
+  return game.step(2);
+}
+
+// One physical output slot. No U, no automatic restocking and no waiting.
+export async function takeOutput(game, id) {
+  const { press } = controls(game);
+  await face(game, id);
+  const opened = await press('I');
+  assert.ok(opened.console.open && opened.console.tab === 'Station', opened.field.message);
+  await shiftOutput(game);
+  const closed = await press('Escape');
+  assert.ok(!closed.console.open && !closed.paused);
+  return closed;
 }
 
 // Wait in five-second increments. Each job takes a multiple of five seconds.
@@ -86,7 +144,7 @@ export async function collect(game, id, item, count) {
   }
   assert.equal(machine(s, id).output[item], count, item);
   if (Object.keys(machine(s, id).input).length) await press('U');
-  s = await press('Z');
+  s = await takeOutput(game, id);
   assert.equal(s.field.items[item], before + count, s.field.message);
   console.log('Collected', item, count, s.frame);
   return s;

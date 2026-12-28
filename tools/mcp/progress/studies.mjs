@@ -1,7 +1,7 @@
 // Continue the terrace workshop through the four mechanical-only studies.
 import assert from 'node:assert/strict';
 import { controls } from '../field-kit.mjs';
-import { checkpoint, face, feed, machine } from './kit.mjs';
+import { checkpoint, collect, craft, face, feed, machine } from './kit.mjs';
 
 export async function studies(game) {
   const { press } = controls(game);
@@ -17,31 +17,6 @@ export async function studies(game) {
   const hearth = id('Hearth');
   const crusher = id('Steam crusher');
 
-  async function collect(station, item, count) {
-    let s = await face(game, station);
-    const before = s.field.items[item] ?? 0;
-    // A smelt takes one five-second step, grinding takes two. Check every
-    // step so the auto-fed hearth stops at the requested ingot count.
-    for (let i = 0; i < 2 * count && (machine(s, station).output[item] ?? 0) < count; i++) {
-      assert.ok(machine(s, station).running, machine(s, station).status);
-      s = await step(300);
-    }
-    assert.equal(machine(s, station).output[item], count, machine(s, station).status);
-    await press('U');
-    s = await press('Z');
-    assert.equal(s.field.items[item], before + count, s.field.message);
-  }
-  async function craft(item, batches, yieldPerBatch) {
-    let s = await face(game, id('Workbench'));
-    const before = s.field.items[item] ?? 0;
-    const product = yieldPerBatch + ' ' + item;
-    for (let i = 0; i < 21 && !s.field.workshop.instructions.includes(product); i++) {
-      s = await press('Next');
-    }
-    assert.ok(s.field.workshop.instructions.includes(product), s.field.workshop.instructions);
-    for (let i = 0; i < batches; i++) s = await press('C');
-    assert.equal(s.field.items[item], before + batches * yieldPerBatch, s.field.message);
-  }
   async function complete(name, seconds, produced, remaining) {
     let s = await state();
     assert.ok(machine(s, lab).status.includes(name), s.field.message || machine(s, lab).status);
@@ -61,16 +36,18 @@ export async function studies(game) {
 
   // Two copper ingots from the trial plus four more and two tin yield eight bronze.
   await feed(game, hearth, 'Smelt copper ore');
-  await collect(hearth, 'Copper', 4);
+  await collect(game, hearth, 'Copper', 4);
   await feed(game, hearth, 'Smelt tin');
-  await collect(hearth, 'Tin', 2);
-  await craft('Paper', 2, 2);
-  await craft('Bronze blend', 2, 4);
+  await collect(game, hearth, 'Tin', 2);
+  await face(game, id('Workbench'));
+  await craft(game, 'Paper', 2, 2);
+  await craft(game, 'Bronze blend', 2, 4);
   await feed(game, crusher, 'Grind coal');
   await feed(game, hearth, 'Cast bronze');
-  await collect(crusher, 'Coal dust', 4);
-  await collect(hearth, 'Bronze', 8);
-  await craft(sample, 4, 4);
+  await collect(game, crusher, 'Coal dust', 4);
+  await collect(game, hearth, 'Bronze', 8);
+  await face(game, id('Workbench'));
+  await craft(game, sample, 4, 4);
   await face(game, lab);
   const loaded = await press('C');
   assert.equal(machine(loaded, lab).input[sample], 18);

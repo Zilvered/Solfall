@@ -27,7 +27,7 @@ export async function samples(game) {
   assert.ok(machine(ground, mill).running);
   await collect(game, mill, 'Copper wire', 24);
 
-  await face(game, id('Workbench'));
+  await face(game, id('Engineering bench'));
   await craft(game, 'Plank', 1, 4);
   await craft(game, 'Paper', 2, 2);
   await craft(game, 'Mechanical sample', 3, 4);

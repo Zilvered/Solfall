@@ -5,8 +5,8 @@ use Destination::{Resource, Station, Unit};
 use solfall_sim::{
     Bill, Factory, LinkKind, Recipe, Station as Machine,
     StationKind::{
-        Bender, Boiler, Crusher, FirebrickFurnace, ForgeHammer, Hearth, ResearchBench, Turbine,
-        Wiremill, Workbench,
+        Bender, Boiler, Crusher, EngineeringBench, FirebrickFurnace, ForgeHammer, Hearth,
+        MechanicalBench, ResearchBench, Turbine, Wiremill, Workbench,
     },
     Study,
 };
@@ -63,9 +63,9 @@ fn research(f: &Factory, study: Study, bench: Option<&Machine>) -> Entry {
         return entry;
     }
 
-    let workbench_missing = || !f.stations.values().any(|m| m.kind == Workbench);
+    let has_bench = |tier| f.stations.values().any(|m| m.kind.supports_bench(tier));
     let Some(bench) = bench else {
-        if workbench_missing() {
+        if !has_bench(Workbench) {
             return rebuild_workbench(f, entry);
         }
         entry.action = "Build a research bench. Press B then 5 and place it with E.".into();
@@ -88,9 +88,6 @@ fn research(f: &Factory, study: Study, bench: Option<&Machine>) -> Entry {
             running.seconds()
         );
     } else if let Some(missing) = entry.costs.iter().find(|c| c.have < c.need) {
-        if workbench_missing() {
-            return rebuild_workbench(f, entry);
-        }
         let (recipe, hint, machine) = if missing.item == Item::GreenSample {
             (
                 Recipe::GreenSample,
@@ -104,8 +101,20 @@ fn research(f: &Factory, study: Study, bench: Option<&Machine>) -> Entry {
                 Crusher,
             )
         };
+        let tier = recipe.bench().expect("samples have a bench recipe");
+        if !has_bench(tier) {
+            if tier == Workbench || (!has_bench(Workbench) && f.inventory.get(Item::Plank) < 4) {
+                return rebuild_workbench(f, entry);
+            }
+            return engineering_bench(f, entry);
+        }
         let batches = (missing.need - missing.have).div_ceil(recipe.output().1);
-        entry.action = format!("At the workbench choose {}    × {batches}.", recipe.name());
+        entry.action = format!(
+            "At the {} choose {}    × {batches}.",
+            tier.name().to_lowercase(),
+            recipe.name()
+        );
+        entry.targets[1] = Station(tier);
         entry.detail = hint.into();
         entry.targets.swap(0, 1);
         entry.targets.push(Station(machine));
@@ -117,6 +126,14 @@ fn research(f: &Factory, study: Study, bench: Option<&Machine>) -> Entry {
             study.name()
         );
     }
+    entry
+}
+
+fn engineering_bench(f: &Factory, mut entry: Entry) -> Entry {
+    entry.action = "B · Build an engineering bench for electrical parts.".into();
+    entry.detail = "Saw planks, draw copper wire at a steam wiremill and smelt iron.".into();
+    entry.costs = supplies(f, EngineeringBench.cost(), None);
+    entry.targets = vec![Station(Wiremill), Station(Workbench), Station(Hearth)];
     entry
 }
 
@@ -199,19 +216,29 @@ fn plate(f: &Factory) -> Entry {
     } else if press.is_none() && p.wire == 0 {
         entry.action = "Draw copper and tin wire in a steam wiremill.".into();
         entry.detail =
-            "Pipe steam from the boiler. Turn wire and resin into cable at the bench.".into();
-        entry.targets = vec![Station(Wiremill), Station(Boiler), Station(Workbench)];
+            "Pipe steam to the mill. Make cable from wire and resin at a mechanical bench.".into();
+        entry.targets = vec![Station(Wiremill), Station(Boiler), Station(MechanicalBench)];
         if find(Wiremill).is_none() {
             entry.action = "Build a steam wiremill with B then 7. Feed it copper or tin.".into();
             entry.costs = supplies(f, Wiremill.cost(), None);
             entry.targets[0] = Station(Hearth);
         }
     } else {
+        if find(EngineeringBench).is_none()
+            && !f.inventory.has(Turbine.cost(), 1)
+            && turbine.is_none()
+        {
+            return engineering_bench(f, entry);
+        }
         let kind = if turbine.is_none() { Turbine } else { Bender };
         entry.action = format!("Press B and choose the {} from Machines.", kind.name());
         entry.detail =
             "Use the hammer for plates and rods. The build preview shows the full bill.".into();
-        entry.targets = vec![Station(Workbench), Station(ForgeHammer), Station(Wiremill)];
+        entry.targets = vec![
+            Station(EngineeringBench),
+            Station(ForgeHammer),
+            Station(Wiremill),
+        ];
         entry.costs = supplies(f, kind.cost(), None);
         entry.costs.retain(|c| c.have < c.need);
         entry.costs.truncate(4);
@@ -241,6 +268,29 @@ mod tests {
             assert!(step.costs.len() <= 4);
         }
         entries
+    }
+
+    #[test]
+    fn electrical_samples_direct_the_player_to_a_capable_bench() {
+        let mut f = Factory::default();
+        f.progress.copper_trial = true;
+        f.progress.electric_plates = 1;
+        f.progress.studies.extend(&Study::ALL[..4]);
+        let table = install(&mut f, Workbench);
+        install(&mut f, ResearchBench);
+        f.inventory.add(Item::RedSample, 4);
+        let missing = &book(&f)[5];
+        assert!(missing.action.contains("Build an engineering bench"));
+        assert_eq!(missing.costs[0].item, Item::Plank);
+        install(&mut f, EngineeringBench);
+        f.dismantle(table).unwrap();
+        let route = &book(&f)[5];
+        assert_eq!(route.targets[0], Station(EngineeringBench));
+        assert!(
+            route
+                .action
+                .contains("engineering bench choose Electrical samples")
+        );
     }
 
     #[test]
@@ -307,6 +357,8 @@ mod tests {
         f.progress.steel = 1;
         assert!(book(&f)[4].action.contains("wiremill"));
         f.progress.wire = 2;
+        assert!(book(&f)[4].action.contains("engineering bench"));
+        install(&mut f, EngineeringBench);
         assert!(book(&f)[4].action.contains("turbine"));
         let press = install(&mut f, Bender);
         assert_eq!(

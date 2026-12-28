@@ -55,13 +55,12 @@ fn slot_assignment_persists_worn_tools_and_never_steals_a_locked_slot() {
     l.toggle_lock(BAR + 1);
     assert!(f.build_input(&keys(&[KeyB]), true));
     click(&mut f, Action::Slot(1));
-    assert!(f.build_menu.binding.is_none());
+    assert!(f.build_menu.drag.is_none());
     assert!(f.build_menu.notice.contains("unlock"));
     f.build_input(&keys(&[ShiftRight, Digit2]), true);
     assert!(f.build_menu.notice.contains("Unlock"));
     assert_eq!(f.pack.layout.blueprint(1), None);
-    click(&mut f, Action::Slot(0));
-    click(&mut f, Action::Card(1));
+    click(&mut f, Action::Bind(0, Blueprint::Station(Hearth)));
     let mut l: Layout =
         serde_json::from_slice(&serde_json::to_vec(&f.pack.layout).unwrap()).unwrap();
     l.reconcile(&f.works.factory.inventory);
@@ -86,13 +85,12 @@ fn browsing_never_assigns_and_repeated_bindings_keep_the_shortcut() {
     assert!(f.build_input(&keys(&[KeyB]), true));
     click(&mut f, Action::Slot(0));
     assert!(f.build_input(&keys(&[BracketRight]), true));
-    assert_eq!(f.build_menu.binding, Some(0));
+    assert_eq!(f.build_menu.drag, None);
     assert_eq!(f.pack.layout.blueprint(0), None);
     let hearth = Some(Blueprint::Station(Hearth));
-    assert!(f.build_input(&keys(&[Enter]), true));
+    assert!(f.build_input(&keys(&[ShiftLeft, Digit1]), true));
     assert_eq!(f.pack.layout.blueprint(0), hearth);
-    click(&mut f, Action::Slot(0));
-    click(&mut f, Action::Card(1));
+    click(&mut f, Action::Bind(0, Blueprint::Station(Hearth)));
     assert_eq!(f.pack.layout.blueprint(0), hearth);
     assert!(f.build_input(&keys(&[ShiftLeft, Digit1]), true));
     assert_eq!(f.pack.layout.blueprint(0), hearth);
@@ -111,6 +109,7 @@ fn arrow_and_shift_binding_work_for_both_categories_and_the_wheel_leaves_placeme
     for sequence in [
         &[KeyB][..],
         &[ArrowDown],
+        &[ArrowRight],
         &[ArrowRight],
         &[ShiftLeft, Digit0],
         &[Tab],

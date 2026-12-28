@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { constants, copyFileSync, mkdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { controls } from './field-kit.mjs';
-import { face, machine } from './progress/kit.mjs';
+import { controls, packSlot } from './field-kit.mjs';
+import { face, machine, takeOutput } from './progress/kit.mjs';
 import { withGame } from './session.mjs';
 
 assert.ok(process.env.SOLFALL_CRUSHER_SAVE, 'Set SOLFALL_CRUSHER_SAVE to the steam.mjs checkpoint');
@@ -32,22 +32,22 @@ await withGame(async game => {
   const hearth = shop.stations.find(s => s.kind === 'Hearth').id;
   assert.equal(machine(ready, shop.target).output['Crushed copper'], 2);
   await press('U');
-  assert.equal((await press('Z')).field.items['Crushed copper'], 2);
+  assert.equal((await takeOutput(game, shop.target)).field.items['Crushed copper'], 2);
 
   const pack = (await press('Tab')).field.pack;
   const [n] = pack.slots.find(([, name]) => name === 'Crushed copper');
-  await perform({ op: 'step', frames: 3, pointer: slot(n) });
+  await perform({ op: 'step', frames: 3, pointer: packSlot(n) });
   const one = await press('Q');
   assert.equal(one.field.drops.length, 1);
   assert.equal(one.field.items['Crushed copper'], 1);
   const [ore] = pack.slots.find(([, name]) => name === 'Copper ore');
-  await perform({ op: 'step', frames: 3, pointer: slot(ore) });
+  await perform({ op: 'step', frames: 3, pointer: packSlot(ore) });
   assert.equal((await press('Q')).field.drops.length, 2);
   await press('Escape');
   await face(game, hearth);
   await press('C');
   await step(300);
-  const first = await press('Z');
+  const first = await takeOutput(game, hearth);
   assert.equal(first.field.items.Copper, 1);
   assert.match(first.field.message, /1\/2/);
   await capture();
@@ -84,7 +84,7 @@ await withGame(async game => {
   await press('Escape');
   await press('P');
   await step(250);
-  const finished = await press('Z');
+  const finished = await takeOutput(game, hearth);
   assert.equal(finished.field.items.Copper, 2);
   assert.match(finished.field.message, /Copper doubled.*1 ore.*2 ingots.*Research unlocked/s);
   await capture();
@@ -95,7 +95,3 @@ await withGame(async game => {
   assert.doesNotMatch((await step(5)).field.message, /Research unlocked/);
   console.log('Split copper, dropped piece, save, manual recovery, paused smelt and unlock passed.');
 }, { layout: 1 });
-
-function slot(n) {
-  return [0.085 + (n % 10) * 0.0675, 0.235 + Math.floor(n / 10) * 0.11];
-}

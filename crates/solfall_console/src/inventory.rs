@@ -37,8 +37,12 @@ pub enum Command {
     },
     AutoFeed(Port),
     DepositMatching(Port),
-    CollectAll(Port),
-    Withdraw {
+    TakeOutput {
+        port: Port,
+        item: Item,
+        count: u32,
+    },
+    TakeInput {
         port: Port,
         item: Item,
     },
@@ -85,7 +89,7 @@ impl Sweep {
 fn room(s: &Station, item: Item) -> Result<u32, String> {
     // Match the field's Store action. Crates cannot preserve tool wear or
     // carry the link between a pail and its water.
-    if s.kind == StationKind::Crate {
+    if s.kind.storage() {
         match item {
             tool if tool.durability() > 0 => return Err("Keep hand tools in your pack".into()),
             Item::Pail => return Err("Keep the water pail in your pack".into()),
@@ -187,10 +191,10 @@ pub fn apply_available(
 ) -> Result<(), String> {
     let port = match command {
         Command::Insert { port, .. }
-        | Command::Withdraw { port, .. }
+        | Command::TakeInput { port, .. }
         | Command::DepositMatching(port)
         | Command::AutoFeed(port)
-        | Command::CollectAll(port)
+        | Command::TakeOutput { port, .. }
         | Command::ReturnInputs { port, .. } => port,
     };
     let s = station_at(factory, port.id)?;
@@ -216,7 +220,7 @@ pub fn apply_available(
             factory.insert(port.id, item, n)
         }
         Command::DepositMatching(_) => {
-            if s.kind != StationKind::Crate {
+            if !s.kind.storage() {
                 return Err("Choose a storage crate".into());
             }
             let stock: Vec<_> = s
@@ -246,8 +250,13 @@ pub fn apply_available(
             can_feed(factory, s, Some(&unlocked))?;
             factory.auto_feed_available(port.id, unlocked)
         }
-        Command::CollectAll(_) => factory.collect(port.id),
-        Command::Withdraw { item, .. } => factory.withdraw_one(port.id, item),
+        Command::TakeOutput { item, count, .. } => {
+            if count > 64 {
+                return Err("Pick up one stack at a time".into());
+            }
+            factory.take_output(port.id, item, count)
+        }
+        Command::TakeInput { item, .. } => factory.take_input(port.id, item),
         Command::ReturnInputs { steps_running, .. } => {
             // A live machine can advance between drawing a button and
             // clicking it. Give the player the remedy before checking age.
@@ -267,7 +276,7 @@ pub fn panel(factory: &Factory, target: Option<Id>) -> Result<Panel, String> {
     let mut panel = Panel::new("Inventory", station.map_or("Pack", |s| s.kind.name()));
     if let Some(s) = station {
         let port = Port::from(s);
-        if s.kind == StationKind::Crate && !s.output.is_empty() {
+        if s.kind.storage() && !s.output.is_empty() {
             panel.rows.push(
                 Row::new("Quick deposit", "Only items already stored").button(Button::new(
                     "Matching",
@@ -296,7 +305,7 @@ pub fn panel(factory: &Factory, target: Option<Id>) -> Result<Panel, String> {
             if s.kind != StationKind::ResearchBench {
                 row = row.button(Button::new(
                     "Take one",
-                    Command::Withdraw { port, item },
+                    Command::TakeInput { port, item },
                     Ok(()),
                 ));
             }
@@ -319,40 +328,26 @@ pub fn panel(factory: &Factory, target: Option<Id>) -> Result<Panel, String> {
                     can_return(s),
                 )));
         }
-        let label = if s.kind == StationKind::Crate {
-            "Stored"
-        } else {
-            "Output"
-        };
+        let label = if s.kind.storage() { "Stored" } else { "Output" };
         for (item, n) in s.output.iter() {
             panel.rows.push(
                 Row::new(item.name(), format!("{label}  {n}"))
                     .item(item)
                     .button(Button::new(
                         "Take one",
-                        Command::Withdraw { port, item },
+                        Command::TakeOutput {
+                            port,
+                            item,
+                            count: 1,
+                        },
                         Ok(()),
                     ))
-                    .hint("Manual pickup can void delivery credit."),
+                    .hint(match item {
+                        Item::Coil => "Coil pickup can void delivery credit",
+                        Item::RawCopper | Item::RawIron => "Ore pickup can void delivery credit",
+                        _ => "Take one from this stack",
+                    }),
             );
-        }
-        if !s.output.is_empty() {
-            // Proofs are private to the simulation. A mixed crate may also
-            // contain ordinary, unmarked ore and coils.
-            let detail = match (
-                s.output.get(Item::Coil) > 0,
-                s.output.get(Item::RawCopper) > 0 || s.output.get(Item::RawIron) > 0,
-            ) {
-                (true, true) => "Ore and coil pickup can void delivery credit",
-                (true, false) => "Coil pickup can void delivery credit",
-                (false, true) => "Ore pickup can void delivery credit",
-                (false, false) => "Manual collection",
-            };
-            panel.rows.push(Row::new(label, detail).button(Button::new(
-                "Collect all",
-                Command::CollectAll(port),
-                Ok(()),
-            )));
         }
     }
     if factory.inventory.is_empty() {
@@ -427,7 +422,15 @@ mod tests {
         sweep.clear();
         apply(&mut f, sweep.visit(transfer).unwrap()).unwrap();
         assert_eq!(f.stations[&port.id].input.get(RawCopper), BUFFER);
-        assert!(sweep.visit(Command::CollectAll(port)).is_none());
+        assert!(
+            sweep
+                .visit(Command::TakeOutput {
+                    port,
+                    item: Copper,
+                    count: 1
+                })
+                .is_none()
+        );
     }
 
     #[test]
@@ -552,7 +555,15 @@ mod tests {
         assert_eq!(f.inventory.get(Stone), 5);
         assert_eq!(f.inventory.get(Wood), 12);
         assert_eq!(f.stations[&port.id].output.get(Wood), 8);
-        apply(&mut f, Command::Withdraw { port, item: Wood }).unwrap();
+        apply(
+            &mut f,
+            Command::TakeOutput {
+                port,
+                item: Wood,
+                count: 1,
+            },
+        )
+        .unwrap();
         assert_eq!(f.inventory.get(Wood), 13);
         assert_eq!(f.stations[&port.id].output.get(Wood), 7);
         f.validate().unwrap();
@@ -570,8 +581,36 @@ mod tests {
         }
         assert_eq!(f.inventory.get(Clay), 1);
         assert_eq!(f.stations[&port.id].output.get(Stone), 3);
-        apply(&mut f, Command::CollectAll(port)).unwrap();
-        assert!(apply(&mut f, Command::CollectAll(port)).is_err());
+        let stone = Command::TakeOutput {
+            port,
+            item: Stone,
+            count: 3,
+        };
+        apply(&mut f, stone).unwrap();
+        assert!(apply(&mut f, stone).is_err());
+        assert_eq!(f.stations[&port.id].output.get(Clay), CRATE_CAPACITY);
+        assert!(
+            apply(
+                &mut f,
+                Command::TakeOutput {
+                    port,
+                    item: Clay,
+                    count: 65
+                }
+            )
+            .is_err()
+        );
+        for _ in 0..CRATE_CAPACITY / 64 {
+            apply(
+                &mut f,
+                Command::TakeOutput {
+                    port,
+                    item: Clay,
+                    count: 64,
+                },
+            )
+            .unwrap();
+        }
         assert_eq!(f.inventory, before);
     }
 
@@ -586,7 +625,9 @@ mod tests {
         assert!(apply(&mut f, insert(port, RawTin, Quantity::Max)).is_err());
         assert!(apply(&mut f, Command::AutoFeed(port)).is_err());
         assert_eq!(f, before);
-        f.inventory.add(Bronze, 6);
+        for &(i, n) in Boiler.upgrade_cost() {
+            f.inventory.add(i, n);
+        }
         f.upgrade(port.id, Boiler).unwrap();
         assert!(apply(&mut f, insert(port, Coal, Quantity::One)).is_err());
         let boiler = (&f.stations[&port.id]).into();
@@ -596,7 +637,17 @@ mod tests {
         assert_eq!(f.stations[&port.id].water_litres(), 4.);
         f.dismantle(port.id).unwrap();
         assert!(panel(&f, Some(port.id)).is_err());
-        assert!(apply(&mut f, Command::CollectAll(boiler)).is_err());
+        assert!(
+            apply(
+                &mut f,
+                Command::TakeOutput {
+                    port: boiler,
+                    item: Copper,
+                    count: 1
+                }
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -650,6 +701,43 @@ mod tests {
     }
 
     #[test]
+    fn input_row_takes_spare_charcoal_even_when_the_product_is_also_charcoal() {
+        let mut f = Factory::default();
+        let mut port = place(&mut f, Hearth);
+        f.select(port.id, Recipe::Charcoal).unwrap();
+        port.recipe = Some(Recipe::Charcoal);
+        for (item, count) in [(Wood, 1), (Charcoal, 2)] {
+            f.inventory.add(item, count);
+            f.insert(port.id, item, count).unwrap();
+        }
+        for _ in 0..Recipe::Charcoal.seconds() * HZ {
+            f.tick();
+        }
+        let row = panel(&f, Some(port.id))
+            .unwrap()
+            .rows
+            .into_iter()
+            .find(|r| r.detail.starts_with("Input") && r.item == Some(Charcoal))
+            .unwrap();
+        let crate::Action::Inventory(command) = row.buttons[0].action else {
+            panic!()
+        };
+        assert_eq!(
+            command,
+            Command::TakeInput {
+                port,
+                item: Charcoal
+            }
+        );
+        apply(&mut f, command).unwrap();
+        assert_eq!(f.stations[&port.id].input.get(Charcoal), 0);
+        assert_eq!(f.stations[&port.id].output.get(Charcoal), 1);
+        assert!(!f.progress.collected_output);
+        assert!(apply(&mut f, command).is_err());
+        assert_eq!(f.inventory.get(Charcoal), 1);
+    }
+
+    #[test]
     fn collecting_a_finished_batch_leaves_the_next_batch_intact() {
         for paused in [false, true] {
             let mut f = Factory::default();
@@ -663,7 +751,15 @@ mod tests {
             f.set_paused(port.id, paused).unwrap();
             let fraction = f.stations[&port.id].fraction();
             assert!(fraction > 0.);
-            apply(&mut f, Command::CollectAll(port)).unwrap();
+            apply(
+                &mut f,
+                Command::TakeOutput {
+                    port,
+                    item: Copper,
+                    count: 1,
+                },
+            )
+            .unwrap();
             let s = &f.stations[&port.id];
             assert_eq!(s.paused, paused);
             assert_eq!(s.fraction(), fraction);
@@ -677,18 +773,16 @@ mod tests {
         let mut f = Factory::default();
         let port = place(&mut f, Crate);
         for (item, detail) in [
-            (Stone, "Manual collection"),
+            (Stone, "Take one from this stack"),
             (Coil, "Coil pickup can void delivery credit"),
-            (RawIron, "Ore and coil pickup can void delivery credit"),
+            (RawIron, "Ore pickup can void delivery credit"),
         ] {
             f.inventory.add(item, 1);
             apply(&mut f, insert(port, item, Quantity::One)).unwrap();
             let view = panel(&f, Some(port.id)).unwrap();
-            assert!(
-                view.rows
-                    .iter()
-                    .any(|r| r.detail == detail && !r.buttons.is_empty())
-            );
+            assert!(view.rows.iter().any(|r| r.item == Some(item)
+                && r.hint.as_deref() == Some(detail)
+                && !r.buttons.is_empty()));
         }
     }
 

@@ -41,7 +41,7 @@ pub fn apply(factory: &mut Factory, command: Command) -> Result<(), String> {
         }
         Command::Pause { id, kind, paused } => {
             // A retrofit reuses the hearth ID. A stale button must not stop the new boiler.
-            if station_at(factory, id)?.kind != kind || kind == StationKind::Workbench {
+            if station_at(factory, id)?.kind != kind || kind.is_bench() {
                 return Err("Station controls changed".into());
             }
             factory.set_paused(id, paused)
@@ -89,11 +89,7 @@ pub fn crafting(factory: &Factory, batches: u32) -> Result<Panel, String> {
         }
         let total = |n: u32| n.checked_mul(batches).ok_or("Batch too large");
         let (out, n) = recipe.output();
-        let method = if recipe.by_hand() {
-            "By hand"
-        } else {
-            "Workbench"
-        };
+        let method = recipe.bench().map_or("By hand", StationKind::name);
         let mut row = Row::new(
             recipe.name(),
             format!("{method} · {} × {}", total(n)?, out.name()),
@@ -134,7 +130,7 @@ pub fn panel(factory: &Factory, id: Id) -> Result<Panel, String> {
         factory.status(id)
     };
     let mut panel = Panel::new(format!("{} #{id}", s.kind.name()), subtitle);
-    if s.kind == StationKind::Workbench {
+    if s.kind.is_bench() {
         panel.rows = crafting(factory, 1)?.rows;
         return Ok(panel);
     }
@@ -328,7 +324,9 @@ mod tests {
     fn stale_buttons_cannot_cancel_a_batch_or_pause_a_retrofitted_station() {
         let mut f = Factory::default();
         let id = install(&mut f, StationKind::Hearth);
-        f.inventory.add(Item::Bronze, 6);
+        for &(item, n) in StationKind::Boiler.upgrade_cost() {
+            f.inventory.add(item, n);
+        }
         let p = panel(&f, id).unwrap();
         let pause = command(&p.rows[0]);
         let convert = command(find(&p, StationKind::Boiler.name()));
@@ -368,7 +366,8 @@ mod tests {
         let next = panel(&f, id).unwrap();
         apply(&mut f, command(find(&next, StationKind::Boiler.name()))).unwrap();
         assert_eq!(f.inventory.get(Item::Copper), 1);
-        assert_eq!(f.inventory.get(Item::Bronze), 0);
+        assert_eq!(f.inventory.get(Item::Valve), 0);
+        assert_eq!(f.inventory.get(Item::Casing), 0);
         assert!(apply(&mut f, pause).is_err());
         assert!(!f.stations[&id].paused);
         let boiler = panel(&f, id).unwrap();

@@ -23,6 +23,10 @@ export async function stock(game) {
   const hearth = station('Hearth');
   const furnace = station('Firebrick furnace');
 
+  // These bricks let us reuse the LV hull in a real electric furnace at
+  // both ore seams. A hand-fed hearth can no longer accept a belt.
+  await feed(game, hearth, 'Fire clay');
+  await collect(game, hearth, 'Firebrick', 8);
   await feed(game, hearth, 'Smelt iron');
   await collect(game, hearth, 'Iron', 8);
   await feed(game, hearth, 'Char wood');
@@ -30,7 +34,7 @@ export async function stock(game) {
   const loaded = await feed(game, furnace, 'Forge steel');
   assert.deepEqual(machine(loaded, furnace).input, { Charcoal: 8, Iron: 10 });
 
-  // Leave all twelve ingots for the wiremill's live belt to the assembler.
+  // Draw these twelve ingots by steam, then transfer the wire by hand.
   await feed(game, hearth, 'Smelt copper ore');
   await collect(game, hearth, 'Copper', 11);
   const active = await face(game, furnace);
@@ -40,6 +44,7 @@ export async function stock(game) {
   const ready = (await press('R')).field.items;
   assert.equal(ready.Iron, items.Iron);
   assert.equal(ready.Steel, 8);
+  assert.equal(ready.Firebrick, 8);
   assert.equal(ready['Steel plate'], items['Steel plate']);
   assert.equal(ready.Copper, 12);
   assert.equal(ready['Copper wire'], 1);

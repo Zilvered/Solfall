@@ -7,9 +7,9 @@ const FIELD_NOTE: &str =
     "I need six matching coils. If I walk out of the workshop, will another one arrive?";
 
 /// Second opt-in hint. The panel's coil row carries the first clue.
-pub const DIAGRAM: &str = "Copper drill → crusher → hearth → wiremill\n\
-    Iron drill → hearth → firebrick furnace → bender\n\
-    Both lines → LV assembler → research bench";
+pub const DIAGRAM: &str = "Copper drill → LV furnace → wire assembler\n\
+    Iron drill → LV iron and steel furnaces → bender\n\
+    Belt wire and plates → coil assembler → research bench";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { controls, stockWorkshop } from './field-kit.mjs';
+import { steamParts, takeOutput } from './progress/kit.mjs';
 import { withGame } from './session.mjs';
 
 const layout = 1;
@@ -58,7 +59,7 @@ await withGame(async game => {
   async function collectAndUnload(id, item, count, seconds, interval) {
     await face(id);
     await waitForOutput(id, item, count, seconds, interval);
-    const s = await press('Z');
+    const s = await takeOutput(game, id);
     assert.equal(s.field.items[item], count, JSON.stringify(s.field));
     await press('U');
   }
@@ -100,13 +101,14 @@ await withGame(async game => {
   for (let i = 0; i < 3; i++) await press('Next');
   await press('C');
   await waitForOutput(hearth, 'Bronze', 16, 80);
-  assert.equal((await press('Z')).field.items.Bronze, 16);
+  assert.equal((await takeOutput(game, hearth)).field.items.Bronze, 16);
   // Leave the hearth ready for the crusher's output when the player loads slot 1.
   assert.equal(machine(await press('Next'), hearth).job, 'Smelt crushed copper');
   await face(bench);
   await press('Next');
   assert.equal((await press('C')).field.items['Bronze pipe'], 4);
 
+  await steamParts(game, bench);
   await face(kiln);
   await press('B');
   await press('3');
@@ -128,12 +130,12 @@ await withGame(async game => {
   await save(1);
   await capture();
 
-  assert.equal((await press('Z')).field.items['Crushed copper'], 2);
+  assert.equal((await takeOutput(game, crusher)).field.items['Crushed copper'], 2);
   assert.equal((await press('U')).field.items['Copper ore'], ore - 1);
   await face(hearth);
   await press('C');
   await waitForOutput(hearth, 'Copper', 2, 10);
-  report.end = await press('Z');
+  report.end = await takeOutput(game, hearth);
   assert.equal(report.end.field.items.Copper, 2);
   assert.equal(report.end.field.items['Copper ore'], ore - 1);
   await capture();

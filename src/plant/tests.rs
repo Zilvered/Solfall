@@ -140,10 +140,90 @@ fn running_mechanisms_advance_by_paid_ticks_only() {
 }
 
 #[test]
+fn picking_a_station_marks_only_industrial_ports_without_a_phantom_deck() {
+    let mut f = factory();
+    let manual = f.place(StationKind::Crate, Tile::default()).unwrap();
+    let industrial = f
+        .place(StationKind::IndustrialCrate, Tile::new(3, 0, 0))
+        .unwrap();
+    let mut plant = Plant::default();
+    plant.sync(&f);
+    plant.preview_port(manual, Vec3::X, false, false);
+    assert!(plant.port_marker.is_none());
+    plant.preview_port(industrial, Vec3::X, false, true);
+    let (_, outlet, tip, _) = plant.port_marker.unwrap();
+    assert!(tip.x < outlet.x);
+    plant.preview_port(industrial, Vec3::X, true, true);
+    assert_eq!(plant.port_marker, Some((LinkKind::Belt, tip, outlet, true)));
+    assert!(plant.proposed.is_none());
+    plant.preview_link(None);
+    assert!(plant.port_marker.is_none());
+}
+
+#[test]
+fn reversing_a_bent_incline_preserves_the_corridor_and_hits_both_ports() {
+    let source = Preview {
+        kind: StationKind::IndustrialCrate,
+        base: Vec3::ZERO,
+        turns: 1,
+        valid: true,
+    };
+    let target = Preview {
+        kind: StationKind::ElectricFurnace,
+        base: Vec3::new(8., 1., -6.),
+        turns: 2,
+        valid: true,
+    };
+    let (a, b) = belt_endpoints(source, target);
+    assert_eq!(belt_endpoints(target, source), (b, a));
+    assert_eq!(a.x, hitbox(source.kind, source.base, source.turns).max.x);
+    assert_eq!(b.z, hitbox(target.kind, target.base, target.turns).max.z);
+    for arch in [false, true] {
+        let forward = belt::Deck::new(a, b, arch);
+        let reverse = belt::Deck::new(b, a, arch);
+        assert_eq!(forward.points().len(), reverse.points().len());
+        assert!(forward.points().len() >= 7);
+        assert_eq!(forward.points().first(), Some(&a));
+        assert_eq!(forward.points().last(), Some(&b));
+        for (x, y) in forward.points().iter().zip(reverse.points().iter().rev()) {
+            assert!(x.distance(*y) < 0.0001);
+        }
+        assert_eq!(forward.points().iter().any(|p| p.y > b.y + 1.), arch);
+    }
+}
+
+#[test]
+fn a_parcel_stopped_on_an_unfinished_post_stays_visible() {
+    let mut f = factory();
+    let a = f
+        .place(StationKind::IndustrialCrate, Tile::default())
+        .unwrap();
+    let post = f.place(StationKind::BeltPost, Tile::new(3, 0, 0)).unwrap();
+    f.connect(a, post, LinkKind::Belt).unwrap();
+    f.insert(a, Item::RawCopper, 1).unwrap();
+    for _ in 0..5 * solfall_sim::HZ {
+        f.tick();
+    }
+    let mut plant = Plant::default();
+    plant.sync(&f);
+    let cargo: Vec<_> = plant.cargo_poses().collect();
+    assert_eq!(cargo.len(), 1);
+    assert_eq!(cargo[0].0, Item::RawCopper);
+    assert!(cargo[0].1.translation.distance(Vec3::new(6., 0.749, 0.)) < 0.001);
+    f.dismantle(post).unwrap();
+    plant.sync(&f);
+    assert!(plant.cargo_poses().next().is_none());
+}
+
+#[test]
 fn routed_cargo_follows_a_bend_and_stops_at_a_blocked_receiver() {
     let mut f = factory();
-    let a = f.place(StationKind::Crate, Tile::default()).unwrap();
-    let b = f.place(StationKind::Crate, Tile::new(8, 0, 0)).unwrap();
+    let a = f
+        .place(StationKind::IndustrialCrate, Tile::default())
+        .unwrap();
+    let b = f
+        .place(StationKind::IndustrialCrate, Tile::new(8, 0, 0))
+        .unwrap();
     f.connect(a, b, LinkKind::Belt).unwrap();
     f.stations
         .get_mut(&a)
@@ -193,6 +273,30 @@ fn routed_cargo_follows_a_bend_and_stops_at_a_blocked_receiver() {
 }
 
 #[test]
+fn fixed_utility_fittings_match_each_stations_actual_connections() {
+    for &station in StationKind::ALL {
+        for &kind in LinkKind::ALL {
+            let mut normals = vec![];
+            for socket in utility::mounts(station).filter(|p| p.kind == kind) {
+                assert_eq!(socket.outlet, station.can_send(kind));
+                assert_eq!(!socket.outlet, station.can_receive(kind));
+                assert!(!normals.contains(&socket.normal));
+                normals.push(socket.normal);
+                assert_eq!(socket.face.y, links::port_height(kind));
+                assert_eq!(socket.face.with_y(0.), size(station) * socket.normal * 0.5);
+            }
+            let usable =
+                kind != LinkKind::Belt && (station.can_send(kind) || station.can_receive(kind));
+            assert_eq!(
+                normals.len(),
+                if usable { 4 } else { 0 },
+                "{station:?} {kind:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn service_fittings_stay_outside_rotated_casings_on_hills_and_tight_bays() {
     use StationKind::*;
     for (source, target, kind) in [
@@ -201,7 +305,14 @@ fn service_fittings_stay_outside_rotated_casings_on_hills_and_tight_bays() {
         (Turbine, Assembler, LinkKind::Power),
     ] {
         for turns in 0..4 {
-            for delta in [Vec3::X * 2., Vec3::new(2., 1., 2.), Vec3::new(-4., -1., 2.)] {
+            for delta in [
+                Vec3::X * 2.,
+                Vec3::new(2., 1., 2.),
+                Vec3::new(-4., -1., 2.),
+                Vec3::new(-2., 1., -2.),
+                Vec3::new(2., -1., -4.),
+                Vec3::new(0., 1., -2.),
+            ] {
                 let a = Preview {
                     kind: source,
                     base: Vec3::ZERO,
@@ -214,25 +325,28 @@ fn service_fittings_stay_outside_rotated_casings_on_hills_and_tight_bays() {
                     turns: (turns + 1) % 4,
                     valid: true,
                 };
-                let (start, end) = endpoints(a, b, kind);
-                let dir = delta.with_y(0.).normalize();
-                assert!((end - start).dot(dir) > 0.);
-                let line = links::build(kind, &[start, end]);
-                for (station, outward) in [(a, dir), (b, -dir)] {
-                    let bounds = hitbox(station.kind, station.base, station.turns);
-                    let extent = (bounds.max - station.base).dot(outward.abs());
+                let ports = utility::connection(a, b, kind).unwrap();
+                assert!(utility::connection(b, a, kind).is_none());
+                let path = belt::Deck::service(ports.a, ports.b, ports.leads());
+                let line = links::build(kind, path.points());
+                for (station, end) in [(a, ports.a), (b, ports.b)] {
+                    let socket = utility::mounts(station.kind)
+                        .find(|m| {
+                            m.kind == kind
+                                && (station.base + rotation(station.turns) * m.face).distance(end)
+                                    < 0.0001
+                        })
+                        .expect("link must end on the rotated fitting");
+                    let outward = (rotation(station.turns) * socket.normal).round();
+                    let mut seated = false;
                     for (triangle, _) in &line.frame.triangles {
                         for point in *triangle {
-                            // The mounting foot is fastened to the plinth.
-                            let local = point - station.base;
-                            if local.y > 0.18 {
-                                assert!(
-                                    local.dot(outward) >= extent - 0.0001,
-                                    "{kind:?} {turns} {delta} {point}"
-                                );
-                            }
+                            let gap = (point - end).dot(outward);
+                            assert!(gap >= -0.0001, "{kind:?} {turns} {delta} {point}");
+                            seated |= gap.abs() < 0.0001;
                         }
                     }
+                    assert!(seated);
                 }
             }
         }
@@ -240,7 +354,7 @@ fn service_fittings_stay_outside_rotated_casings_on_hills_and_tight_bays() {
 }
 
 #[test]
-fn utility_risers_meet_the_plinth_and_live_flow_moves_the_needle() {
+fn service_preview_and_installed_path_match_and_live_flow_moves_the_needle() {
     use StationKind::*;
     let mut f = factory();
     f.place(Workbench, Tile::new(-2, 0, 0)).unwrap();
@@ -251,15 +365,21 @@ fn utility_risers_meet_the_plinth_and_live_flow_moves_the_needle() {
     let mut plant = Plant::default();
     plant.sync(&f);
     let (steam, _) = plant.endpoints(boiler, turbine, LinkKind::Steam).unwrap();
-    assert!(steam.x > size(Boiler).x * 0.5 && steam.x < 1.);
-    let (a, b) = plant.endpoints(turbine, drill, LinkKind::Power).unwrap();
-    let line = links::build(LinkKind::Power, &[a, b]);
-    let base = plant.station(drill).unwrap().base;
-    let plinth = hitbox(Drill, base, 0);
-    assert!(line.frame.triangles.iter().any(|(p, _)| {
-        p.iter()
-            .any(|v| v.y <= 0.18 && v.cmpge(plinth.min).all() && v.cmple(plinth.max).all())
-    }));
+    assert_eq!(steam.x, size(Boiler).x * 0.5);
+    assert!(plant.endpoints(boiler, drill, LinkKind::Power).is_none());
+    assert!(plant.endpoints(drill, turbine, LinkKind::Power).is_none());
+    let cable = (turbine, drill, LinkKind::Power);
+    let ports = utility::connection(
+        plant.station(turbine).unwrap(),
+        plant.station(drill).unwrap(),
+        cable.2,
+    );
+    plant.preview_service(cable.2, ports, true);
+    let path = plant.path(cable).unwrap();
+    assert_eq!(path.points().len(), 4);
+    assert_eq!(plant.preview_path().unwrap().points(), path.points());
+    plant.preview_link(None);
+    assert!(plant.preview_path().is_none());
     for id in [intake, turbine] {
         assert_eq!(plant.stations[&id].activity.fraction, 0.);
         f.stations.get_mut(&id).unwrap().running = true;

@@ -2,7 +2,7 @@
 // No save editing, direct placement or simulation commands.
 import assert from 'node:assert/strict';
 import { controls, stockOpening } from './field-kit.mjs';
-import { collect, face, machine } from './progress/kit.mjs';
+import { collect, face, machine, steamParts } from './progress/kit.mjs';
 import { withGame } from './session.mjs';
 
 const layout = Number(process.argv[2] ?? 0);
@@ -52,10 +52,10 @@ await withGame(async game => {
     assert.ok(opened.console.open && opened.field.hud.packVisible);
   }
 
-  async function reserveBronze(locked) {
+  async function reserveCasing(locked) {
     const pack = (await press('Tab')).field.pack;
-    const slot = pack.slots.find(([, item]) => item === 'Bronze');
-    assert.ok(slot && slot[0] < 10, 'expected bronze in the first pack row');
+    const slot = pack.slots.find(([, item]) => item === 'Bronze casing');
+    assert.ok(slot && slot[0] < 10, 'expected a casing in the first pack row');
     await game.perform({ op: 'step', frames: 3, pointer: [0.085 + slot[0] * 0.066, 0.235] });
     const changed = (await press('L')).field.pack;
     assert.equal(changed.slots.find(([i]) => i === slot[0])[2], locked);
@@ -105,9 +105,10 @@ await withGame(async game => {
   const first = await click(output, 'right');
   assert.equal(first.field.items.Copper, 1);
   assert.equal(machine(first, a).output.Copper, 11);
-  assert.equal(first.field.objective, '11 Copper ready at the hearth');
+  assert.doesNotMatch(first.field.objective ?? '', /ready at|ready to collect/i);
   await capture();
-  assert.equal((await click(output)).field.items.Copper, 12);
+  await game.perform({ op: 'step', frames: 2, pointer: output, left: true, keys: ['Shift'] });
+  assert.equal((await step(2)).field.items.Copper, 12);
   await press('Escape');
 
   await look(bench);
@@ -127,17 +128,18 @@ await withGame(async game => {
   await collect(game, a, 'Bronze', 16);
 
   // A blocked retrofit must leave the original hearth visible and intact.
-  await reserveBronze(true);
+  await steamParts(game, bench);
+  await reserveCasing(true);
   await look(b);
   await press('B');
   const denied = await press('3');
-  assert.match(denied.field.workshop.instructions, /Unlock Bronze/);
+  assert.match(denied.field.workshop.instructions, /Unlock Bronze casing/);
   const refused = await press('E');
   assert.equal(machine(refused, b).kind, 'Hearth');
   assert.deepEqual(refused.field.items, denied.field.items);
   await capture();
   await press('Escape');
-  await reserveBronze(false);
+  await reserveCasing(false);
   await look(b);
   await press('B');
   const preview = await press('3');
@@ -167,7 +169,7 @@ await withGame(async game => {
   assert.equal(done.field.items.Copper, 2);
   assert.equal(done.field.items['Copper ore'], undefined);
   assert.equal(done.field.items.Coal, undefined);
-  assert.equal(done.field.items.Wood, start.field.items.Wood - 4);
+  assert.equal(done.field.items.Wood, start.field.items.Wood - 5);
   assert.equal(done.field.workshop.batch, null);
   assert.equal((await press('J')).guide.chapter, 'Industry');
   await capture();

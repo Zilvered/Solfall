@@ -1,7 +1,7 @@
 // The plate replay leaves the player facing the bender. run() loads a private copy.
 import assert from 'node:assert/strict';
 import { controls } from './field-kit.mjs';
-import { face, machine, run } from './progress/kit.mjs';
+import { face, machine, run, shiftOutput } from './progress/kit.mjs';
 
 assert.equal(process.argv.length, 3, 'Usage: node tools/mcp/mill-bender.mjs <electric.sav>');
 await run(async function millBender(game) {
@@ -90,7 +90,7 @@ await run(async function millBender(game) {
     assert.deepEqual(machine(done, id).output, { [output]: count });
     assert.equal(machine(done, id).produced, initial.produced + count);
     assert.deepEqual(done.field.items, spent);
-    const collected = await panel('Z');
+    const collected = await shiftOutput(game);
     assert.deepEqual(collected.field.items, { ...spent, [output]: (stock[output] ?? 0) + count });
     assert.deepEqual(machine(collected, id).output, {});
     const closed = await press('Escape');

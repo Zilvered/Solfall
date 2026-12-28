@@ -12,11 +12,17 @@ await withGame(async game => {
   const small = process.env.SOLFALL_MCP_SMALL === '1' && process.env.SOLFALL_MCP_720 !== '1';
   const [width, height] = small ? [800, 500] : [960, 540];
   const at = (x, y) => [0.5 + (x - 620) * 0.6 / width, 0.5 + (y - 374) * 0.6 / height];
-  const card = i => at(116 + 198 * (i % 4), 133 + 107 * Math.floor(i / 4));
+  const card = i => at(146 + 264 * (i % 3), 116 + 60.5 * Math.floor(i / 3));
   const slot = i => at(80 + i * 120, 616);
   async function tap(pointer, input = { left: true }) {
     await perform({ op: 'step', frames: 1, pointer, ...input });
     return step(3);
+  }
+  async function drag(from, to) {
+    for (const pointer of [from, at(381, 310), to]) {
+      await perform({ op: 'step', frames: 2, pointer, left: true });
+    }
+    return perform({ op: 'step', frames: 3, pointer: to });
   }
   async function checkpoint(key) {
     let s = await press(key);
@@ -39,8 +45,9 @@ await withGame(async game => {
   assert.equal(shop(open).building, null);
   await tap(card(0), {});
   await capture();
-  await tap(slot(8));
-  const bound = await tap(card(0));
+  const cancelled = await drag(card(0), at(817, 510));
+  assert.ok(shop(cancelled).buildMenu && bar(cancelled)[8] == null);
+  const bound = await drag(card(0), slot(8));
   assert.equal(bar(bound)[8].build, 'Workbench');
   assert.ok(shop(bound).buildMenu);
   const both = await tap(card(1), { keys: ['Shift', '0'] });
@@ -53,7 +60,7 @@ await withGame(async game => {
   const browsing = await press('Next');
   assert.ok(shop(browsing).buildMenu);
   assert.equal(bar(browsing)[8].build, 'Workbench');
-  assert.equal(bar(await tap(card(0)))[8].build, 'Workbench');
+  assert.equal(bar(await drag(card(0),slot(8)))[8].build, 'Workbench');
   assert.equal(bar(await tap(card(1), { keys: ['Shift', '0'] }))[9].build, 'Hearth');
   assert.equal(bar(await tap(card(1), { keys: ['Ctrl', '0'] }))[9], null);
   await tap(card(1), { keys: ['Shift', '0'] });
@@ -109,5 +116,19 @@ await withGame(async game => {
   assert.equal(bar(built)[8].build, 'Workbench');
   assert.equal(shop(await press('9')).building, 'Workbench');
   assert.equal(shop(await press('E')).stations.length, 1);
-  console.log('Build menu, click and keyboard bindings, persistence, wheel and paid placement passed.');
+  await press('Escape');
+  await press('B');
+  await tap(card(3), { right: true }); // Keep crusher costs while crossing other cards.
+  await tap(card(4), {});
+  await tap(card(5), {});
+  await tap(at(905, 186), {});
+  await capture();
+  const bill = await tap(at(905, 186));
+  assert.ok(!shop(bill).buildMenu && bill.pack && bill.field.pack.book);
+  assert.equal(bill.field.pack.recipe, 'Form bronze casing');
+  const job = await press('M');
+  assert.equal(job.field.crafting?.recipe, 'Form bronze casing');
+  assert.deepEqual(job.field.items, built.field.items);
+  await capture();
+  console.log('Build menu, component inspection, drag, cancellation and keyboard bindings, persistence, wheel and paid placement passed.');
 }, { layout: 0 });

@@ -1,4 +1,5 @@
-// Each stage runs in its own hidden valley. Pass a checkpoint from a completed run.
+// Each stage runs in its own hidden valley. Use checkpoints earned on this
+// build. The separate industrial-furnace replay starts from synthetic stock.
 import assert from 'node:assert/strict';
 import { run } from './progress/kit.mjs';
 import { opening } from './progress/opening.mjs';

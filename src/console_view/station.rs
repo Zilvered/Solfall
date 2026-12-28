@@ -9,7 +9,7 @@ pub(super) fn page(f: &Factory, id: Id) -> Result<Page, String> {
 
 pub(super) fn page_with_batches(f: &Factory, id: Id, batches: u32) -> Result<Page, String> {
     let s = f.stations.get(&id).ok_or("Station removed")?;
-    if s.kind == K::Workbench {
+    if s.kind.is_bench() {
         let mut panel = station::crafting(f, batches)?;
         panel.title = format!("{} #{id}", s.kind.name());
         panel.subtitle = f.status(id);
@@ -60,10 +60,6 @@ fn shortcuts(f: &Factory, id: Id, panel: &mut Panel) -> Result<(), String> {
                     "Open Inventory and Shift-drag across compatible stacks to transfer them."
                         .into(),
                 );
-            }
-            Some(Action::Inventory(CollectAll(_))) => {
-                row.buttons[0].label = "Collect".into();
-                panel.rows.insert(1, row);
             }
             Some(Action::Inventory(ReturnInputs { .. })) => {
                 row.buttons[0].label = "Return".into();
@@ -148,7 +144,7 @@ fn metrics(f: &Factory, s: &Station, panel: &mut Panel) -> [Stat; 3] {
             Stat::new("Green samples", s.input.get(Item::GreenSample).to_string()),
             runtime(),
         ],
-        K::Crate | K::Splitter | K::Merger => [
+        K::Crate | K::IndustrialCrate | K::Splitter | K::Merger | K::BeltPost => [
             Stat::new(
                 "Stored items",
                 s.output
@@ -231,13 +227,29 @@ mod tests {
             f.tick();
         }
         let done = page(&f, id).unwrap().panel;
-        let collect = done
+        assert!(
+            !done
+                .rows
+                .iter()
+                .flat_map(|r| &r.buttons)
+                .any(|b| b.label.contains("Collect"))
+        );
+        let inventory = inventory::panel(&f, Some(id)).unwrap();
+        let take = inventory
             .rows
             .iter()
             .flat_map(|r| &r.buttons)
-            .find(|b| b.label == "Collect")
+            .find(|b| {
+                matches!(
+                    b.action,
+                    Action::Inventory(inventory::Command::TakeOutput {
+                        item: Item::Tin,
+                        ..
+                    })
+                )
+            })
             .unwrap();
-        solfall_console::apply(&mut f, collect.action).unwrap();
+        solfall_console::apply(&mut f, take.action).unwrap();
         assert_eq!(f.inventory.get(Item::Tin), 1);
     }
 

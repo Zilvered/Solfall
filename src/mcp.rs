@@ -22,8 +22,10 @@ use std::{
 const METHOD: &str = "solfall/test";
 
 #[derive(Resource)]
-struct Driver {
+pub(super) struct Driver {
     token: String,
+    pub(super) background: bool,
+    text: Option<String>,
     last_contact: Instant,
     frame: u64,
     remaining: u16,
@@ -53,6 +55,9 @@ enum Action {
 struct Step {
     frames: u16,
     #[serde(default)]
+    background: bool,
+    text: Option<String>,
+    #[serde(default)]
     keys: Vec<String>,
     #[serde(default)]
     mouse: [f32; 2],
@@ -71,6 +76,8 @@ impl Driver {
     fn new(token: String) -> Self {
         Self {
             token,
+            background: false,
+            text: None,
             last_contact: Instant::now(),
             frame: 0,
             remaining: 0,
@@ -88,6 +95,15 @@ impl Driver {
 
     fn queue(&mut self, step: Step) -> BrpResult<()> {
         let delta = Vec2::from_array(step.mouse);
+        if step
+            .text
+            .as_ref()
+            .is_some_and(|v| v.len() > 64 || v.chars().any(char::is_control))
+        {
+            return Err(BrpError::internal(
+                "Expected at most 64 bytes of printable text",
+            ));
+        }
         if !(1..=600).contains(&step.frames) || step.keys.len() > 16 || !delta.is_finite() {
             return Err(BrpError::internal("Invalid step"));
         }
@@ -107,6 +123,8 @@ impl Driver {
             .iter()
             .map(|name| key(name))
             .collect::<BrpResult<_>>()?;
+        self.background = step.background;
+        self.text = step.text;
         self.mouse = delta;
         self.tap = None;
         self.pointer = pointer;
@@ -125,16 +143,19 @@ pub(super) fn install(app: &mut App) {
     let Some(port) = port.filter(|n| *n >= 1024 && token.len() >= 32) else {
         std::process::exit(2);
     };
-    // Test the minimum playable layout after Windows applies its startup DPI.
-    if std::env::var("SOLFALL_MCP_720").as_deref() == Ok("1") {
-        app.add_systems(Startup, |mut window: Single<&mut Window>| {
-            window.resolution.set(1280., 720.);
-        });
+    // Reapply every replay size after Windows applies its startup DPI.
+    // Otherwise even a hidden 960 x 540 window can begin at 1200 x 750,
+    // moving pointer targets relative to their recorded coordinates.
+    let size = if std::env::var("SOLFALL_MCP_720").as_deref() == Ok("1") {
+        (1280., 720.)
     } else if std::env::var("SOLFALL_MCP_SMALL").as_deref() == Ok("1") {
-        app.add_systems(Startup, |mut window: Single<&mut Window>| {
-            window.resolution.set(800., 500.);
-        });
-    }
+        (800., 500.)
+    } else {
+        (960., 540.)
+    };
+    app.add_systems(Startup, move |mut window: Single<&mut Window>| {
+        window.resolution.set(size.0, size.1);
+    });
     install_inputs(app);
     app.insert_resource(Driver::new(token))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
@@ -302,6 +323,7 @@ fn request(
                 return Err(BrpError::internal("Tap outside the hidden game"));
             }
             d.keys.clear();
+            d.background = false;
             d.mouse = Vec2::ZERO;
             d.pointer = None;
             d.left = false;
@@ -346,7 +368,7 @@ fn request(
         "frame": d.frame, "busy": busy, "shots": d.shots,
         "feet": p.motion.feet.to_array(), "grounded": p.motion.grounded,
         "yaw": p.yaw.to_degrees(), "pitch": p.pitch.to_degrees(), "speed": s.speed,
-        "paused": s.paused, "footsteps":s.footsteps, "tutorial":s.tutorial, "smooth": s.smooth, "debug": s.debug, "lane": s.lane_seconds
+        "paused": s.paused, "background":s.background, "pauseOnFocusLoss":s.pause_on_focus_loss, "footsteps":s.footsteps, "tutorial":s.tutorial, "smooth": s.smooth, "debug": s.debug, "lane": s.lane_seconds
     }))
 }
 
@@ -362,7 +384,28 @@ fn install_inputs(app: &mut App) {
 
 // Exercise Bevy's real UI hit tests. Touch events stay in the hidden ECS world
 // and never move the desktop cursor or invoke a widget's action directly.
-fn tap(d: Res<Driver>, window: Single<Entity, With<Window>>, mut events: EventWriter<TouchInput>) {
+fn tap(
+    mut d: ResMut<Driver>,
+    window: Single<Entity, With<Window>>,
+    mut events: EventWriter<TouchInput>,
+    mut typed: EventWriter<bevy::input::keyboard::KeyboardInput>,
+) {
+    if let Some(text) = d.text.take() {
+        use bevy::input::{
+            ButtonState,
+            keyboard::{Key, KeyboardInput, NativeKeyCode},
+        };
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            typed.write(KeyboardInput {
+                key_code: KeyCode::Unidentified(NativeKeyCode::Unidentified),
+                logical_key: Key::Character(text.as_str().into()),
+                text: state.is_pressed().then(|| text.as_str().into()),
+                state,
+                window: *window,
+                repeat: false,
+            });
+        }
+    }
     if let Some(position) = d.tap
         && d.remaining > 0
     {

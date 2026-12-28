@@ -84,6 +84,17 @@ impl Inventory {
         }
         self.take(item, n);
     }
+    /// Split off a product stack before applying the player's collection rules.
+    pub(super) fn split_to(&mut self, to: &mut Self, item: Item, n: u32) {
+        let stack = &self.0[&item];
+        assert!(n > 0 && n <= stack.count);
+        to.add(item, n);
+        to.0.get_mut(&item)
+            .unwrap()
+            .marks
+            .extend(stack.marks.iter().copied().take(n as usize));
+        self.take(item, n);
+    }
     pub(super) fn drain_to(&mut self, to: &mut Self, progress: &mut Progress) {
         for (i, v) in std::mem::take(self).0 {
             to.add(i, v.count);

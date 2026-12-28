@@ -88,44 +88,55 @@ fn reconnecting_the_intake_tops_up_a_hot_boiler_without_a_consumer() {
 }
 
 #[test]
-fn belt_dispatch_frees_the_second_output_slot_before_steam_allocation() {
-    let (mut f, boiler, mill, _) = idle_mill(Coal);
-    assert!(mill < boiler); // The consumer is visited before its hot, full source.
-    let bin = f.place(Crate, Tile::new(2, 0, 0)).unwrap();
+fn belt_dispatch_frees_the_second_output_slot_before_power_allocation() {
+    let (mut f, boiler, _, _) = idle_mill(Coal);
+    let turbine = f.place(Turbine, Tile::new(0, 0, -1)).unwrap();
+    let mill = f.place(Assembler, Tile::new(1, 0, -1)).unwrap();
+    f.select(mill, Recipe::CopperWire).unwrap();
+    f.connect(boiler, turbine, LinkKind::Steam).unwrap();
+    f.connect(turbine, mill, LinkKind::Power).unwrap();
+    let bin = f.place(IndustrialCrate, Tile::new(2, 0, -1)).unwrap();
     f.connect(mill, bin, LinkKind::Belt).unwrap();
-    f.insert(mill, RawCopper, 1).unwrap();
-    let crusher = f.stations.get_mut(&mill).unwrap();
-    crusher.output.add(CrushedCopper, BUFFER - 1);
-
+    f.insert(mill, Copper, 1).unwrap();
+    f.stations
+        .get_mut(&mill)
+        .unwrap()
+        .output
+        .add(CopperWire, BUFFER - 1);
     advance(&mut f, 2 * HZ - 1);
-    assert_eq!(f.stations[&mill].output.get(CrushedCopper), BUFFER - 1);
+    assert_eq!(f.stations[&mill].output.get(CopperWire), BUFFER - 1);
     assert_eq!(f.stations[&boiler].steam_used, 0);
     f.tick();
     let belt = f.links.iter().find(|l| l.from == mill).unwrap();
     assert_eq!(belt.cargo[0].dispatched, f.ticks);
-    assert_eq!(f.stations[&mill].output.get(CrushedCopper), BUFFER - 2);
-    assert_eq!(f.stations[&boiler].steam_used, 6);
-    assert_eq!(f.stations[&mill].steam_used, 6);
+    assert_eq!(f.stations[&mill].output.get(CopperWire), BUFFER - 2);
+    assert_eq!(f.stations[&boiler].steam_used, 10);
+    assert_eq!(f.stations[&mill].power_used, 32);
     assert_eq!(f.stations[&mill].fraction(), 1. / 200.);
 }
 
 #[test]
-fn belt_arrival_selects_and_starts_the_recipe_on_the_same_tick() {
-    let (mut f, boiler, mill, _) = idle_mill(Coal);
-    let bin = f.place(Crate, Tile::new(2, 0, 0)).unwrap();
-    f.insert(bin, Coal, 1).unwrap();
+fn belt_arrival_starts_the_selected_recipe_on_the_same_tick() {
+    let (mut f, boiler, _, _) = idle_mill(Coal);
+    let turbine = f.place(Turbine, Tile::new(0, 0, -1)).unwrap();
+    let mill = f.place(ElectricFurnace, Tile::new(1, 0, -1)).unwrap();
+    f.select(mill, Recipe::Iron).unwrap();
+    f.connect(boiler, turbine, LinkKind::Steam).unwrap();
+    f.connect(turbine, mill, LinkKind::Power).unwrap();
+    let bin = f.place(IndustrialCrate, Tile::new(2, 0, -1)).unwrap();
     f.connect(bin, mill, LinkKind::Belt).unwrap();
-    // Two seconds to dispatch, half a second to cross one tile.
+    f.insert(bin, RawCopper, 1).unwrap();
+    f.insert(bin, RawIron, 1).unwrap();
     advance(&mut f, 2 * HZ + HZ / 2 - 1);
     let belt = f.links.iter().find(|l| l.from == bin).unwrap();
     assert_eq!(belt.cargo[0].arrival, f.ticks + 1);
-    assert_eq!(f.stations[&mill].recipe, Some(Recipe::CrushedCopper));
+    assert_eq!(f.stations[&bin].output.get(RawCopper), 1);
     assert_eq!(f.stations[&boiler].steam_used, 0);
     f.tick();
-    assert_eq!(f.stations[&mill].recipe, Some(Recipe::CoalDust));
-    assert_eq!(f.stations[&mill].input.get(Coal), 1);
-    assert_eq!(f.stations[&mill].steam_used, 6);
-    assert_eq!(f.stations[&boiler].steam_used, 6);
+    assert_eq!(f.stations[&mill].recipe, Some(Recipe::Iron));
+    assert_eq!(f.stations[&mill].input.get(RawIron), 1);
+    assert_eq!(f.stations[&mill].power_used, 32);
+    assert_eq!(f.stations[&boiler].steam_used, 10);
 }
 
 #[test]

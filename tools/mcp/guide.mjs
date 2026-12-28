@@ -5,7 +5,7 @@ import { basename, join } from 'node:path';
 import { controls } from './field-kit.mjs';
 import { withGame } from './session.mjs';
 
-const small = process.argv.includes('--small');
+const small = process.argv.includes('--small') || process.env.SOLFALL_MCP_SMALL === '1';
 if (small) process.env.SOLFALL_MCP_SMALL = '1';
 
 const titles = [
@@ -66,7 +66,8 @@ await withGame(async game => {
     const path = await capture();
     const png = readFileSync(path);
     const size = [png.readUInt32BE(16), png.readUInt32BE(20)];
-    if (small) assert.deepEqual(size, [800, 500], name);
+    const expected = process.env.SOLFALL_MCP_720 === '1' ? [1280, 720] : small ? [800, 500] : [960, 540];
+    assert.deepEqual(size, expected, name);
     evidence.views[name] = { file: basename(path), size, ...s };
     writeFileSync(join(cwd, 'guide.json'), JSON.stringify(evidence, null, 2));
   }
@@ -183,7 +184,7 @@ await withGame(async game => {
   screen(await press('J'), 'pause');
   screen(await press('Escape'));
 
-  // The guide must leave in-progress construction, placement and routing intact.
+  // The guide leaves construction and placement intact. A hand bench has no routing mode.
   await aim(-4, 0, 0);
   await press('H');
   screen(await press('J'), 'construction');
@@ -199,16 +200,16 @@ await withGame(async game => {
   const [bench] = built.field.workshop.stations;
   assert.equal(bench.kind, 'Workbench');
   assert.equal((await aim(-4, 0.7, 0)).field.workshop.target, bench.id);
-  await press('X');
-  assert.equal(screen(await press('J'), 'routing').field.workshop.source, bench.id);
+  const manual = screen(await press('X'));
+  assert.equal(manual.field.workshop.source, null);
+  assert.match(manual.field.message, /manual.*no connection ports/i);
+  screen(await press('J'), 'guide');
   screen(await press('Escape'));
 
-  screen(await press('I'), 'console');
-  // Saw planks follows the six gathering tools and the wooden hammer.
-  await press('PageDown');
-  for (let row = 5; row <= 7; row++) assert.equal((await press('Down')).console.row, row);
-  assert.equal(screen(await press('J'), 'console').console.row, 7);
-  const made = screen(await press('Enter'), 'console');
+  const recipes = screen(await press('I'), 'pack');
+  assert.equal(recipes.field.crafting.recipe, 'Saw planks');
+  assert.equal(screen(await press('J'), 'pack').field.crafting.recipe, 'Saw planks');
+  const made = screen(await press('Enter'), 'pack');
   assert.equal(made.field.items.Plank, 4);
   screen(await press('Escape'));
   const next = await press('J');

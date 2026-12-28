@@ -111,6 +111,25 @@ fn supports(kind: K) -> bool {
 }
 
 #[test]
+fn manual_stations_skip_routes_in_both_inventory_views() {
+    let mut f = Factory::default();
+    let mut view = ConsoleView::default();
+    view.use_custom_station(|_| true);
+    for kind in [K::Hearth, K::Crate, K::FirebrickFurnace] {
+        f.progress.studies.extend(kind.unlock());
+        let id = install(&mut f, kind);
+        view.open(&f, id).unwrap();
+        let tab = Some(StationInput::Tab(Tab::Routes));
+        assert_eq!(view.station_input(&f, tab, |_| Ok(())), None);
+        assert_eq!(view.custom_station_id(), Some(id));
+        let inv = Some(StationInput::Tab(Tab::Inventory));
+        assert_eq!(view.station_input(&f, inv, |_| Ok(())), None);
+        assert_eq!(view.input(&f, &hit(KeyCode::Digit3)), None);
+        assert_eq!(view.tab(), Some(Tab::Inventory));
+    }
+}
+
+#[test]
 fn custom_controls_replace_only_the_station_tab_of_registered_machines() {
     let mut f = Factory::default();
     let workbench = install(&mut f, K::Workbench);
@@ -183,11 +202,20 @@ fn custom_controls_only_dispatch_for_the_open_station_and_current_recipe() {
     let port = Port::from(&f.stations[&id]);
     let request = |action| Some(StationInput::Execute(action, "Load"));
     for action in [
-        Transfer::CollectAll(Port::from(&f.stations[&other])).into(),
-        Transfer::CollectAll(Port {
-            recipe: Some(Recipe::CoalDust),
-            ..port
-        })
+        Transfer::TakeOutput {
+            port: Port::from(&f.stations[&other]),
+            item: Item::Copper,
+            count: 1,
+        }
+        .into(),
+        Transfer::TakeOutput {
+            port: Port {
+                recipe: Some(Recipe::CoalDust),
+                ..port
+            },
+            item: Item::Copper,
+            count: 1,
+        }
         .into(),
         Transfer::AutoFeed(port).into(),
         station::Command::Pause {
@@ -248,12 +276,11 @@ fn custom_station_closes_even_without_input_when_the_station_is_replaced_or_remo
 fn returning_from_custom_station_checks_the_retained_route_before_showing_it() {
     let mut f = Factory::default();
     install(&mut f, K::Workbench);
-    let from = install(&mut f, K::Crusher);
-    let to = install(&mut f, K::Crate);
-    f.progress.studies.insert(Study::MaterialHandling);
-    f.inventory.add(Item::Belt, 1);
+    let from = install(&mut f, K::Boiler);
+    let to = install(&mut f, K::Crusher);
+    f.inventory.add(Item::Pipe, 1);
     let mut view = ConsoleView::default();
-    view.use_custom_station(supports);
+    view.use_custom_station(|k| k == K::Boiler);
     view.open_route(&f, from, to).unwrap();
     assert_eq!(view.input(&f, &hit(Digit1)), None);
     assert_eq!(view.custom_station_id(), Some(from));
@@ -261,7 +288,7 @@ fn returning_from_custom_station_checks_the_retained_route_before_showing_it() {
     let intent = view.station_input(&f, tab, |route| {
         assert_eq!(
             (route.from, route.to, route.kind),
-            (from, to, LinkKind::Belt)
+            (from, to, LinkKind::Steam)
         );
         Err("Wall in the way".into())
     });
@@ -345,20 +372,20 @@ fn workbench_batch_keys_change_the_dispatched_bill() {
 #[test]
 fn route_clearance_applies_even_when_enter_arrives_on_the_opening_frame() {
     let mut f = Factory::default();
-    let a = install(&mut f, K::Crate);
-    let b = install(&mut f, K::Crate);
-    f.progress.studies.insert(Study::MaterialHandling);
-    f.inventory.add(Item::Belt, 1);
+    install(&mut f, K::Workbench);
+    let a = install(&mut f, K::Boiler);
+    let b = install(&mut f, K::Crusher);
+    f.inventory.add(Item::Pipe, 1);
     let mut view = ConsoleView::default();
     view.open_route(&f, a, b).unwrap();
     let blocked = view.input_with(&f, &hit(Enter), |route| {
-        assert_eq!((route.from, route.to, route.kind), (a, b, LinkKind::Belt));
+        assert_eq!((route.from, route.to, route.kind), (a, b, LinkKind::Steam));
         Err("Wall in the way".into())
     });
     assert_eq!(blocked, None);
     assert_eq!(view.notice(), "Wall in the way");
     assert!(f.links.is_empty());
-    assert_eq!(f.inventory.get(Item::Belt), 1);
+    assert_eq!(f.inventory.get(Item::Pipe), 1);
 
     // Once the next inspection sees a clear span the existing quote can be used.
     for _ in 0..HZ / 4 {
@@ -377,5 +404,5 @@ fn route_clearance_applies_even_when_enter_arrives_on_the_opening_frame() {
     ));
     submit(&mut view, &mut f, connect);
     assert_eq!(f.links.len(), 1);
-    assert_eq!(f.inventory.get(Item::Belt), 0);
+    assert_eq!(f.inventory.get(Item::Pipe), 0);
 }

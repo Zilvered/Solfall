@@ -2,7 +2,7 @@
 // run() copies it into a fresh hidden valley. Only the game changes that copy.
 import assert from 'node:assert/strict';
 import { controls } from './field-kit.mjs';
-import { checkpoint, face, machine, run } from './progress/kit.mjs';
+import { checkpoint, face, machine, run, takeOutput } from './progress/kit.mjs';
 
 assert.equal(process.argv.length, 3, 'Usage: node tools/mcp/legacy.mjs <zero-food.sav>');
 await run(async function legacy(game) {
@@ -41,7 +41,10 @@ await run(async function legacy(game) {
   assert.equal(ready.output.Copper, 1);
   assert.equal(ready.input['Copper ore'], 63);
   await press('P');
-  await take('Copper', 1, 'Z');
+  const taken = await takeOutput(game, hearth.id);
+  assert.equal(taken.field.items.Copper, 1);
+  assert.deepEqual(machine(taken, hearth.id).output, {});
+  assert.ok(machine(taken, hearth.id).paused);
 
   // The former berry patch beside the workbench must allow a paid placement.
   await aim(-4, 0, -2);
