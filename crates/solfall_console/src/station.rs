@@ -1,6 +1,6 @@
 //! Machine controls and bench crafting. The panel is a snapshot, never a reservation.
 use crate::{Button, Cost, Panel, Row, station_at};
-use solfall_sim::{Factory, Id, LinkKind, Recipe, Station, StationKind};
+use solfall_sim::{Factory, Id, Inventory, LinkKind, Recipe, Station, StationKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
@@ -31,14 +31,7 @@ pub fn apply(factory: &mut Factory, command: Command) -> Result<(), String> {
             id,
             expected,
             recipe,
-        } => {
-            let station = station_at(factory, id)?;
-            if station.recipe != expected {
-                return Err("Recipe changed".into());
-            }
-            between_batches(station)?;
-            factory.select(id, recipe)
-        }
+        } => select(factory, id, expected, recipe, |_, _| Ok(())),
         Command::Pause { id, kind, paused } => {
             // A retrofit reuses the hearth ID. A stale button must not stop the new boiler.
             if station_at(factory, id)?.kind != kind || kind.is_bench() {
@@ -51,6 +44,48 @@ pub fn apply(factory: &mut Factory, command: Command) -> Result<(), String> {
             factory.upgrade(id, target)
         }
     }
+}
+
+/// Explicit recipe changes empty a manual hearth. Auto-feed and automated
+/// machines retain their usual fuel and output handling.
+pub fn select(
+    factory: &mut Factory,
+    id: Id,
+    expected: Option<Recipe>,
+    recipe: Recipe,
+    reserve: impl FnOnce(&Station, &Inventory) -> Result<(), String>,
+) -> Result<(), String> {
+    let s = station_at(factory, id)?;
+    if s.recipe != expected {
+        return Err("Recipe changed".into());
+    }
+    if s.recipe == Some(recipe) {
+        return Ok(());
+    }
+    between_batches(s)?;
+    if s.kind != StationKind::Hearth || (s.input.is_empty() && s.output.is_empty()) {
+        return factory.select(id, recipe);
+    }
+    factory.check_recipe(s.kind, recipe)?;
+    // A fuel such as charcoal can also be in the output tray.
+    for (item, _) in s.input.iter().chain(s.output.iter()) {
+        factory
+            .inventory
+            .get(item)
+            .checked_add(s.input.get(item))
+            .and_then(|n| n.checked_add(s.output.get(item)))
+            .ok_or("Pack full")?;
+    }
+    reserve(s, &factory.inventory)?;
+    // Keep fuel already burnt as heat. Use normal collection so proof of
+    // paired ingots is credited exactly once.
+    if !s.input.is_empty() {
+        factory.unload(id)?;
+    }
+    if !factory.stations[&id].output.is_empty() {
+        factory.collect(id)?;
+    }
+    factory.select(id, recipe)
 }
 
 /// Check the live batch before a host commits a physical retrofit.
@@ -213,7 +248,11 @@ pub fn panel(factory: &Factory, id: Id) -> Result<Panel, String> {
             };
             row = row
                 .button(Button::new("Select", select, between_batches(s)))
-                .hint("Changing recipes returns incompatible ingredients to your pack.");
+                .hint(if s.kind == StationKind::Hearth {
+                    "Changing recipes returns inputs, unused fuel and finished goods to your pack."
+                } else {
+                    "Changing recipes returns incompatible ingredients to your pack."
+                });
         }
         panel.rows.push(row);
     }
@@ -431,6 +470,8 @@ mod tests {
             f.tick();
         }
         apply(&mut f, tin).unwrap();
+        assert_eq!(f.inventory.get(Item::Copper), 1);
+        assert!(f.stations[&id].output.is_empty());
         let stale = command(find(&p, Recipe::Glass.name()));
         assert!(apply(&mut f, stale).is_err());
         assert_eq!(f.stations[&id].recipe, Some(Recipe::Tin));

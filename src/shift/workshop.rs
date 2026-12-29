@@ -789,8 +789,8 @@ impl Field {
                     return Err("No selectable recipes".into());
                 };
                 let next = list[cycle(i, list.len(), prev)];
-                f.select(id, next)?;
-                return Ok(String::new());
+                let current = s.recipe;
+                return self.pack.select_recipe(f, id, current, next);
             }
             _ if keys.just_pressed(KeyC) => {
                 self.pack.feed_machine(f, id)?;

@@ -215,6 +215,24 @@ pub(super) const RECIPES: usize = 9;
 pub(super) const STORAGE_SLOTS: usize = 20;
 
 impl super::Pack {
+    pub(in crate::shift) fn select_recipe(
+        &mut self,
+        factory: &mut Factory,
+        id: Id,
+        expected: Option<Recipe>,
+        recipe: Recipe,
+    ) -> Result<String, String> {
+        let mut notice = String::new();
+        solfall_console::station::select(factory, id, expected, recipe, |station, bag| {
+            self.layout.reconcile(bag);
+            self.layout.return_hearth(station)?;
+            self.grab = None;
+            notice = "Recipe changed · Hearth items returned to pack".into();
+            Ok(())
+        })?;
+        Ok(notice)
+    }
+
     pub(super) fn recipe_count(&self) -> usize {
         self.machine.as_ref().map_or(0, |m| m.kind.recipes().len())
     }
@@ -761,6 +779,90 @@ mod tests {
         assert!(!view.slots[0].fuel);
         act(&mut f, id, Op::Return).unwrap();
         assert_eq!(f.inventory.get(Wood), 2);
+    }
+
+    #[test]
+    fn hearth_switch_returns_both_charcoal_stacks_and_wood_without_moving_locks() {
+        use super::super::Pack;
+        use Item::Charcoal;
+        let mut f = Factory::default();
+        f.inventory.add(Stone, 8);
+        let id = f.place(StationKind::Hearth, Tile::default()).unwrap();
+        f.select(id, Recipe::Charcoal).unwrap();
+        f.inventory.add(Wood, 10);
+        f.inventory.add(Charcoal, BUFFER + 1);
+        f.insert(id, Wood, 2).unwrap();
+        f.insert(id, Charcoal, BUFFER).unwrap();
+        run(&mut f, Recipe::Charcoal.seconds());
+        f.insert(id, Charcoal, 1).unwrap();
+        assert_eq!(f.stations[&id].output.get(Charcoal), 1);
+        let mut p = Pack::default();
+        p.layout.reconcile(&f.inventory);
+        let locked = p.layout.find(Wood).unwrap();
+        p.layout.toggle_lock(locked);
+        let current = Some(Recipe::Charcoal);
+        let before = f.clone();
+        p.select_recipe(&mut f, id, current, Recipe::Charcoal)
+            .unwrap();
+        assert_eq!(f, before);
+        assert!(p.select_recipe(&mut f, id, current, Recipe::Coil).is_err());
+        assert_eq!(f, before);
+        let notice = p.select_recipe(&mut f, id, current, Recipe::Tin).unwrap();
+        assert!(notice.contains("returned to pack"));
+        let s = &f.stations[&id];
+        assert!(s.input.is_empty() && s.output.is_empty());
+        assert_eq!(s.smelts_left(), Charcoal.smelts() - 1);
+        assert!(f.progress.collected_output);
+        assert_eq!(f.inventory.get(Wood), 9);
+        assert_eq!(p.layout.locked_count(Wood), 8);
+        assert_eq!(p.unlocked_count(Wood), 1);
+        assert_eq!(p.unlocked_count(Charcoal), BUFFER + 1);
+        assert_eq!(f.inventory.get(Charcoal), BUFFER + 1);
+        f.validate().unwrap();
+    }
+
+    #[test]
+    fn hearth_switch_rejects_partial_returns_when_only_one_slot_is_free() {
+        use super::super::{Pack, layout::BAR};
+        use crate::shift::build_menu::Blueprint;
+        let mut f = Factory::default();
+        f.inventory.add(Stone, 8 + BAR as u32 * BUFFER);
+        let id = f.place(StationKind::Hearth, Tile::default()).unwrap();
+        f.set_paused(id, true).unwrap();
+        for item in [RawCopper, Coal] {
+            f.inventory.add(item, 1);
+            f.insert(id, item, 1).unwrap();
+        }
+        let mut p = Pack::default();
+        p.layout.reconcile(&f.inventory);
+        p.layout.builds[1..].fill(Some(Blueprint::Station(StationKind::Hearth)));
+        let before = (f.clone(), p.layout.clone());
+        let result = p.select_recipe(&mut f, id, Some(Recipe::Copper), Recipe::Tin);
+        assert!(result.unwrap_err().contains("Free a slot"));
+        assert_eq!((f, p.layout), before);
+    }
+
+    #[test]
+    fn hearth_switch_preserves_trial_progress_across_a_split_pair() {
+        let (mut f, crusher) = hot();
+        f.insert(crusher, RawCopper, 1).unwrap();
+        run(&mut f, Recipe::CrushedCopper.seconds());
+        f.collect(crusher).unwrap();
+        f.inventory.add(Stone, 8);
+        let id = f.place(StationKind::Hearth, Tile::new(2, 0, 0)).unwrap();
+        for pieces in [2, 1] {
+            act(&mut f, id, Op::Select(Recipe::SmeltCrushed)).unwrap();
+            if pieces == 2 {
+                f.insert(id, Coal, 1).unwrap();
+            }
+            f.insert(id, CrushedCopper, pieces).unwrap();
+            run(&mut f, Recipe::SmeltCrushed.seconds());
+            act(&mut f, id, Op::Select(Recipe::Tin)).unwrap();
+            assert_eq!(f.inventory.get(CrushedCopper), pieces - 1);
+            assert_eq!(f.inventory.get(Item::Copper), 3 - pieces);
+            assert_eq!(f.progress.copper_trial, pieces == 1);
+            f.validate().unwrap();
+        }
     }
 
     #[test]
