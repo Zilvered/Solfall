@@ -4,7 +4,7 @@
 
 #### Ore generation and mine footprints • approved C/D hybrid
 
-Give each geological deposit a mapped shape. Choose an open cut or compact drill pad once the equipment is available. Both methods draw from the same finite stock. Sustainable HV deep wells share a separate regional rate (Option D). Equipment details and tuning remain proposals. See the [resource atlas](resource-atlas.md) for proposed sources and processing routes.
+Give each geological deposit a mapped shape. Surface excavation and drilling on a low seam draw from the same finite stock. A large spire marks an infinite deposit for a single LV drill. Sustainable HV wells share a separate regional rate (Option D). Equipment details and tuning remain proposals. See the [resource atlas](resource-atlas.md) for proposed sources and processing routes.
 
 Generate rock belts before placing ore. Follow fractures for narrow metal veins, layer coal and limestone in seams, gather copper and associated minerals into broad bodies and concentrate heavy grains in river gravel. Give liquids their own reservoirs. Clip the rock model against the original surface to expose outcrops. Validate starter access by walking distance on every size. Preserve alternative sources for essential ores even on maps missing a biome.
 
@@ -14,7 +14,7 @@ A pick mines low surface seams. Reserve the tall deposits for powered drills. Se
 
 Track extraction per deposit and worked section. Hand mining, grading, quarries and drills share that record. Moving soil cannot duplicate ore. Only reshape the visible surface where a cut occurred. Distant rigs advance from production records with the same supply and storage limits. Validate that return trips, save reloads and overlapping rigs conserve material.
 
-Trial a drill-only copper deposit of 7,200 units feeding a 12/min drill for ten operating hours. Warn at 25% and 10% with remaining runtime and surveyed alternatives. A full belt stops depletion. Compare this runway against the actual time to commission a replacement. At HV a separate deep reservoir might sustain 24/min across all connected wells. A new basin raises total capacity. Retain high-output finite pits for bursts and coproducts. Test that a compact world can finish the campaign.
+Test a powered drill on a large copper bed through a full output buffer, power loss, reload and restart. The deposit never depletes. Limit exhaustion warnings and replacement forecasts to finite seams. At HV a separate deep reservoir might sustain 24/min across all connected wells. A new basin raises total capacity. Retain high-output finite pits for bursts and coproducts. Test that a compact world can finish the campaign.
 
 #### Hand tools and extraction
 
@@ -24,7 +24,7 @@ Loose chips lead to a vein face. A hand lens shows the mineral, host rock, tool 
 
 | Grade | Interaction | Limit and recovery |
 | --- | --- | --- |
-| Hand to LV | Mark a pocket, clear a face, place a small electric drill. | A finite volume. A probe forecasts exhaustion and offers a new bearing. |
+| Hand to LV | Mine a low seam or place an electric drill on a large bed. | Low seams run out. Large deposits last indefinitely while power and output space determine throughput. |
 | MV | Lay a drill pad and schedule head replacement, fluid and spoil discharge. | A surveyed lease. Relocate the rig or use another surveyed face. |
 | HV onward | Drill to a deep reservoir. Install a recovery loop and pumps. | Renewable base output at a regional rate. Extra drills share that rate. |
 

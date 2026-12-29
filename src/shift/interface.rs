@@ -335,27 +335,35 @@ fn prompt(field: &Field, valley: &Valley, hint: &mut GatherHint) {
                 hint.clear();
                 return;
             }
-            let title = format!("{} · {count} left", node.kind.item().name());
+            let name = node.kind.item().name();
+            let title = if node.requires_drill() {
+                format!("Deep {name} · Infinite")
+            } else {
+                format!("{name} · {count} left")
+            };
             let group = |label| QUICK_GATHER.then_some((key_label(BATCH_KEY), label));
             match field.method(node) {
-                Method::DrillOnly => hint.blocked(&format!("Deep {title}"), field.drill_hint()),
+                Method::DrillOnly => hint.blocked(&title, field.drill_hint()),
                 Method::Gather => hint.show(&title, key, "Gather", group("Take batch")),
                 Method::Chip => hint.show(&title, key, "Chip by hand", None),
-                Method::Mine => hint.show(
-                    &title,
-                    key,
-                    match node.kind {
+                Method::Mine => {
+                    let action = match node.kind {
                         ResourceKind::Wood | ResourceKind::Resin => "Chop",
                         ResourceKind::Clay | ResourceKind::Sand => "Dig",
                         _ => "Mine",
-                    },
-                    group("Batch"),
-                ),
+                    };
+                    hint.show(
+                        &title,
+                        key,
+                        format_args!("{action} ×{}", count.min(GATHER_PER_HIT)),
+                        group("Batch"),
+                    );
+                }
                 Method::Needs(tool) => {
                     if let Some(blocker) = tool.equip_blocker(field) {
                         hint.blocked(&title, blocker)
                     } else if tool.available(field) {
-                        hint.show(&title, "T", &format!("Equip {}", tool.label()), None)
+                        hint.show(&title, "T", format_args!("Equip {}", tool.label()), None)
                     } else {
                         hint.blocked(&title, &format!("Workbench · Craft {}", tool.label()))
                     }
@@ -701,7 +709,7 @@ mod objective_tests {
         f.connect(boiler, hammer, Steam).unwrap();
         assert_eq!(objective(&field), connect);
         field.works.factory.connect(boiler, crusher, Steam).unwrap();
-        assert!(objective(&field).contains("Mine one fresh copper ore"));
+        assert!(objective(&field).contains("Mine copper ore. Save one"));
         field.works.factory.inventory.add(Item::RawCopper, 1);
         assert!(objective(&field).contains("Crush copper · Add one copper ore"));
         field

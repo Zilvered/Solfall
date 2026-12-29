@@ -97,7 +97,7 @@ const INDUSTRY: &[Stop] = &[
     (
         Drill,
         "Watch the auger extract ore. The belt under the collar leads to a furnace.",
-        "One line mines copper, the other mines iron. Both use real, finite seams and require LV power.",
+        "Low seams run out. Deep deposits with a central spire are infinite. Both need LV power to drill.",
     ),
     (
         ElectricFurnace,
@@ -169,7 +169,9 @@ pub(super) fn card(field: &Field, target: Option<Destination>) -> Card {
         None => format!("LIVE    /    {} #{}", s.kind.name(), s.id),
     };
     let status = f.status(s.id);
-    let flow = if let Some((item, remaining)) = s.deposit {
+    let flow = if let Some((item, solfall_sim::INFINITE_RESERVE)) = s.deposit {
+        format!("{}  ·  Infinite     Mined  ·  {}", item.name(), s.produced)
+    } else if let Some((item, remaining)) = s.deposit {
         format!(
             "{} remaining  ·  {remaining}     Mined  ·  {}",
             item.name(),

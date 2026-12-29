@@ -4,7 +4,7 @@
 
 ## First Shift deposits
 
-The [current valley](../README.md#surface-seams-and-deep-deposits) separates low seams from tall industrial deposits. A pick works only on low seams. An LV drill can use either. New deep deposits hold 7,200 copper or iron ore, 1,800 tin ore or 3,600 coal. Guarantee one of each within the western valley and keep spare hand seams accessible. In the first workshop, crushing one copper, tin or iron ore yields two pieces for smelting. The survey and companion mineral systems below describe later progression.
+The [current valley](../README.md#surface-seams-and-deep-deposits) separates finite low seams from infinite deep deposits. A pick works only on low seams. An LV drill can use either. A narrow spire marks the center of each wide mineral bed. Guarantee one bed each of copper, iron, tin and coal in the western valley and keep spare hand seams accessible. In the first workshop, crushing one copper, tin or iron ore yields two pieces for smelting. The survey and companion mineral systems below describe later progression.
 
 ## How to read a deposit
 

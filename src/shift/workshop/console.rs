@@ -110,6 +110,7 @@ impl Field {
                 view.inform(result.unwrap_or_else(|reason| reason));
             }
             Some(Intent::Execute(action)) => {
+                let mut receipt = String::new();
                 let result = match action {
                     Action::Routing(Route::Connect(k)) => self.connect_line(valley, area, k),
                     Action::Routing(Route::Disconnect(k)) => {
@@ -135,6 +136,14 @@ impl Field {
                                 self.load_samples(id, Some(item))
                             }
                             Action::Research(Research::FillBoth(id)) => self.load_samples(id, None),
+                            Action::Station(Station::Select {
+                                id,
+                                expected,
+                                recipe,
+                            }) => self
+                                .pack
+                                .select_recipe(&mut self.works.factory, id, expected, recipe)
+                                .map(|message| receipt = message),
                             Action::Station(Station::Craft { recipe, batches }) => {
                                 let kind = view
                                     .id()
@@ -160,6 +169,9 @@ impl Field {
                     Cue::Reject
                 });
                 view.feedback(&self.works.factory, result);
+                if !receipt.is_empty() {
+                    view.inform(receipt);
+                }
             }
         }
         self.revision += 1;

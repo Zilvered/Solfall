@@ -98,7 +98,7 @@ await withGame(async game => {
   checkpoints['Copper ore'] = ore;
   await capture();
   const afterClick = await perform({op:'step',frames:2,pointer:[0.5,0.5],left:true});
-  assert.equal(afterClick.field.items['Copper ore'],65);
+  assert.equal(afterClick.field.items['Copper ore'],68);
   assert.equal(afterClick.field.wear,65);
   assert.equal(afterClick.field.sound, 'Copper');
   assert.doesNotMatch(afterClick.field.objective + ' ' + afterClick.field.message, /\b(eat|food|hunger)\b/i);

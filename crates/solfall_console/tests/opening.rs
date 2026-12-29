@@ -156,6 +156,7 @@ fn empty_pack_to_first_study_with_a_cancel_and_restart() {
         &mut f,
         &[(Coal, 6), (RawCopper, 12), (RawTin, 4), (RawIron, 3)],
     );
+    choose(&mut f, kiln, R::Iron);
     insert(&mut f, kiln, Coal, Half);
     insert(&mut f, heat, Coal, Half);
     assert_eq!(f.inventory.get(Coal), 1);
@@ -163,6 +164,13 @@ fn empty_pack_to_first_study_with_a_cancel_and_restart() {
     produce(&mut f, heat, R::Tin, 4);
     produce(&mut f, kiln, R::Iron, 3);
     craft(&mut f, R::BronzeBlend, 4);
+    assert_eq!(f.stations[&kiln].input.get(Coal), 2);
+    choose(&mut f, kiln, R::Bronze);
+    assert!(f.stations[&kiln].input.is_empty());
+    assert_eq!(f.stations[&kiln].smelts_left(), 5);
+    assert_eq!(f.inventory.get(Coal), 3);
+    insert(&mut f, kiln, Coal, Half);
+    assert_eq!(f.inventory.get(Coal), 1);
     produce(&mut f, kiln, R::Bronze, 16);
 
     supply(&mut f, &[(Wood, 1), (Stone, 2)]);
@@ -217,6 +225,7 @@ fn empty_pack_to_first_study_with_a_cancel_and_restart() {
     produce(&mut f, kiln, R::Copper, 1);
     produce(&mut f, kiln, R::Tin, 1);
     craft(&mut f, R::BronzeBlend, 1);
+    choose(&mut f, kiln, R::Bronze);
     insert(&mut f, kiln, Coal, One);
     produce(&mut f, kiln, R::Bronze, 4);
     craft(&mut f, R::Plank, 1);

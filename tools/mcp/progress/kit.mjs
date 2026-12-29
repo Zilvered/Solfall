@@ -7,13 +7,16 @@ import { withGame } from '../session.mjs';
 
 const slot = game => join(game.cwd, 'saves', 'manual-1.sav');
 
-// Campaign bills use loose piles (four per swing) or stone tools (one).
+// Campaign bills use loose piles or stone tools, both four per swing.
 // G is only available on the private build. Otherwise keep C down across
 // MCP calls so that every repeat uses the game's actual gathering timer.
 export async function gatherStock(game, aimed, item, count, tool) {
   const { field } = aimed;
   const before = field.items[item] ?? 0;
   const goal = before + count;
+  const yieldPerHit = 4;
+  assert.ok(count > 0 && count % yieldPerHit === 0, 'Choose whole swings of ' + item);
+  const hits = count / yieldPerHit;
   assert.notEqual(field.target, null, 'Aim at ' + item + ' from ' + aimed.feet);
   // Each planned stop fits in the current tool. The last swing can break
   // it, including the pick which is automatically replaced by a fresh one.
@@ -21,13 +24,10 @@ export async function gatherStock(game, aimed, item, count, tool) {
   if (tool) {
     assert.equal(field.pack.held, tool, 'Equip ' + tool + ' for ' + item);
     assert.equal(uses + field.wear, 384, tool + ' durability');
-    assert.ok(uses >= count, 'Insufficient ' + tool + ' uses for ' + item);
+    assert.ok(uses >= (field.quick_gather ? count : hits), 'Insufficient ' + tool + ' uses for ' + item);
   }
   if (field.quick_gather) return controls(game).take(item, goal);
 
-  const yieldPerHit = tool ? 1 : 4;
-  assert.ok(count > 0 && count % yieldPerHit === 0, 'Choose whole swings of ' + item);
-  const hits = count / yieldPerHit;
   let s = await game.step(1, ['C']);
   const firstTick = s.field.ticks;
   let done = 1;
@@ -46,8 +46,8 @@ export async function gatherStock(game, aimed, item, count, tool) {
   const released = await game.step(3);
   assert.equal(released.field.items[item], goal);
   if (tool) {
-    const broken = count === uses;
-    assert.equal(released.field.wear, broken ? 0 : field.wear + count, tool + ' wear');
+    const broken = hits === uses;
+    assert.equal(released.field.wear, broken ? 0 : field.wear + hits, tool + ' wear');
     assert.equal(released.field.items[tool] ?? 0, field.items[tool] - Number(broken));
   }
   return released;

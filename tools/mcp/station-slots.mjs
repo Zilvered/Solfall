@@ -84,15 +84,19 @@ await withGame(async game => {
   assert.equal(machine(await click(entry(0)), hearth).job, 'Smelt copper ore');
   await click(recipe);
   await capture();
-  assert.equal(machine(await click(entry(4)), hearth).job, 'Smelt crushed copper');
+  const selected = await click(entry(4));
+  assert.equal(machine(selected, hearth).job, 'Smelt crushed copper');
+  // Older steam checkpoints can still hold spare fuel before the first switch.
+  assert.deepEqual(machine(selected, hearth).input, {});
+  assert.equal(selected.field.items.Coal, collected.field.items.Coal + (machine(collected, hearth).input.Coal ?? 0));
   const coal = [0.84, 0.50];
-  const oreSlot = collected.field.pack.slots.find(([, item]) => item === 'Crushed copper');
+  const oreSlot = selected.field.pack.slots.find(([, item]) => item === 'Crushed copper');
   assert.ok(oreSlot && oreSlot[0] < 10, 'expected crushed ore in the first pack row');
   const hoverOre = () => perform({op:'step',frames:3,pointer:row(oreSlot[0])});
   // Opening a recipe popup during Shift-drag transfers pointer ownership.
   // Releasing over the list and hovering another stack must not load it.
   const column = Array.from({ length: 10 }, (_, i) => i)
-    .find(i => !collected.field.pack.slots.some(([slot]) => slot === i + 10));
+    .find(i => !selected.field.pack.slots.some(([slot]) => slot === i + 10));
   assert.notEqual(column, undefined, 'Expected an empty slot in the second row');
   const empty = [row(column)[0], small ? 0.50 : 0.475];
   await perform({ op: 'step', frames: 2, pointer: empty, keys: ['Shift'], left: true });
@@ -101,12 +105,12 @@ await withGame(async game => {
   await perform({ op: 'step', frames: 2, pointer: entry(1) });
   assert.equal((await press('R')).field.pack.recipeStart, null);
   const untouched = await hoverOre();
-  assert.deepEqual(untouched.field.items, collected.field.items);
+  assert.deepEqual(untouched.field.items, selected.field.items);
   assert.equal(machine(untouched, hearth).input['Crushed copper'] ?? 0, 0);
   const locked = await press('L');
   assert.ok(locked.field.pack.slots.find(([i]) => i === oreSlot[0])[2]);
   const rejected = await click([0.30, 0.13]);
-  assert.deepEqual(rejected.field.items, collected.field.items);
+  assert.deepEqual(rejected.field.items, selected.field.items);
   assert.equal(machine(rejected, hearth).input['Crushed copper'] ?? 0, 0);
   await capture();
   await hoverOre();
@@ -116,7 +120,7 @@ await withGame(async game => {
   assert.equal(loaded.field.items['Crushed copper'], 1);
   const fuel = await click(coal);
   assert.equal(fuel.field.items.Coal, loaded.field.items.Coal - 1);
-  assert.equal(machine(fuel, hearth).input.Coal, machine(loaded, hearth).input.Coal + 1);
+  assert.equal(machine(fuel, hearth).input.Coal, (machine(loaded, hearth).input.Coal ?? 0) + 1);
   const returned = await click(coal, 'right');
   assert.deepEqual(returned.field.items, loaded.field.items);
   await capture();
@@ -135,7 +139,7 @@ await withGame(async game => {
 
   const boiler = await open('Boiler');
   const more = await click(output);
-  assert.equal(more.field.items.Coal, returned.field.items.Coal - 1);
+  assert.equal(more.field.items.Coal, topUp.field.items.Coal - 1);
   assert.equal(machine(more, boiler).input.Coal, machine(ready, boiler).input.Coal + 1);
   await capture();
   await close();

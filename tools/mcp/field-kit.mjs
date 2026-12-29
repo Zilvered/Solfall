@@ -118,14 +118,14 @@ async function start(game, layout, batch, spares = batch, gather) {
   return s.copper;
 }
 
-// Mine the first steam bill one unit at a time with one stone pick.
+// Mine enough for the first steam bill in whole four-unit strikes.
 export async function stockOpening(game, layout) {
   const { press, trip, take } = controls(game);
   const copper = await start(game, layout, true, false);
   const seams = { 'Copper ore': copper, ...routes[layout] };
-  for (const [item, count] of [['Copper ore', 13], ['Tin ore', 4], ['Iron ore', 3], ['Coal', 6]]) {
+  for (const [item, count] of [['Copper ore', 16], ['Tin ore', 4], ['Iron ore', 4], ['Coal', 8]]) {
     await trip(...seams[item]);
-    for (let n = 1; n <= count; n++) {
+    for (let n = 4; n <= count; n += 4) {
       const strike = await take(item, n, 'C');
       assert.equal(strike.field.sound, item.split(' ')[0]);
     }
@@ -148,8 +148,9 @@ export async function stockWorkshop(game, layout, gather) {
     Wood: 2, Stone: 26, Fiber: 13, Hammer: 1, 'Stone pick': 2,
     'Copper ore': 64, Coal: 64, 'Iron ore': 64, 'Tin ore': 64,
   });
-  assert.equal(s.field.wear, 256);
-  assert.equal(s.field.hud.slots[s.field.pack.equipped].uses, 128);
+  const wear = s.field.quick_gather ? 256 : 64;
+  assert.equal(s.field.wear, wear);
+  assert.equal(s.field.hud.slots[s.field.pack.equipped].uses, 384 - wear);
   assert.deepEqual(s.feet, [0, 0, 0]);
   assert.equal(s.grounded, true);
   assert.equal(s.smooth, false);
@@ -193,7 +194,7 @@ async function recover(game) {
   await take('Stone pick', 1, '1');
   await press('Escape');
   await trip(-23, -18);
-  await take('Stone', 1, 'C');
+  assert.equal((await take('Stone', 4, 'C')).field.wear, 1);
   await trip(...copper);
   // Empty the remaining copper, coal and tin. The second copper site
   // supplies one more seam before the replacement breaks on the outcrop.
@@ -205,8 +206,9 @@ async function recover(game) {
   await trip(-32, -34);
   for (const total of [224, 288, 320]) await take('Copper ore', total);
   await trip(-23, -18);
-  await take('Stone', 65);
-  await take('Stone', 96);
+  // One normal swing and 352 private units leave only 31 uses.
+  assert.equal((await take('Stone', 68)).field.wear, 353);
+  await take('Stone', 99);
   const s = await game.state();
   assert.ok(!s.field.items['Stone pick']);
   assert.equal(s.field.wear, 0);

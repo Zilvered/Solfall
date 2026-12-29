@@ -1,12 +1,13 @@
-// Walk the proposed opening with the actual 13/4/3 ore bill and six coal.
+// Walk the opening with whole strikes, keeping surplus ore in the pack.
 // No save editing, direct placement or simulation commands.
 import assert from 'node:assert/strict';
-import { controls, stockOpening } from './field-kit.mjs';
-import { collect, craft, face, machine, selectJob, steamParts } from './progress/kit.mjs';
 import { withGame } from './session.mjs';
 
-const layout = Number(process.argv[2] ?? 0);
+const layout = Number(process.argv.slice(2).find(arg => arg !== '--small') ?? 0);
 if (process.argv.includes('--small')) process.env.SOLFALL_MCP_SMALL = '1';
+// Both helpers load field-kit, which reads the pack scale at import time.
+const { controls, packSlot, stockOpening } = await import('./field-kit.mjs');
+const { collect, craft, face, machine, selectJob, steamParts } = await import('./progress/kit.mjs');
 
 await withGame(async game => {
   const { step, capture } = game;
@@ -50,16 +51,17 @@ await withGame(async game => {
   async function reserveCasing(locked) {
     const pack = (await press('Tab')).field.pack;
     const slot = pack.slots.find(([, item]) => item === 'Bronze casing');
-    assert.ok(slot && slot[0] < 10, 'expected a casing in the first pack row');
-    await game.perform({ op: 'step', frames: 3, pointer: [0.085 + slot[0] * 0.066, 0.235] });
+    assert.ok(slot && slot[2] !== locked, 'Expected a casing to toggle');
+    await game.perform({ op: 'step', frames: 3, pointer: packSlot(slot[0]) });
     const changed = (await press('L')).field.pack;
-    assert.equal(changed.slots.find(([i]) => i === slot[0])[2], locked);
+    assert.equal(changed.slots.find(([i]) => i === slot[0])[2], locked,
+      'Expected Bronze casing lock toggle at slot ' + slot[0] + ', got ' + JSON.stringify(changed.slots));
     await press('Escape');
   }
 
   const start = await stockOpening(game, layout);
   assert.ok(start.hidden && start.low);
-  assert.equal(start.field.wear, 26);
+  assert.equal(start.field.wear, 8);
   await press('J');
   await press('T');
   const bench = start.field.workshop.stations.find(m => m.kind === 'Workbench').id;
@@ -67,14 +69,14 @@ await withGame(async game => {
   const b = await place('2', 'Hearth', -4, -2);
   const empty = await look(a);
   await capture();
-  assert.match(empty.field.workshop.batch, /12 Copper ore.*2 Coal.*1 ore left/);
+  assert.match(empty.field.workshop.batch, /12 Copper ore.*2 Coal.*4 ore left/);
   await openHearth(a);
   const copper = await click([0.84, 0.70]);
   assert.equal(machine(copper, a).input['Copper ore'], 12);
   await capture();
   await press('Escape');
-  assert.equal(copper.field.items['Copper ore'], 1);
-  assert.equal(copper.field.items.Coal, 4);
+  assert.equal(copper.field.items['Copper ore'], 4);
+  assert.equal(copper.field.items.Coal, 6);
   assert.deepEqual((await press('G')).field.items, copper.field.items);
   await look(b);
   assert.deepEqual((await press('G')).field.items, copper.field.items);
@@ -114,7 +116,7 @@ await withGame(async game => {
   assert.equal((await batch(bench, /16/)).field.items['Bronze blend'], 16);
   await job(a, 'Cast bronze');
   const cast = await batch(a, /16 Bronze blend.*2 Coal/);
-  assert.equal(cast.field.items.Coal, 1);
+  assert.equal(cast.field.items.Coal, 3);
   await press('R');
   await step(120, ['Shift', 'D']);
   await aim(19, -0.45, 0);
@@ -167,7 +169,8 @@ await withGame(async game => {
   await batch(a, /2 Crushed copper/);
   const done = await collect(game, a, 'Copper', 2);
   assert.equal(done.field.items.Copper, 2);
-  assert.equal(done.field.items['Copper ore'], undefined);
+  assert.equal(done.field.items['Copper ore'], 3);
+  assert.equal(done.field.items['Iron ore'], 1);
   assert.equal(done.field.items.Coal, undefined);
   assert.equal(done.field.items.Wood, start.field.items.Wood - 1);
   assert.equal(done.field.workshop.batch, null);

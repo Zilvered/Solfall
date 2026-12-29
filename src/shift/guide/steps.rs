@@ -793,7 +793,7 @@ impl<'a> Steam<'a> {
                     "Keep one ore out of the hearth and load it in the steam crusher.".into();
                 e.targets = vec![Unit(hearth.id), Unit(s.id)];
             } else {
-                e.action = "Mine one fresh copper ore. Keep it out of the hearth.".into();
+                e.action = "Mine copper ore. Save one for the Steam crusher.".into();
                 e.targets.swap(0, 1);
             }
         } else if input == 0 && field.spendable(ore) < n {

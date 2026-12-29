@@ -473,6 +473,51 @@ mod tests {
     use super::*;
 
     #[test]
+    fn tool_hits_take_up_to_four_and_spend_one_use_only_on_success() {
+        use crate::shift::Target;
+        use ResourceKind as R;
+
+        let mut valley = valley::Valley::new(0);
+        for (tool, kind) in [
+            (Tool::Pick, R::Copper),
+            (Tool::Axe, R::Resin),
+            (Tool::Shovel, R::Clay),
+        ] {
+            for item in tool.tiers() {
+                let id = valley
+                    .nearest_matching(kind, Vec3::ZERO, |n| !n.requires_drill())
+                    .unwrap()
+                    .id;
+                let mut field = Field {
+                    target: Target::Resource(id),
+                    ..default()
+                };
+                field.works.factory.inventory.add(item, 2);
+                let bar = &mut field.pack.layout;
+                bar.reconcile(&field.works.factory.inventory);
+                bar.equip(item);
+                let hand = bar.hand();
+                bar.damage(hand, item.durability() - 1);
+                valley.harvest(id, valley.remaining(id) - 10, 0);
+
+                // Even the last swing takes four, then the fresh spare takes over.
+                field.take(&mut valley, false).unwrap();
+                assert_eq!(field.works.factory.inventory.get(kind.item()), 4);
+                assert_eq!(field.works.factory.inventory.get(item), 1);
+                assert_eq!(field.pack.layout.wear(hand), 0);
+                field.take(&mut valley, false).unwrap();
+                assert_eq!(valley.remaining(id), 2);
+                assert_eq!(field.pack.layout.wear(hand), 1);
+                field.take(&mut valley, false).unwrap();
+                assert_eq!(valley.remaining(id), 0);
+                assert!(field.take(&mut valley, false).is_err());
+                assert_eq!(field.works.factory.inventory.get(kind.item()), 10);
+                assert_eq!(field.pack.layout.wear(hand), 2);
+            }
+        }
+    }
+
+    #[test]
     fn every_gathering_tool_breaks_on_its_last_use_and_keeps_the_spares_wear() {
         use crate::shift::Target;
         use Item::*;

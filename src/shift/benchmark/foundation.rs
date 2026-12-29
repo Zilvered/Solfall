@@ -36,7 +36,7 @@ impl Pad {
             .map(|n| n.id)
             .collect();
         for id in clear {
-            valley.harvest(id, u32::MAX, 0);
+            valley.clear_for_benchmark(id);
         }
         Self {
             half,

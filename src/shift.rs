@@ -32,6 +32,7 @@ use solfall_sim::{HZ, Id, Item, Recipe};
 
 const REACH: f32 = 6.;
 const PICK_USES: u32 = Item::Pick.durability();
+const GATHER_PER_HIT: u32 = 4;
 const TAKE_KEY: KeyCode = KeyCode::KeyC;
 const BATCH_KEY: KeyCode = KeyCode::KeyG;
 const QUICK_GATHER: bool = cfg!(feature = "playtest-tools");
@@ -325,7 +326,7 @@ impl Field {
             .progress
             .researched(solfall_sim::Study::PoweredExtraction)
         {
-            "B → LV drill · Place on this deposit"
+            "B → LV drill · Place on this deposit's flat ore bed"
         } else {
             "Needs LV drill · Mine low seams"
         }
@@ -361,16 +362,14 @@ impl Field {
         let l = &mut self.pack.layout;
         let slot = l.hand();
         let tool = l.held().filter(|_| method == Method::Mine);
-        let limit = if group {
-            64
-        } else if method == Method::Gather {
-            4
-        } else {
+        let max = if group {
+            // The private batch shortcut spends one use per unit and stops at breakage.
+            tool.map_or(64, |t| 64.min(pack::layout::durability(t) - l.wear(slot)))
+        } else if method == Method::Chip {
             1
+        } else {
+            GATHER_PER_HIT
         };
-        let max = tool.map_or(limit, |t| {
-            limit.min(pack::layout::durability(t) - l.wear(slot))
-        });
         let count = valley.harvest_by_hand(id, max, self.works.factory.ticks / u64::from(HZ));
         if count == 0 {
             return Err("Deposit exhausted".into());
@@ -379,7 +378,7 @@ impl Field {
         bag.add(item, count);
         let mut broken = "";
         if let Some(tool) = tool {
-            let wear = l.wear(slot) + count;
+            let wear = l.wear(slot) + if group { count } else { 1 };
             if wear == pack::layout::durability(tool) {
                 bag.take(tool, 1);
                 l.remove(slot, 1);
@@ -443,7 +442,13 @@ fn aim(
         .map_or(max_reach, |hit| hit.distance);
     let station = works.pick(eye, forward, reach);
     if let Some(hit) = valley.pick(eye, forward, station.map_or(reach, |(_, d)| d)) {
-        return if hit.distance <= REACH {
+        // Deep spires are drill targets out to construction range. Never
+        // extend the reach of a hand tool on harvestable resources.
+        return if hit.distance <= REACH
+            || valley
+                .node(hit.id)
+                .is_some_and(valley::Node::requires_drill)
+        {
             Target::Resource(hit.id)
         } else {
             Target::Air
@@ -786,6 +791,7 @@ mod tests {
         for _ in 0..3 {
             f.take(&mut v, false).unwrap();
         }
+        assert_eq!(f.works.factory.inventory.get(Item::Stone), 3);
         assert_eq!(f.pack.layout.wear(f.pack.layout.hand()), 0);
         place_workbench(&mut f);
         f.craft(Recipe::Pick, false).unwrap();

@@ -150,6 +150,19 @@ impl Layout {
             }
             return Ok(vec![(slot, count)]);
         }
+        self.distribute(item, count, self.free_slots())
+    }
+
+    fn free_slots(&self) -> impl Iterator<Item = usize> {
+        (0..OFF).filter(|&i| self.item(i).is_none() && !self.reserved(i))
+    }
+
+    fn distribute(
+        &self,
+        item: Item,
+        count: u32,
+        empty: impl Iterator<Item = usize>,
+    ) -> Result<Vec<(usize, u32)>, String> {
         let mut left = count;
         let mut plan = Vec::new();
         let matching = self
@@ -157,7 +170,6 @@ impl Layout {
             .keys()
             .copied()
             .filter(|&i| self.item(i) == Some(item));
-        let empty = (0..OFF).filter(|&i| self.item(i).is_none() && !self.reserved(i));
         for slot in matching.chain(empty) {
             let n = self.room(slot, item).min(left);
             if n > 0 {
@@ -169,6 +181,31 @@ impl Layout {
             }
         }
         Err("Free a slot in your pack".into())
+    }
+
+    // Share one stream of free slots across all the hearth's returned stacks.
+    // Plan first so even a full pack can't cause a partial return.
+    pub(super) fn return_hearth(&mut self, station: &solfall_sim::Station) -> Result<(), String> {
+        let mut totals = BTreeMap::new();
+        for (item, count) in station.input.iter().chain(station.output.iter()) {
+            *totals.entry(item).or_insert(0) += count;
+        }
+        let mut plans = Vec::new();
+        {
+            let mut empty = self.free_slots();
+            for (item, count) in totals {
+                plans.push((item, self.distribute(item, count, &mut empty)?));
+            }
+        }
+        for (item, plan) in plans {
+            for (slot, n) in plan {
+                self.put(slot, Some(item), self.count(slot) + n, 0);
+            }
+        }
+        if self.auto_sort {
+            self.sort();
+        }
+        Ok(())
     }
 
     pub(super) fn receive(&mut self, item: Item, plan: &[(usize, u32)], explicit: bool) {

@@ -619,6 +619,16 @@ impl Field {
         if keys.just_pressed(KeyF) {
             w.turns = (w.turns + 1) % 4;
         }
+        // The spire itself selects the central bay, even at eye level.
+        // Aiming beside it keeps the ground snap anywhere on the ore bed.
+        let point = if w.selected() == Kind::Drill
+            && let Target::Resource(id) = self.target
+            && let Some(n) = valley.node(id).filter(|n| n.requires_drill())
+        {
+            Some(n.position)
+        } else {
+            point
+        };
         let Some(point) = point else {
             plant.preview(None);
             self.note(format!("Aim at ground or a deck within {BUILD_REACH} m"));
@@ -789,8 +799,8 @@ impl Field {
                     return Err("No selectable recipes".into());
                 };
                 let next = list[cycle(i, list.len(), prev)];
-                f.select(id, next)?;
-                return Ok(String::new());
+                let current = s.recipe;
+                return self.pack.select_recipe(f, id, current, next);
             }
             _ if keys.just_pressed(KeyC) => {
                 self.pack.feed_machine(f, id)?;

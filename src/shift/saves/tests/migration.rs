@@ -20,6 +20,77 @@ fn seed(dir: &Temp, data: &Value) {
 }
 
 #[test]
+fn old_deep_drills_upgrade_only_after_their_exact_claim_matches() {
+    let mut valley = Valley::new(2);
+    let node = *valley.drill_site(-42., -14.).unwrap();
+    let mut field = Field::default();
+    for &(item, count) in StationKind::Drill.cost() {
+        field.works.factory.inventory.add(item, count);
+    }
+    let progress = &mut field.works.factory.progress;
+    progress.studies.extend(Study::ALL);
+    progress.copper_trial = true;
+    progress.electric_plates = 1;
+    let drill = field
+        .works
+        .place(
+            &mut valley,
+            Area {
+                feet: node.position + Vec3::Z * 3.,
+                ground: &|p| valley::height(p.x, p.z),
+                blocked: &crate::install::blocks_spawn,
+            },
+            StationKind::Drill,
+            node.position,
+            0,
+        )
+        .unwrap();
+    for remaining in [0, 123, node.capacity] {
+        let (dir, mut app) = rig();
+        let mut old = snapshot(&field, &valley, &Site::default());
+        if remaining < node.capacity {
+            old["harvest"]["changes"][node.id.to_string()] =
+                json!({"remaining": remaining, "returns_at": null});
+        }
+        old["works"]["factory"]["stations"][drill.to_string()]["deposit"][1] = json!(remaining);
+        let mut bad = old.clone();
+        bad["works"]["factory"]["stations"][drill.to_string()]["deposit"][1] = json!(remaining + 1);
+        assert!(
+            serde_json::from_value::<Snapshot>(bad)
+                .unwrap()
+                .validate()
+                .is_err()
+        );
+        seed(&dir, &old);
+        let path = dir.0.join("manual-1.sav");
+        let original = fs::read(&path).unwrap();
+        tap(&mut app, F9);
+        assert_eq!(fs::read(&path).unwrap(), original);
+        for n in 1..=2 {
+            if n == 2 {
+                tap(&mut app, F6);
+                tap(&mut app, F9);
+            }
+            let f = app.world().resource::<Field>();
+            let v = app.world().resource::<Valley>();
+            assert_eq!(
+                app.world().resource::<Report>().restores,
+                n,
+                "{}",
+                f.message
+            );
+            assert_eq!(f.message, "Loaded Slot 1   ·   Valley 3");
+            assert_eq!(
+                f.works.factory.stations[&drill].deposit,
+                Some((Item::RawCopper, solfall_sim::INFINITE_RESERVE))
+            );
+            assert_eq!(v.remaining(node.id), remaining);
+            assert!(v.drill_site(-42., -14.).is_none());
+        }
+    }
+}
+
+#[test]
 fn zero_hunger_and_retired_goods_migrate_only_on_the_loaded_copy() {
     let (dir, mut app) = rig();
     let mut valley = Valley::new(2);
