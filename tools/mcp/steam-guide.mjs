@@ -113,9 +113,9 @@ await withGame(async game => {
   const linked = await step(6);
   // Unlike first-batch, this workshop has no reserved copper ore.
   assert.equal(linked.field.items['Copper ore'] ?? 0, 0);
-  assert.match(linked.field.objective, /Mine one fresh copper ore/i);
+  assert.match(linked.field.objective, /Mine copper ore\. Save one/i);
   await capture();
-  const trial = await page('Double copper', /Mine one fresh copper ore/i);
+  const trial = await page('Double copper', /Mine copper ore\. Save one/i);
   assert.equal(trial.preview.name, 'Copper ore');
   console.log('Steam guide passed. Pail, river, water, coal, ignition and crusher connection.', linked.frame);
 }, { layout: 0, lowGraphics: true });

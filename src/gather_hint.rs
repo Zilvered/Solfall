@@ -42,7 +42,13 @@ impl Default for GatherHint {
 
 impl GatherHint {
     /// Labels come from current bindings. Omit the group action if it isn't available.
-    pub fn show(&mut self, title: &str, key: &str, action: &str, group: Option<(&str, &str)>) {
+    pub fn show(
+        &mut self,
+        title: &str,
+        key: &str,
+        action: impl std::fmt::Display,
+        group: Option<(&str, &str)>,
+    ) {
         title.clone_into(&mut self.title);
         self.detail.clear();
         write!(self.detail, "[{key}] {action}").unwrap();

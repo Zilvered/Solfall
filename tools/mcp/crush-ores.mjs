@@ -107,7 +107,7 @@ await withGame(async game => {
     const closed = await press('Escape');
     assert.equal(closed.field.items[metal], 3);
     // A single matching copper half would also change this goal to 1/2.
-    assert.match(closed.field.objective, /Mine one fresh copper ore/);
+    assert.match(closed.field.objective, /Mine copper ore\. Save one/);
   }
 
   const saved = await checkpoint(game, 'F6');
@@ -116,6 +116,6 @@ await withGame(async game => {
   assert.deepEqual(loaded.field.items, { 'Water pail': 1, Iron: 3, Tin: 3 });
   assert.equal(machine(loaded, crusher).produced, 4);
   assert.equal(machine(loaded, hearth).produced, 6);
-  assert.match(loaded.field.objective, /Mine one fresh copper ore/);
+  assert.match(loaded.field.objective, /Mine copper ore\. Save one/);
   console.log('Both ores passed. Raw yielded one, crushed yielded two, copper trial still pending.', game.sha256);
 }, { layout: 0, lowGraphics: true });

@@ -23,7 +23,8 @@ await withGame(async game => {
     assert.equal(empty.field.wear, 160);
     assert.equal(empty.field.target, null);
   } else {
-    await take('Copper ore', 1, 'C');
+    const mined = await take('Copper ore', 4, 'C');
+    assert.equal(mined.field.wear, 1);
   }
 
   const x = -42, z = -14;

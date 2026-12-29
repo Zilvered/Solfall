@@ -31,9 +31,10 @@ export async function supplies(game) {
   }
 
   // The opening's pick lasts through the next copper and coal batches.
-  // The spare takes over for the stone outcrop.
+  // Only private batch gathering needs the spare for the stone outcrop.
   const oldPick = await equip('Stone pick');
-  assert.equal(oldPick.field.wear, 256);
+  const quick = oldPick.field.quick_gather;
+  assert.equal(oldPick.field.wear, quick ? 256 : 64);
   await press('V');
   await press('W');
   await take('Stone axe', 1, '2');
@@ -80,10 +81,10 @@ export async function supplies(game) {
   await equip('Stone pick');
   const end = await press('R');
   assert.deepEqual(end.feet, [0, 0, 0]);
-  assert.equal(end.field.wear, 64);
-  assert.equal(end.field.items['Stone pick'], 1);
+  assert.equal(end.field.wear, quick ? 64 : 112);
+  assert.equal(end.field.items['Stone pick'], quick ? 1 : 2);
   const shovel = end.field.pack.shortcuts.indexOf('Stone shovel');
-  assert.equal(end.field.hud.slots[shovel].uses, 192);
+  assert.equal(end.field.hud.slots[shovel].uses, quick ? 192 : 336);
   assert.ok((await press('Tab')).pack);
   await game.capture();
   assert.ok(!(await press('Escape')).pack);
