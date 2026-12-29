@@ -321,10 +321,13 @@ pub(in crate::shift) fn refresh(
             ),
             Caption::Progress => (format!("{}%", (s.fraction() * 100.) as u32), GOLD),
             Caption::Input if s.kind == Kind::Drill => (
-                s.deposit.map_or_else(
-                    || "No deposit".into(),
-                    |(item, n)| format!("{n} {} left", item.name()),
-                ),
+                match s.deposit {
+                    None => "No deposit".into(),
+                    Some((item, solfall_sim::INFINITE_RESERVE)) => {
+                        format!("{} · Infinite", item.name())
+                    }
+                    Some((item, n)) => format!("{n} {} left", item.name()),
+                },
                 MUTED,
             ),
             Caption::Input => (stock(&s.input, "Loaded"), MUTED),

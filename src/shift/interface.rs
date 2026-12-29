@@ -335,10 +335,15 @@ fn prompt(field: &Field, valley: &Valley, hint: &mut GatherHint) {
                 hint.clear();
                 return;
             }
-            let title = format!("{} · {count} left", node.kind.item().name());
+            let name = node.kind.item().name();
+            let title = if node.requires_drill() {
+                format!("Deep {name} · Infinite")
+            } else {
+                format!("{name} · {count} left")
+            };
             let group = |label| QUICK_GATHER.then_some((key_label(BATCH_KEY), label));
             match field.method(node) {
-                Method::DrillOnly => hint.blocked(&format!("Deep {title}"), field.drill_hint()),
+                Method::DrillOnly => hint.blocked(&title, field.drill_hint()),
                 Method::Gather => hint.show(&title, key, "Gather", group("Take batch")),
                 Method::Chip => hint.show(&title, key, "Chip by hand", None),
                 Method::Mine => {

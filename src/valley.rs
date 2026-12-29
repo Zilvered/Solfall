@@ -22,6 +22,9 @@ pub use render::{ValleyPlugin, fog};
 const ACROSS: usize = 10;
 const CHUNK: f32 = LIMIT * 2. / ACROSS as f32;
 const COUNT: usize = ACROSS * ACROSS;
+// The exposed spire blocks movement. The surrounding ore bed is walkable.
+const SPIRE_RADIUS: f32 = 0.46;
+const DEEP_DRILL_RADIUS: f32 = 3.0;
 // Bump for incompatible changes to live node IDs, positions or yields.
 const LEGACY_GENERATOR: u32 = 1;
 const GENERATOR: u32 = 2;
@@ -148,6 +151,12 @@ impl Node {
         self.deep
     }
 
+    /// Both new placements and restored claims use the snapped drill center.
+    pub(crate) fn supports_drill_at(&self, center: Vec2) -> bool {
+        let radius = if self.deep { DEEP_DRILL_RADIUS } else { 1.5 };
+        self.kind.drillable() && self.position.xz().distance_squared(center) <= radius * radius
+    }
+
     fn solid(&self) -> bool {
         (self.height > 1. && matches!(self.kind, ResourceKind::Wood | ResourceKind::Resin))
             || self.kind.drillable()
@@ -248,8 +257,8 @@ impl Valley {
         {
             return Err("Incompatible valley layout or generator");
         }
-        // Old worlds retain the exact reserves and collision shapes under
-        // existing drills, buildings and the player's feet.
+        // Preserve the old terrain state, including cleared spires under
+        // existing buildings or the player's feet.
         let mut v = Self::generate(layout, state.generator);
         // Remove only known retired IDs. Out-of-range IDs still fail validation.
         state.changes.retain(|&id, _| !v.resources.retired(id));
@@ -285,8 +294,18 @@ impl Valley {
             .map_or(node.capacity, |c| c.remaining)
     }
 
+    /// Physical surface stock. Older saves may have already cleared a spire.
     pub fn remaining(&self, id: u32) -> u32 {
         self.node(id).map_or(0, |n| self.stock(n))
+    }
+
+    /// A deep bed keeps supplying its drill even under a previously cleared spire.
+    pub(crate) fn drill_reserve(&self, id: u32) -> u32 {
+        match self.node(id) {
+            Some(n) if n.requires_drill() => solfall_sim::INFINITE_RESERVE,
+            Some(n) => self.stock(n),
+            None => 0,
+        }
     }
 
     fn exposed(&self, id: u32) -> Option<&Node> {
@@ -309,11 +328,26 @@ impl Valley {
         self.harvest(id, quantity, now)
     }
 
-    /// Shared withdrawal. Limit the request to inventory or output space
+    /// Surface withdrawal. Limit the request to inventory or output space
     /// before calling. Charge only the returned amount. Time is elapsed
     /// unpaused whole seconds, preserved across save and load.
     pub fn harvest(&mut self, id: u32, quantity: u32, now: u64) -> u32 {
         let Some(&n) = self.node(id) else { return 0 };
+        if n.requires_drill() {
+            return 0;
+        }
+        self.withdraw(n, quantity, now)
+    }
+
+    // The offline stress fixture needs a bare deck, including the spires.
+    #[cfg(feature = "benchmark")]
+    pub(crate) fn clear_for_benchmark(&mut self, id: u32) {
+        if let Some(&n) = self.node(id) {
+            self.withdraw(n, u32::MAX, 0);
+        }
+    }
+
+    fn withdraw(&mut self, n: Node, quantity: u32, now: u64) -> u32 {
         let available = self.stock(&n);
         let take = quantity.min(available);
         if take == 0 {
@@ -326,7 +360,7 @@ impl Valley {
             returns_at = n.kind.renewal().map(|delay| now.saturating_add(delay));
         }
         self.state.changes.insert(
-            id,
+            n.id,
             Change {
                 remaining,
                 returns_at,
@@ -354,11 +388,11 @@ impl Valley {
         });
     }
 
-    /// Find the closest free, unspent seam from a snapped drill center.
+    /// Find the closest free bed or unspent surface seam from a snapped drill center.
     pub fn drill_site(&self, x: f32, z: f32) -> Option<&Node> {
         let p = Vec2::new(x, z);
-        self.nearby(p, 1.5)
-            .filter(|n| n.kind.drillable() && n.position.xz().distance_squared(p) <= 1.5 * 1.5)
+        self.unclaimed_nearby(p, DEEP_DRILL_RADIUS)
+            .filter(|n| n.supports_drill_at(p) && (n.requires_drill() || self.stock(n) > 0))
             .min_by(|a, b| {
                 a.position
                     .xz()
@@ -404,14 +438,20 @@ impl Valley {
             })
     }
 
-    fn nearby(&self, p: Vec2, radius: f32) -> impl Iterator<Item = &Node> {
+    fn unclaimed_nearby(&self, p: Vec2, radius: f32) -> impl Iterator<Item = &Node> {
         (cell(p.y - radius)..=cell(p.y + radius))
             .flat_map(move |z| {
                 (cell(p.x - radius)..=cell(p.x + radius)).map(move |x| z * ACROSS + x)
             })
             .filter_map(|i| self.chunks.get(i))
             .flat_map(|c| c.ids.iter().copied())
-            .filter_map(|id| self.exposed(id))
+            .filter(|&id| !self.drilled[id as usize])
+            .filter_map(|id| self.node(id))
+    }
+
+    fn nearby(&self, p: Vec2, radius: f32) -> impl Iterator<Item = &Node> {
+        self.unclaimed_nearby(p, radius)
+            .filter(|n| self.stock(n) > 0)
     }
 
     /// Append local trunk and rock obstacles. The caller owns boundary

@@ -14,7 +14,7 @@ use crate::{
 use bevy::prelude::*;
 use geometry::{in_reach, overlap, player_in, ray_box};
 use serde::{Deserialize, Serialize};
-use solfall_sim::{Factory, HZ, Id, StationKind, Tile};
+use solfall_sim::{Factory, HZ, INFINITE_RESERVE, Id, StationKind, Tile};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const REACH: f32 = 6.0;
@@ -45,7 +45,7 @@ pub struct Area<'a> {
 pub struct Installations {
     pub factory: Factory,
     pub turns: BTreeMap<Id, u8>,
-    /// Station id to the single finite seam it has claimed.
+    /// Station id to the single seam or deep bed it has claimed.
     pub deposits: BTreeMap<Id, u32>,
     // The simulation bills whole metres of rise. Keep the actual terrain height
     // separately so an intake on the bank neither floats nor sinks on restore.
@@ -322,7 +322,7 @@ impl Installations {
             // valley borrow and the station is a fresh drill.
             let item = valley.node(seam).unwrap().kind.item();
             self.factory
-                .set_deposit(id, item, valley.remaining(seam))
+                .set_deposit(id, item, valley.drill_reserve(seam))
                 .expect("fresh drill");
             assert!(valley.set_drilled(seam, true));
             self.deposits.insert(id, seam);
@@ -397,6 +397,9 @@ impl Installations {
     pub fn tick(&mut self, valley: &mut Valley) {
         for (&id, &seam) in &self.deposits {
             let (item, count) = self.factory.stations[&id].deposit.expect("claimed drill");
+            if count == INFINITE_RESERVE {
+                continue;
+            }
             let remaining = valley.remaining(seam);
             if remaining < count {
                 self.factory
@@ -407,6 +410,9 @@ impl Installations {
         self.factory.tick();
         for (&id, &seam) in &self.deposits {
             let (_, count) = self.factory.stations[&id].deposit.unwrap();
+            if count == INFINITE_RESERVE {
+                continue;
+            }
             let spent = valley.remaining(seam) - count;
             debug_assert!(spent <= 1);
             if spent != 0 {
@@ -445,10 +451,13 @@ impl Installations {
             if s.kind == StationKind::Drill {
                 let key = seam.ok_or("Missing drill claim")?;
                 let node = valley.node(key).ok_or("Unknown drill claim")?;
+                // A previous build saved finite deep reserves. Accept only the
+                // exact mineral and count in the corresponding terrain record.
+                let item = node.kind.item();
                 if !claimed.insert(key)
-                    || !node.kind.drillable()
-                    || node.position.xz().distance_squared(base.xz()) > 1.5 * 1.5
-                    || s.deposit != Some((node.kind.item(), valley.remaining(key)))
+                    || !node.supports_drill_at(base.xz())
+                    || (s.deposit != Some((item, valley.drill_reserve(key)))
+                        && s.deposit != Some((item, valley.remaining(key))))
                 {
                     return Err("Drill and valley reserves disagree".into());
                 }

@@ -284,6 +284,12 @@ impl Live<'_> {
             .checked
             .into_inner()
             .ok_or("Save validation incomplete")?;
+        // Upgrade old finite deep claims only after the entire save passed
+        // validation. Surface seams keep their exact remaining stock.
+        for (&id, &seam) in &snapshot.works.deposits {
+            let drill = snapshot.works.factory.stations.get_mut(&id).unwrap();
+            drill.deposit.as_mut().unwrap().1 = region.drill_reserve(seam);
+        }
         // A past route may now hit the side of a building or share a
         // socket. Return only those sections on the validated, in-memory
         // copy, before reconciling the pack or replacing the live world.

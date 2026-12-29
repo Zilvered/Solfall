@@ -1,5 +1,5 @@
 use super::{Node, Paint, Scatter, TAU, Yard, height, radial, rgb};
-use crate::valley::ResourceKind::*;
+use crate::valley::{DEEP_DRILL_RADIUS, ResourceKind::*};
 use bevy::prelude::*;
 
 pub(super) fn draw(y: &mut Yard, n: &Node, detailed: bool) {
@@ -40,11 +40,8 @@ fn lump(y: &mut Yard, p: Vec3, r: Vec3, c: Vec3, rng: &mut Scatter) {
     }
 }
 
-fn outcrop(y: &mut Yard, n: &Node, rng: &mut Scatter, detailed: bool) {
-    // Copper has an oxidized band under its native metal. Long, pale
-    // cassiterite blades, red iron nodules and low coal beds have different
-    // silhouettes as well as separate palettes.
-    let (host, seam, crystal) = match n.kind {
+fn minerals(n: &Node) -> (u32, u32, u32) {
+    match n.kind {
         Copper => (0x644e43, 0x569687, 0xd17c4e),
         Tin => (0x525a65, 0x8e9ba2, 0xc4cfca),
         Iron => (0x543c37, 0x9e533b, 0x80746b),
@@ -52,7 +49,123 @@ fn outcrop(y: &mut Yard, n: &Node, rng: &mut Scatter, detailed: bool) {
         Clay => (0xa44f32, 0xc46b42, 0xde8955),
         Sand => (0xb59762, 0xe2be7c, 0xffe6a1),
         _ => (0x74716a, 0xaba79b, 0xcebfaa),
+    }
+}
+
+/// The ore vein is cut into the surface triangles. It stays visible at
+/// either detail level without decals, transparent layers or extra entities.
+pub(super) fn deposit(y: &mut Yard, n: &Node, claimed: bool) {
+    let (host, seam, crystal) = minerals(n);
+    let (rock, oxide, metal) = (rgb(host), rgb(seam), rgb(crystal));
+    let mut rng = Scatter(n.id.wrapping_mul(16981).wrapping_add(838291));
+    let heading = rng.unit() * TAU;
+    let p = n.position;
+    let axis = radial(heading);
+    let cross = axis.cross(Vec3::Y);
+    let radius = DEEP_DRILL_RADIUS + 0.34;
+    // Cross sections of two fractured veins. Jitter the breaks along and
+    // across the fault, keeping the corners ordered so faces never fold.
+    let mut bed = [[Vec3::ZERO; 8]; 12];
+    for (i, row) in bed.iter_mut().enumerate() {
+        let x = i as f32 / 11. * 1.94 - 0.97;
+        let width = radius * (1. - x * x).sqrt();
+        let along = x * radius + 0.15 * rng.signed();
+        let main = 0.12 * rng.signed() - 0.17 * x;
+        let spur = 0.64 + 0.09 * rng.signed();
+        let lanes = [
+            -1. + 0.07 * rng.signed(),
+            -0.65 + 0.15 * rng.signed(),
+            main - 0.04 - 0.12 * rng.unit(),
+            main,
+            main + 0.04 + 0.05 * rng.unit(),
+            spur - 0.01 - 0.12 * rng.unit(),
+            spur,
+            1. + 0.07 * rng.signed(),
+        ];
+        for (point, lane) in row.iter_mut().zip(lanes) {
+            let v = p + axis * along + cross * (lane * width);
+            *point = v.with_y(height(v.x, v.z) + 0.046 + 0.046 * rng.unit());
+        }
+    }
+    let edge = |y: &mut Yard, a: Vec3, b: Vec3| {
+        let buried = |v: Vec3| v + (v - p).with_y(0.) * 0.054 - Vec3::Y * 0.21;
+        band(y, [buried(a), buried(b)], [a, b], rock);
     };
+    for (i, pair) in bed.windows(2).enumerate() {
+        let (a, b) = (pair[0], pair[1]);
+        for j in 0..7 {
+            let mineral = match j {
+                2 => metal,
+                3 => oxide,
+                5 if i % 4 != 0 => metal.lerp(oxide, 0.17),
+                _ => rock.lerp(oxide, rng.unit() * 0.36),
+            };
+            let c = mineral * (0.91 + 0.28 * rng.signed());
+            y.flat([a[j], b[j], a[j + 1]], c);
+            y.flat([a[j + 1], b[j], b[j + 1]], c * (1. + 0.28 * rng.signed()));
+        }
+        edge(y, a[0], b[0]);
+        edge(y, a[7], b[7]);
+    }
+    for row in [&bed[0], &bed[bed.len() - 1]] {
+        for pair in row.windows(2) {
+            edge(y, pair[0], pair[1]);
+        }
+    }
+    // Low chips break up the outer lip, clear of the drill centers.
+    for i in 0..6 {
+        let bearing = heading + i as f32 * TAU / 6. + 0.32 * rng.signed();
+        for (offset, size, color) in [(0., 0.26, rock), (0.081, 0.17, metal)] {
+            let v = p + radial(bearing + offset) * (radius + 0.14 * rng.unit());
+            let root = v.with_y(height(v.x, v.z) + 0.028);
+            lump(
+                y,
+                root,
+                Vec3::new(size, size * 0.58, size * 1.27),
+                color,
+                &mut rng,
+            );
+        }
+    }
+    if claimed {
+        return;
+    }
+
+    // A split crystal crown fits inside one narrow collision footprint.
+    // The smaller blades share the same root and lean away from the core.
+    for (offset, width, h) in [
+        (0., 0.74, 1.),
+        (1.4, 0.33, 0.59),
+        (3.6, 0.32, 0.39),
+        (5.2, 0.28, 0.26),
+    ] {
+        let lean = radial(heading + offset) * n.radius;
+        let root = if h == 1. { p } else { p + lean * 0.61 };
+        let rise = Vec3::Y * (n.height * h);
+        let tip = root + rise + lean * 0.34;
+        let mut blade = [[Vec3::ZERO; 3]; 5];
+        for (i, points) in blade.iter_mut().enumerate() {
+            let side = radial(heading + offset + i as f32 * TAU / 5.) * n.radius * width;
+            *points = [
+                root + side,
+                root + side * 0.88 + rise * (0.34 + 0.17 * rng.signed()),
+                root + side * 0.58 + rise * (0.75 + 0.15 * rng.signed()) + lean * 0.13,
+            ];
+        }
+        for i in 0..blade.len() {
+            let a = blade[i];
+            let b = blade[(i + 1) % blade.len()];
+            let sun = 0.52 + 0.84 * light((a[0] + b[0] - 2. * root).normalize_or_zero());
+            let face = if i % 3 == 0 { oxide } else { metal };
+            band(y, [a[0], b[0]], [a[1], b[1]], rock.lerp(face, 0.63) * sun);
+            band(y, [a[1], b[1]], [a[2], b[2]], face * sun);
+            y.flat([a[2], b[2], tip], metal * (sun + 0.41));
+        }
+    }
+}
+
+fn outcrop(y: &mut Yard, n: &Node, rng: &mut Scatter, detailed: bool) {
+    let (host, seam, crystal) = minerals(n);
     let p = n.position;
     let r = n.radius;
     let h = n.height;
@@ -75,7 +188,7 @@ fn outcrop(y: &mut Yard, n: &Node, rng: &mut Scatter, detailed: bool) {
         let b = arc[(i + 1) % 7];
         let facing = light((a[0] + b[0] - 2. * p).normalize_or_zero());
         let rock = rgb(host) * (0.54 + 0.7 * facing);
-        if detailed || n.requires_drill() {
+        if detailed {
             for k in 0..3 {
                 let c = if k == 1 {
                     rgb(seam) * (0.56 + 0.76 * facing)
@@ -88,16 +201,6 @@ fn outcrop(y: &mut Yard, n: &Node, rng: &mut Scatter, detailed: bool) {
             band(y, [a[0], b[0]], [a[3], b[3]], rock.lerp(rgb(seam), 0.21));
         }
         y.flat([a[3], b[3], crown], rock.lerp(rgb(crystal), 0.37));
-    }
-    // Keep the tall cluster and its mineral bands recognizable at low detail.
-    if n.requires_drill() {
-        for i in 0..5 {
-            let side = radial(heading + i as f32 * TAU / 5.);
-            let center = p + side * (r * 0.72) + Vec3::Y * (h * 0.48);
-            let size = Vec3::new(r * 0.27, h * (0.35 + 0.12 * rng.unit()), r * 0.26);
-            let mineral = if i % 2 == 0 { crystal } else { seam };
-            lump(y, center, size, rgb(mineral), rng);
-        }
     }
     if !detailed {
         return;
@@ -291,10 +394,11 @@ pub(super) fn shadow(y: &mut Yard, n: &Node) {
     let p = n.position;
     let axis = -crate::yard::SUN.with_y(0.);
     let tree = matches!(n.kind, Wood | Resin) && n.height > 1.;
+    let lift = if n.requires_drill() { 0.09 } else { 0.017 };
     let shade = rgb(0x172631);
     let mut fan = |center: Vec3, along: f32, across: f32, opacity: f32| {
         let sample = |mut v: Vec3| {
-            v.y = height(v.x, v.z) + 0.017;
+            v.y = height(v.x, v.z) + lift;
             v
         };
         for i in 0..9 {

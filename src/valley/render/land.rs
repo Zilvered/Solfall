@@ -1,4 +1,4 @@
-use super::{Paint, Scatter, Yard, radial, rgb};
+use super::{DEEP_DRILL_RADIUS, Paint, Scatter, Yard, radial, rgb};
 use crate::valley::{CHUNK, geography::*};
 use bevy::prelude::*;
 use std::f32::consts::TAU;
@@ -145,7 +145,7 @@ fn stream(geo: &mut Yard, z: f32, rng: &mut Scatter) {
     }
 }
 
-pub(super) fn meadow(geo: &mut Yard, corner: Vec2, seed: u32) {
+pub(super) fn meadow(geo: &mut Yard, corner: Vec2, seed: u32, deposits: &[Vec2]) {
     let mut rng = Scatter(0x5703 + seed * 7919);
     for _ in 0..600 {
         let x = corner.x + rng.unit() * CHUNK;
@@ -162,12 +162,22 @@ pub(super) fn meadow(geo: &mut Yard, corner: Vec2, seed: u32) {
         let angle = rng.unit() * TAU;
         let tuft = if reeds { 0.52 } else { 0.17 };
         let straw = rgb(0x91a553).lerp(rgb(0xffce73), 0.63 * rng.unit());
+        // Leave the bed and its broken edge bare, including under a drill.
+        // Advance the same seed so unrelated clumps do not move.
+        let bare = deposits
+            .iter()
+            .any(|p| p.distance_squared(Vec2::new(x, z)) < (DEEP_DRILL_RADIUS + 0.65).powi(2));
         for k in 0..5 {
+            let offset = 0.09 + 0.24 * rng.unit();
+            let length = 0.51 + rng.unit();
+            if bare {
+                continue;
+            }
             let dir = radial(angle + k as f32 * 2.4);
-            let mut p = Vec3::new(x, 0., z) + dir * (0.09 + 0.24 * rng.unit());
+            let mut p = Vec3::new(x, 0., z) + dir * offset;
             p.y = height(p.x, p.z) - 0.03;
             let w = dir.cross(Vec3::Y) * 0.048;
-            let tip = p + (Vec3::Y + dir * 0.53) * tuft * (0.51 + rng.unit());
+            let tip = p + (Vec3::Y + dir * 0.53) * tuft * length;
             geo.tint([p - w, p + w, tip], [rgb(0x576333), rgb(0x6e833a), straw]);
         }
     }

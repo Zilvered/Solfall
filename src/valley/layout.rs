@@ -90,7 +90,7 @@ impl Layout {
             // level drill pads as industrial deposits throughout the valley.
             if node.kind.drillable() && node.height >= 1.42 && industrial_site(node.position) {
                 node.deep = true;
-                node.radius *= 1.27;
+                node.radius = super::SPIRE_RADIUS;
                 node.height += 0.58;
                 continue;
             }
@@ -113,7 +113,7 @@ impl Layout {
         ] {
             self.add(Some(kind), x, z, height);
             let node = self.nodes.last_mut().expect("new deposit");
-            node.radius *= 1.27;
+            node.radius = super::SPIRE_RADIUS;
             node.deep = true;
         }
     }

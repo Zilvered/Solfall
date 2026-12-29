@@ -326,7 +326,7 @@ impl Field {
             .progress
             .researched(solfall_sim::Study::PoweredExtraction)
         {
-            "B → LV drill · Place on this deposit"
+            "B → LV drill · Place on this deposit's flat ore bed"
         } else {
             "Needs LV drill · Mine low seams"
         }
@@ -442,7 +442,13 @@ fn aim(
         .map_or(max_reach, |hit| hit.distance);
     let station = works.pick(eye, forward, reach);
     if let Some(hit) = valley.pick(eye, forward, station.map_or(reach, |(_, d)| d)) {
-        return if hit.distance <= REACH {
+        // Deep spires are drill targets out to construction range. Never
+        // extend the reach of a hand tool on harvestable resources.
+        return if hit.distance <= REACH
+            || valley
+                .node(hit.id)
+                .is_some_and(valley::Node::requires_drill)
+        {
             Target::Resource(hit.id)
         } else {
             Target::Air

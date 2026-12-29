@@ -324,7 +324,9 @@ impl Factory {
             return;
         }
         let (product, count, mark) = if let Some((i, n)) = &mut m.deposit {
-            *n -= 1;
+            if *n != INFINITE_RESERVE {
+                *n -= 1;
+            }
             (
                 *i,
                 1,

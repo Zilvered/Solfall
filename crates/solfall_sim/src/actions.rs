@@ -175,8 +175,12 @@ impl Factory {
         if m.kind != Drill || !item.mineral() {
             return Err("Place a drill at a mineral deposit".into());
         }
-        if m.deposit.is_some_and(|(i, q)| item != i || q < remaining) {
-            return Err("This drill is bound to a finite deposit".into());
+        if let Some((ore, stock)) = m.deposit
+            && (item != ore
+                || remaining > stock
+                || (stock == INFINITE_RESERVE && remaining != stock))
+        {
+            return Err("This drill is bound to its original deposit".into());
         }
         m.deposit = Some((item, remaining));
         Ok(())

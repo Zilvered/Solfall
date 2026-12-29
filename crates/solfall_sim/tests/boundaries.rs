@@ -486,6 +486,51 @@ fn blocked_work_charges_nothing_and_resumes_without_restarting() {
 }
 
 #[test]
+fn deep_drill_keeps_its_reserve_but_needs_power_and_output_room() {
+    let mut f = lab();
+    let boiler = hot(&mut f);
+    let intake = put(&mut f, K::Intake, -1, 0);
+    let turbine = put(&mut f, K::Turbine, 1, 0);
+    let drill = put(&mut f, K::Drill, 2, 0);
+    f.set_deposit(drill, RawCopper, INFINITE_RESERVE).unwrap();
+    assert!(f.set_deposit(drill, RawCopper, 1).is_err());
+    assert!(f.set_deposit(drill, RawIron, INFINITE_RESERVE).is_err());
+    run(&mut f, 5);
+    assert_eq!(f.station_state(drill), StationState::NeedsService);
+    assert_eq!(f.stations[&drill].produced, 0);
+
+    wire(&mut f, intake, boiler);
+    wire(&mut f, boiler, turbine);
+    wire(&mut f, turbine, drill);
+    f.set_paused(drill, true).unwrap();
+    run(&mut f, 5);
+    assert_eq!(f.stations[&drill].power_used, 0);
+    f.set_paused(drill, false).unwrap();
+    run(&mut f, 5 * BUFFER);
+    assert_eq!(f.stations[&drill].output.get(RawCopper), BUFFER);
+    assert_eq!(f.station_state(drill), StationState::OutputFull);
+    let power = f.stations[&drill].power_used;
+    run(&mut f, 10);
+    assert_eq!(f.stations[&drill].power_used, power);
+    f = reload(&f);
+    assert_eq!(
+        f.stations[&drill].deposit,
+        Some((RawCopper, INFINITE_RESERVE))
+    );
+
+    let furnace = put(&mut f, K::ElectricFurnace, 3, 0);
+    wire(&mut f, drill, furnace);
+    run(&mut f, 10);
+    assert!(f.progress.automatic_copper);
+    assert!(f.stations[&drill].produced > u64::from(BUFFER));
+    assert_eq!(
+        f.stations[&drill].deposit,
+        Some((RawCopper, INFINITE_RESERVE))
+    );
+    f.validate().unwrap();
+}
+
+#[test]
 fn hand_transfers_cannot_forge_mining_evidence_or_delivered_coils() {
     let mut f = lab();
     let boiler = hot(&mut f);
@@ -506,6 +551,7 @@ fn hand_transfers_cannot_forge_mining_evidence_or_delivered_coils() {
     }
     f.start_order(bench).unwrap();
     f.set_deposit(drill, RawCopper, 1).unwrap();
+    assert!(f.set_deposit(drill, RawCopper, INFINITE_RESERVE).is_err());
     run(&mut f, 5);
     assert!(f.set_deposit(drill, RawCopper, 1).is_err());
     f.collect(drill).unwrap();

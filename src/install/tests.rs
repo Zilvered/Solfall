@@ -153,6 +153,47 @@ fn deck_support_and_upgraded_height_rechecked() {
 }
 
 #[test]
+fn a_drill_on_the_outer_bay_owns_the_whole_ore_bed_through_reload() {
+    for layout in 0..=2 {
+        let mut v = Valley::new(layout);
+        let mut i = rig();
+        let center = p(-42., -14.);
+        let node = *v.drill_site(center.x, center.z).unwrap();
+        assert!(node.requires_drill());
+        assert_eq!(v.harvest(node.id, 7, 0), 0);
+        for dx in [-2., 0., 2.] {
+            for dz in [-2., 0., 2.] {
+                let point = center + Vec3::new(dx, 0., dz);
+                let (ghost, check) = i.preview(&v, area(center + 5. * Vec3::Z), Drill, point, 0);
+                assert!(ghost.valid, "{point:?}: {check:?}");
+            }
+        }
+        let outside = center + 4. * Vec3::X;
+        let near = area(center + 5. * Vec3::Z);
+        assert!(i.place(&mut v, near, Drill, outside, 0).is_err());
+        let edge = center + Vec3::new(2., 0., 2.);
+        let id = place(&mut i, &mut v, Drill, edge, 0);
+        assert_eq!(i.deposits[&id], node.id);
+        assert_eq!(
+            i.factory.stations[&id].deposit,
+            Some((node.kind.item(), INFINITE_RESERVE))
+        );
+        assert!(
+            i.place(&mut v, near, Drill, center - 2. * Vec3::X, 0)
+                .is_err()
+        );
+        let mut restored = Valley::restore(layout, v.state().clone()).unwrap();
+        i.validate(&mut restored, near).unwrap();
+        assert!(restored.drill_site(center.x, center.z).is_none());
+        // Dismantling must not respawn the spire through the player.
+        assert!(i.dismantle(&mut restored, center, id).is_err());
+        i.dismantle(&mut restored, near.feet, id).unwrap();
+        assert_eq!(restored.drill_site(center.x, center.z).unwrap().id, node.id);
+        assert_eq!(restored.drill_reserve(node.id), INFINITE_RESERVE);
+    }
+}
+
+#[test]
 fn each_layout_claims_its_actual_seam_once_across_edits_and_load() {
     for layout in 0..=2 {
         let mut v = Valley::new(layout);

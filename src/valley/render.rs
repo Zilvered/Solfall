@@ -4,7 +4,9 @@ mod ground;
 mod land;
 mod props;
 
-use super::{ACROSS, CHUNK, COUNT, LIMIT, Node, Valley, height, layout::Scatter};
+use super::{
+    ACROSS, CHUNK, COUNT, DEEP_DRILL_RADIUS, LIMIT, Node, Valley, height, layout::Scatter,
+};
 use crate::{Graphics, backdrop, yard::Yard};
 use bevy::prelude::*;
 use std::f32::consts::TAU;
@@ -71,6 +73,7 @@ struct Scene {
     marker: Option<Entity>,
     selected: Option<u32>,
     batches: Vec<Batch>,
+    deposits: Vec<Vec2>,
     solid: Handle<StandardMaterial>,
     shade: Handle<StandardMaterial>,
 }
@@ -148,6 +151,12 @@ fn sync(
         scene.solid = materials.add(material(true, AlphaMode::Opaque));
         scene.shade = materials.add(material(true, AlphaMode::Blend));
         scene.batches = (0..COUNT).map(|_| Batch::default()).collect();
+        scene.deposits = valley
+            .nodes()
+            .iter()
+            .filter(|n| n.requires_drill())
+            .map(|n| n.position.xz())
+            .collect();
         let mut sky = Yard::default();
         backdrop::panorama(&mut sky, Some(fog().color));
         scene.sky = spawn(
@@ -200,8 +209,8 @@ fn sync(
         if dirty || props_changed {
             remove(&mut commands, &mut batch.geometry);
             let mut geo = Yard::default();
-            for n in exposed(&valley, i) {
-                props::draw(&mut geo, n, detail != 0);
+            for &id in &valley.chunks[i].ids {
+                draw_resource(&mut geo, &valley, id, detail != 0);
             }
             batch.geometry = spawn(&mut commands, geo, &scene.solid, 1.);
         }
@@ -209,7 +218,7 @@ fn sync(
             remove(&mut commands, &mut batch.meadow);
             if grass != 0 {
                 let mut meadow = Yard::default();
-                land::meadow(&mut meadow, corner, i as u32);
+                land::meadow(&mut meadow, corner, i as u32, &scene.deposits);
                 batch.meadow = spawn(&mut commands, meadow, &scene.solid, 1.);
             }
         }
@@ -251,9 +260,24 @@ fn exposed(valley: &Valley, i: usize) -> impl Iterator<Item = &Node> {
         .filter_map(|id| valley.exposed(id))
 }
 
+// A drill replaces the spire but leaves the mineral bed under its feet.
+fn draw_resource(geo: &mut Yard, valley: &Valley, id: u32, detailed: bool) {
+    let Some(n) = valley.node(id) else { return };
+    let claimed = valley.drilled[id as usize];
+    if n.requires_drill() {
+        props::deposit(geo, n, claimed || valley.stock(n) == 0);
+    } else if !claimed && valley.stock(n) > 0 {
+        props::draw(geo, n, detailed);
+    }
+}
+
 fn marker(n: &Node) -> Yard {
     let mut geo = Yard::default();
-    let r = n.radius + 0.16;
+    let (r, lift) = if n.requires_drill() {
+        (DEEP_DRILL_RADIUS, 0.115)
+    } else {
+        (n.radius + 0.16, 0.038)
+    };
     // Broken cream brackets follow the local slope without obscuring the plant.
     for i in 0..24 {
         if i % 6 >= 4 {
@@ -261,7 +285,7 @@ fn marker(n: &Node) -> Yard {
         }
         let corner = |j: i32, radius: f32| {
             let mut p = n.position + radial(j as f32 * TAU / 24.) * radius;
-            p.y = height(p.x, p.z) + 0.038;
+            p.y = height(p.x, p.z) + lift;
             p
         };
         let [a, b, c, d] = [
@@ -309,6 +333,64 @@ impl Paint for Yard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clearing_a_drill_bed_does_not_reroll_the_meadow() {
+        let mut original = Yard::default();
+        let mut cleared = Yard::default();
+        let corner = Vec2::splat(-CHUNK);
+        land::meadow(&mut original, corner, 44, &[]);
+        let bed = Vec3::from(original.points[0]).xz();
+        land::meadow(&mut cleared, corner, 44, &[bed]);
+        assert!(!cleared.points.is_empty() && cleared.points.len() < original.points.len());
+        let mut before = original.points.into_iter();
+        for p in cleared.points {
+            assert!(Vec3::from(p).xz().distance(bed) > DEEP_DRILL_RADIUS);
+            assert!(before.any(|old| old == p));
+        }
+    }
+
+    #[test]
+    fn drilling_hides_only_the_spire_and_legacy_cleared_beds_stay_flat() {
+        let mut valley = Valley::new(0);
+        let n = *valley.drill_site(-42., -14.).unwrap();
+        assert!(n.requires_drill());
+        let geometry = |valley: &Valley, detailed| {
+            let mut y = Yard::default();
+            draw_resource(&mut y, valley, n.id, detailed);
+            y.points.into_iter().map(Vec3::from).collect::<Vec<_>>()
+        };
+        let raised = geometry(&valley, true);
+        assert_eq!(raised, geometry(&valley, false));
+        assert!(raised.iter().any(|v| v.y >= n.position.y + n.height));
+        assert!(valley.set_drilled(n.id, true));
+        let bed = geometry(&valley, true);
+        assert!(
+            bed.iter()
+                .any(|v| v.xz().distance(n.position.xz()) > DEEP_DRILL_RADIUS)
+        );
+        for v in &bed {
+            let on_rim = v.xz().distance(n.position.xz()) > DEEP_DRILL_RADIUS;
+            assert!(v.y - height(v.x, v.z) < if on_rim { 0.2 } else { 0.1 });
+        }
+        assert!(raised.starts_with(&bed));
+        assert!(
+            raised[bed.len()..]
+                .iter()
+                .all(|v| v.xz().distance(n.position.xz()) <= n.radius + 0.001)
+        );
+        assert!(valley.set_drilled(n.id, false));
+        assert_eq!(raised, geometry(&valley, true));
+        valley.state.changes.insert(
+            n.id,
+            super::super::Change {
+                remaining: 0,
+                returns_at: None,
+            },
+        );
+        assert_eq!(bed, geometry(&valley, true));
+        assert_eq!(valley.drill_site(-42., -14.).unwrap().id, n.id);
+    }
 
     #[test]
     fn motion_keeps_nearby_cells_but_a_new_distance_resets_the_margin() {

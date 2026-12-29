@@ -90,7 +90,8 @@ fn new_valleys_only_resize_the_original_ores_and_append_deep_deposits() {
             if n.requires_drill() {
                 assert!(n.kind.drillable() && n.position.xz().length() >= 90.);
                 assert_eq!(n.capacity, before.capacity);
-                assert!(n.radius > before.radius && n.height > before.height);
+                assert_eq!(n.radius, SPIRE_RADIUS);
+                assert!(n.height > before.height);
             } else if n.kind.drillable() {
                 assert!(n.radius < before.radius && (0.96..1.1).contains(&n.height));
                 assert!(n.capacity <= 160);
@@ -102,6 +103,25 @@ fn new_valleys_only_resize_the_original_ores_and_append_deep_deposits() {
             }
         }
     }
+}
+
+#[test]
+fn deep_ore_beds_are_walkable_and_only_the_spire_blocks_aim() {
+    let v = Valley::new(0);
+    let n = v.drill_site(-42., -14.).unwrap();
+    let eye = n.position + Vec3::new(0., 1.65, 4.);
+    assert_eq!(v.pick(eye, Vec3::NEG_Z, 6.).unwrap().id, n.id);
+    assert!(v.pick(eye + Vec3::X, Vec3::NEG_Z, 6.).is_none());
+    let mut obstacles = Vec::new();
+    v.blocks(n.position + Vec3::X, 0.3, &mut obstacles);
+    assert!(obstacles.is_empty());
+    v.blocks(n.position, 0.3, &mut obstacles);
+    assert_eq!(obstacles.len(), 1);
+    assert!(n.supports_drill_at(n.position.xz() + 3.0 * Vec2::X));
+    assert!(!n.supports_drill_at(n.position.xz() + 3.01 * Vec2::X));
+    let small = v.node(0).unwrap();
+    assert!(small.supports_drill_at(small.position.xz() + 1.5 * Vec2::X));
+    assert!(!small.supports_drill_at(small.position.xz() + 2.0 * Vec2::X));
 }
 
 #[test]
@@ -136,7 +156,7 @@ fn every_deep_deposit_takes_a_real_drill_and_rejects_hand_mining() {
         let ores = [(Copper, 7200), (Iron, 7200), (Tin, 1800), (Coal, 3600)];
         for (i, (kind, capacity)) in ores.into_iter().enumerate() {
             let n = *v.node(first_id + i as u32).unwrap();
-            assert!(n.requires_drill() && n.height > 1.8 && n.radius > 1.3);
+            assert!(n.requires_drill() && n.height > 1.8 && n.radius == SPIRE_RADIUS);
             assert_eq!((n.kind, n.capacity), (kind, capacity));
         }
         for n in deep {
@@ -148,15 +168,18 @@ fn every_deep_deposit_takes_a_real_drill_and_rejects_hand_mining() {
             assert_eq!(works.deposits[&drill], n.id);
             assert_eq!(
                 works.factory.stations[&drill].deposit,
-                Some((n.kind.item(), n.capacity))
+                Some((n.kind.item(), solfall_sim::INFINITE_RESERVE))
             );
         }
-        // Debit one unit through the shared seam and let the live drill
-        // synchronize its remaining count before revalidating the save.
-        assert_eq!(v.harvest(first_id, 1, 0), 1);
+        // No surface withdrawal can exhaust a deep deposit.
+        assert_eq!(v.harvest(first_id, u32::MAX, 0), 0);
         works.tick(&mut v);
+        assert!(v.state().changes.is_empty());
         let mut loaded = Valley::restore(layout, v.state().clone()).unwrap();
-        assert_eq!(loaded.remaining(first_id), 7199);
+        assert_eq!(
+            loaded.drill_reserve(first_id),
+            solfall_sim::INFINITE_RESERVE
+        );
         works.validate(&mut loaded, area(SPAWN)).unwrap();
         let (&drill, &id) = works
             .deposits
@@ -166,7 +189,7 @@ fn every_deep_deposit_takes_a_real_drill_and_rejects_hand_mining() {
         let feet = loaded.node(id).unwrap().position + Vec3::Z * 3.;
         works.dismantle(&mut loaded, feet, drill).unwrap();
         assert_eq!(loaded.harvest_by_hand(id, 1, 0), 0);
-        assert_eq!(loaded.remaining(id), 7199);
+        assert_eq!(loaded.drill_reserve(id), solfall_sim::INFINITE_RESERVE);
     }
 }
 

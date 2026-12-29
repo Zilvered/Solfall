@@ -285,9 +285,12 @@ fn meters(panel: &mut Panel, s: &Station) {
         )),
         StationKind::Drill => {
             if let Some((ore, count)) = s.deposit {
-                panel
-                    .rows
-                    .push(Row::new(ore.name(), format!("{count} left in deposit")).item(ore));
+                let supply = if count == solfall_sim::INFINITE_RESERVE {
+                    "Infinite deposit".into()
+                } else {
+                    format!("{count} left in deposit")
+                };
+                panel.rows.push(Row::new(ore.name(), supply).item(ore));
             }
         }
         _ => {}
@@ -352,6 +355,21 @@ mod tests {
             panic!("unexpected action");
         };
         command
+    }
+
+    #[test]
+    fn drill_panel_distinguishes_infinite_deposits_from_finite_seams() {
+        let mut f = Factory::default();
+        f.progress.studies.insert(Study::PoweredExtraction);
+        for (reserve, label) in [
+            (solfall_sim::INFINITE_RESERVE, "Infinite deposit"),
+            (37, "37 left in deposit"),
+        ] {
+            let id = install(&mut f, StationKind::Drill);
+            f.set_deposit(id, Item::RawCopper, reserve).unwrap();
+            let p = panel(&f, id).unwrap();
+            assert_eq!(find(&p, Item::RawCopper.name()).detail, label);
+        }
     }
 
     #[test]

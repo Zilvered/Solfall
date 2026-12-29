@@ -19,6 +19,9 @@ pub use scope::DEMO_LIMIT;
 pub use simulation::StationState;
 pub type Id = u32;
 pub const BUFFER: u32 = 64;
+/// Reserve marker for deep deposits. Only powered drills extract from them,
+/// and completed cycles never reduce this value.
+pub const INFINITE_RESERVE: u32 = u32::MAX;
 pub const ORDER_SIZE: u32 = 6;
 pub const HZ: u32 = 20;
 pub const CRATE_CAPACITY: u32 = 256;
@@ -161,6 +164,7 @@ pub struct Station {
     pub output: Inventory,
     pub recipe: Option<Recipe>,
     pub study: Option<Study>,
+    /// Bound mineral and units remaining, or [INFINITE_RESERVE] for a deep deposit.
     pub deposit: Option<(Item, u32)>,
     pub running: bool,
     pub paused: bool,
