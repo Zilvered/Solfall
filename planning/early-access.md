@@ -95,7 +95,7 @@ Foundation with automatic supports, floor, solid wall, window wall, doorway with
 | 8. Firebrick furnace | Turn iron and charcoal into steel at two ingots/min. Place the entire paid structure once |
 | 9. LV turbine | Turn steam into a 32/step local supply |
 | 10. LV bender | Press a steel ingot into a plate in ten seconds |
-| 11. LV drill | Extract directly from a marked finite deposit and stop on full output |
+| 11. LV drill | Extract from a finite seam or an infinite deep bed. Stop on full output or loss of power. |
 | 12. LV assembler | Combine belt-fed ingredients for components, wire, sample batches and instrument coils |
 | 13. Mechanical bench | Make bronze casings, gears, valves, cable and glass panes. Supports workbench recipes |
 | 14. Engineering bench | Make circuits, motors, pistons, electrical samples and advanced parts. Supports both earlier benches |

@@ -56,7 +56,11 @@ For a private test run, `cargo run --locked --profile prototype --features playt
 
 ### Surface seams and deep deposits
 
-On a new shift, use a pick on the low seams. A copper or coal seam holds 160 units, an iron seam 128 and a tin seam 64. Look for the next low seam once one runs out. In the full game a drill can also work any of these deposits. Tall, layered deposits require an **LV drill**. A pick cannot take anything from them. Each layout includes a large deposit of each kind west of the starting terrace, with more on level ground farther out. The demo ends before Powered Extraction. Earlier saves keep their original terrain, mineable seams and remaining reserves.
+Use a pick on low seams. A fresh copper or coal seam holds 160 units, an iron seam 128 and a tin seam 64. Each swing takes up to four. In the full game a drill can also work these seams.
+
+Look west of the starting terrace for **a narrow spire in a wide bed of ore**. Large copper, iron, tin and coal deposits are **infinite**. One powered LV drill can work each bed and needs room for its output. Aim at the spire for the center bay, or aim at level ground on the bed to line up your conveyor. The snapped drill center must be within three metres of the spire. Dismantling the drill reveals the spire again.
+
+Existing deep deposits become infinite when you load a save. A previously exhausted bed stays flat so buildings and players above it remain safe. You can still place a drill there. Low seams keep their saved stock. The First Plate demo ends before Powered Extraction.
 
 Choose **Crush copper**, **Crush tin** or **Crush iron** in the Steam crusher. One raw ore gives two crushed pieces. Smelt both in a Hearth or, in the full game, an LV electric furnace. Direct smelting gives one ingot instead. Only the two halves of a single copper ore count for the opening trial.
 
@@ -98,7 +102,7 @@ cargo build --locked --release --no-default-features --features machine-tour --b
 
 ### Field pack
 
-**E** or **Tab** opens and closes the pack. **1–0** or the wheel in the world selects the active hand. **F** swaps hands. Select a pick for seams and outcrops, an axe for standing trees and resin, or a shovel for clay and sand. If you run out of loose stone, select an empty slot and chip an outcrop one stone at a time. Stone gathering tools last 384 units. Iron tools last 1,152 and swing faster. Existing saves retain the same percentage of wear. The wooden hammer remains reusable.
+**E** or **Tab** opens and closes the pack. **1–0** or the wheel in the world selects the active hand. **F** swaps hands. Select a pick for seams and outcrops, an axe for standing trees and resin, or a shovel for clay and sand. Each successful hit gathers four units or whatever remains, spending one use. Stone tools last 384 hits. Iron tools last 1,152 and swing faster. The private **G** shortcut still spends one use per unit. If you run out of loose stone, select an empty slot and chip an outcrop one stone at a time. The wooden hammer remains reusable.
 
 | In the pack | Action |
 | --- | --- |
@@ -152,7 +156,7 @@ Drag a card onto a hotbar slot or highlight it and press **Shift+1–0**. Droppi
 
 After building the Workbench and crafting a stone pick, gather eight more stone. Press **B**, choose **2** for a hearth and press **E** to place it on clear ground. Mine the green copper seam and the dark coal seam. After placement, aim at the actual station to see its controls and any missing materials.
 
-Before you double copper, aim at a hearth and select a recipe with **[ ]**. **G** loads the amount shown for the first steam line. For example, gather 13 copper ore and two coal. The first batch takes 12 ore and leaves one for the crusher. The preview counts stock already loaded in other hearths, finished ingots and remaining heat. It skips locked stacks and uses only as much as your supplies can support. **C** still loads in bulk and may select another recipe if you run out.
+Before you double copper, aim at a hearth and select a recipe with **[ ]**. **G** loads the amount shown for the first steam line. For example, mine 16 copper ore and four coal. The first copper batch takes 12 ore and leaves four in your pack. Save one for the crusher. The preview counts stock already loaded in other hearths, finished ingots and remaining heat. It skips locked stacks and uses only as much as your supplies can support. **C** still loads in bulk and may select another recipe if you run out.
 
 Gather 8 more stone for a second hearth. Run tin in it while the copper smelts. Shift-click the output of each machine in its panel. Choose **Bronze blend** near a workbench, then **Cast bronze** in a hearth. For a short steam line, cast 16 bronze and make two casings, two gears and a steam valve at the mechanical bench. Choose **Plank** at the Workbench if you need to build the Mechanical bench. Make one batch of **Bronze pipe** at the Mechanical bench. Save the remaining bronze for later.
 
@@ -190,6 +194,7 @@ To check a line, press X at the source and keep aiming at the receiver. After te
 Right-click a station or aim and press **I**. Click the recipe name above the progress bar to see the available jobs and their research requirements. Choose one directly between batches. On a long assembler list, scroll or use the arrows to reach more jobs. A workbench opens [Crafting](#crafting). In a storage crate or industrial container the top rows hold stored goods and the lower rows belong to your pack. Rearranging contents keeps their slot positions across saves.
 
 - In a machine panel, **1–5** switch tabs even when your mouse rests over a stack. **R** selects the next recipe when available. Use **Shift + number** to put a hovered stack on the hotbar. After arrow navigation, this uses the selected stack until you move the mouse.
+- Choosing a different **hearth** recipe between batches returns ingredients, unburned fuel and finished goods to your pack. Heat from burned fuel stays in the hearth. If the pack lacks room, the recipe and contents stay put. Finish an active batch or pause and return its inputs first.
 - Hover over a stack to check whether the machine can use it. Click a material or fuel row to add one. Shift-click or drag a stack from the pack to fill a compatible input. Right-click a material row to take one spare back. The active batch keeps the ingredients it needs. Water stays in the boiler. Use the Research tab for sample returns.
 - **Shift-click the output** to take a stack, **drag** it to an unlocked slot or **right-click** to take one. While holding output, press a number to send it straight to that hotbar slot. Release outside the pack to cancel a drag. The panel shows how much is available.
 - Use **Return inputs** while idle or **Pause** and **Cancel batch** during a run. Open the detailed station controls with **H** for extra actions such as a retrofit.

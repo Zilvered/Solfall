@@ -88,7 +88,7 @@ Try facing the first boiler the wrong way. Use [Move](../README.md#first-worksho
 
 Before sending a playtest to other people, build without `playtest-tools` or `dev-mcp`. Repeat the [crafting and placement checks](../tools/mcp/README.md#field-pack) with normal gathering. Check that binding a building over a worn tool preserves the tool, that a locked slot refuses the change and that reloading restores both hotbar choices and completed lessons. Make a first ingot using the machine panel without world transfer keys.
 
-Try the [workshop batch](../README.md#first-workshop) with 13 copper ore, 4 tin ore, 3 iron ore and 6 coal. Reserve one wood and two stone after the basic bench and hearths for the mechanical bench. Run two hearths together, retrofit one and check that the other can smelt the crushed pair. Compare the displayed cost with the actual transfer after locking a stack or pausing a machine.
+Try the [workshop batch](../README.md#first-workshop) with eight tool strikes for 16 copper ore, 4 tin ore, 4 iron ore and 8 coal. Reserve one wood and two stone after the basic bench and hearths for the mechanical bench. Run two hearths together, retrofit one and check that the other can smelt the crushed pair. Switch a paused hearth between batches and check the refunded ingredients, unused fuel and output after a reload.
 
 Try reserving your last wood with **L** in the [field pack](../README.md#field-pack). Check the pick and workbench bills, try paying with a different stack and verify the reserved stack stays put. Try a full hotbar and a locked pick. Check that the guidance tells you how to recover. Right-click to take one ingot from a finished batch. Verify the remaining count on the output slot and check that the HUD stays quiet. Keep one ore for crushing.
 
@@ -98,7 +98,7 @@ The [double copper check](../tools/mcp/README.md#crusher-controls) covers a spli
 
 ## Primitive Industry opening
 
-[Surface seams and deep deposits](../README.md#surface-seams-and-deep-deposits) split the first mining trip from later extraction. In a new valley, try a pick on both sizes of deposit, empty a small seam and find another one. Compare raw and crushed tin, iron and copper. Check that only a matching copper pair advances the opening trial. Use the full game for a powered drill and belt delivery from a large deposit.
+[Surface seams and deep deposits](../README.md#surface-seams-and-deep-deposits) split the first mining trip from later extraction. In a new valley, try a pick on both sizes of deposit, empty a small seam and find another one. Compare raw and crushed tin, iron and copper. Check that only a matching copper pair advances the opening trial. In the full game, place a drill on an outer bay, reload and dismantle it. Aim at the spire to rebuild in the center, then power it and route the ore by belt. Verify **Infinite** stays visible through production and reload. Check a previously exhausted bed accepts a drill without regrowing the spire.
 
 Inspect both ends of each [connection](../README.md#first-workshop) while a machine runs. The roller deck should meet a real opening. Follow steam and water into the plumbing and a power lead to a fixed box. Rotate the receiving machine and repeat. Check [Audio](../README.md#audio) from the title and pause screens, then restart to verify the saved levels.
 
