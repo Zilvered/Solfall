@@ -4,11 +4,17 @@
 
 **[Download Friends Playtest v2 for Windows x64 (21 MB)](https://github.com/Zilvered/Solfall/releases/download/friends-playtest-v2/Solfall-Friends-Playtest-v2-Windows-x64.zip)** · [Release notes and checksum](https://github.com/Zilvered/Solfall/releases/tag/friends-playtest-v2)
 
+| Mining deep copper | Moving goods through the workshop |
+| --- | --- |
+| ![An LV drill sends copper ore along a belt into industrial storage](https://github.com/Zilvered/Solfall/releases/download/first-shift-preview-20261226/v2-drill.webp) | ![A conveyor carries goods between storage units beside a steam workshop](https://github.com/Zilvered/Solfall/releases/download/first-shift-preview-20261226/v2-workshop.webp) |
+| **River Valley** | **A deep deposit before drilling** |
+| ![Ore scattered across the grassy valley below the mountains](https://github.com/Zilvered/Solfall/releases/download/first-shift-preview-20261226/v2-valley.png) | ![A copper spire rises from a broad deposit in front of the player's pick](https://github.com/Zilvered/Solfall/releases/download/first-shift-preview-20261226/v2-deposit.png) |
+
+[More screenshots and full-resolution clips](https://github.com/Zilvered/Solfall/releases/tag/first-shift-preview-20261226)
+
 Extract the entire ZIP and run `Solfall/solfall.exe`. The friends build includes the [First Plate challenge](#first-plate-demo) and a [Machine tour](#machine-tour-for-friends) with a working factory. Each mode has its own saves.
 
 Choose **New shift** for an empty pack in River Valley or **Continue** to return to your most recent save. Gather supplies, make a pick, mine ore and build a workshop. Machines keep working while you explore. The original movement test yard is still available with `--yard`.
-
-[View the First Shift playtest gallery on GitHub](https://github.com/Zilvered/Solfall/releases/tag/first-shift-preview-20261226)
 
 The long-term goal is to grow a riverside steam workshop into an industrial network across the solar system, then escape before the Sun fails.
 
